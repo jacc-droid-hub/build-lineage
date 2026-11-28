@@ -1,0 +1,76 @@
+# PWD: hardware/qcom-caf/sm8250/display
+#
+# sdm: StringDisplayList() returned c_str() of a local std::string (a dangling pointer, only used
+# in verbose logs). clang 11+ rejects it (-Wreturn-stack-address). Return the std::string and
+# take c_str() at the call sites, same as the sdm845 fix.
+
+diff --git a/sdm/libs/core/comp_manager.cpp b/sdm/libs/core/comp_manager.cpp
+index 1a03b5b..6e31114 100644
+--- a/sdm/libs/core/comp_manager.cpp
++++ b/sdm/libs/core/comp_manager.cpp
+@@ -160,7 +160,7 @@ DisplayError CompManager::RegisterDisplay(int32_t display_id, DisplayType type,
+   }
+ 
+   DLOGV_IF(kTagCompManager, "Registered displays [%s], display %d-%d",
+-           StringDisplayList(registered_displays_), display_comp_ctx->display_id,
++           StringDisplayList(registered_displays_).c_str(), display_comp_ctx->display_id,
+            display_comp_ctx->display_type);
+ 
+   return kErrorNone;
+@@ -190,7 +190,7 @@ DisplayError CompManager::UnregisterDisplay(Handle display_ctx) {
+   }
+ 
+   DLOGV_IF(kTagCompManager, "Registered displays [%s], display %d-%d",
+-           StringDisplayList(registered_displays_), display_comp_ctx->display_id,
++           StringDisplayList(registered_displays_).c_str(), display_comp_ctx->display_id,
+            display_comp_ctx->display_type);
+ 
+   delete display_comp_ctx;
+@@ -427,7 +427,7 @@ DisplayError CompManager::PostCommit(Handle display_ctx, HWLayers *hw_layers) {
+   display_comp_ctx->first_cycle_ = false;
+ 
+   DLOGV_IF(kTagCompManager, "Registered displays [%s], display %d-%d",
+-           StringDisplayList(registered_displays_), display_comp_ctx->display_id,
++           StringDisplayList(registered_displays_).c_str(), display_comp_ctx->display_id,
+            display_comp_ctx->display_type);
+ 
+   return kErrorNone;
+@@ -630,7 +630,7 @@ DisplayError CompManager::SetColorModesInfo(Handle display_ctx,
+   return kErrorNone;
+ }
+ 
+-const char *CompManager::StringDisplayList(const std::set<int32_t> &displays) {
++std::string CompManager::StringDisplayList(const std::set<int32_t> &displays) {
+   std::string displays_str;
+   for (auto disps : displays) {
+     if (displays_str.empty()) {
+@@ -639,7 +639,7 @@ const char *CompManager::StringDisplayList(const std::set<int32_t> &displays) {
+       displays_str += ", " + std::to_string(disps);
+     }
+   }
+-  return displays_str.c_str();
++  return displays_str;
+ }
+ 
+ DisplayError CompManager::SetBlendSpace(Handle display_ctx, const PrimariesTransfer &blend_space) {
+diff --git a/sdm/libs/core/comp_manager.h b/sdm/libs/core/comp_manager.h
+index 82d0f1a..f172ece 100644
+--- a/sdm/libs/core/comp_manager.h
++++ b/sdm/libs/core/comp_manager.h
+@@ -30,6 +30,7 @@
+ #include <utils/locker.h>
+ #include <bitset>
+ #include <set>
++#include <string>
+ #include <vector>
+ 
+ #include "strategy.h"
+@@ -98,7 +99,7 @@ class CompManager {
+ 
+   void PrepareStrategyConstraints(Handle display_ctx, HWLayers *hw_layers);
+   void UpdateStrategyConstraints(bool is_primary, bool disabled);
+-  const char *StringDisplayList(const std::set<int32_t> &displays);
++  std::string StringDisplayList(const std::set<int32_t> &displays);
+ 
+   struct DisplayCompositionContext {
+     Strategy *strategy = NULL;

@@ -102,4 +102,5 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 | `edo-resend-screen-brightness-at-boot` | `frameworks/base` |
 | `sdm845-display-fix-newer-clang-compile-error` | `hardware/qcom-caf/sdm845/display` |
 | `sm8250-display-colormetadata-size-for-sony-blobs` | `hardware/qcom-caf/sm8250/display` |
+| `sm8250-display-fix-newer-clang-compile-error` | `hardware/qcom-caf/sm8250/display` |
 
