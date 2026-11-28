@@ -146,11 +146,44 @@ function applyPatch {
     fi
 }
 
+all_patches=()
 for folder in base "$rom_dir" hardware; do
     for p in "$PATCH_ROOT/$folder/"*.patch; do
-        [ -e "$p" ] || continue
-        applyPatch "$p"
+        [ -e "$p" ] && all_patches+=("$p")
     done
+done
+
+# Patches for the same repo stack on each other, so an early one may no longer reverse-apply once a
+# later one is applied on top. For each repo, find the newest patch that is already applied and
+# treat it and every earlier patch for that repo as applied.
+declare -A already_applied=()
+if [ -z "${clean_patch_dirs:-}" ]; then
+    declare -A repo_patches=()
+    repo_order=()
+    for p in "${all_patches[@]}"; do
+        d=$(head -n1 "$p" | grep "# PWD: " | awk '{print $NF}') || continue
+        [ -z "${repo_patches[$d]+x}" ] && repo_order+=("$d")
+        repo_patches[$d]+="$p"$'\n'
+    done
+    for d in "${repo_order[@]}"; do
+        [ -d "$repo_root/$d" ] || continue
+        mapfile -t mine < <(printf '%s' "${repo_patches[$d]}")
+        for ((i=${#mine[@]}-1; i>=0; i--)); do
+            if git -C "$repo_root/$d" apply --check --reverse -p1 --whitespace=nowarn "${mine[$i]}" &> /dev/null; then
+                for ((j=0; j<=i; j++)); do already_applied["${mine[$j]}"]=1; done
+                break
+            fi
+        done
+    done
+fi
+
+for p in "${all_patches[@]}"; do
+    if [ -n "${already_applied[$p]:-}" ]; then
+        echo -e "Applying ${p#$PATCH_ROOT/}: ${GREEN}Skipped (already applied).${NC}"
+        ((++numSkipped))
+        continue
+    fi
+    applyPatch "$p"
 done
 
 if [ "${clean_patch_dirs:-}" ]; then
