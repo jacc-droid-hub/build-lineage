@@ -1,0 +1,91 @@
+# PWD: frameworks/base
+#
+# Keyguard: user-configurable fingerprint wake-and-unlock (based on althafvly's patch).
+# On devices whose config_fingerprintWakeAndUnlock is true (sensor can listen with the screen
+# off: pdx206, pioneer, xz2c, ...) the Lineage setting fingerprint_wake_unlock (1 = default)
+# decides whether it does. Devices with the config false (lilac/XZ1C: screen-on only) never read,
+# watch or write the setting. Changes apply immediately and follow user switches.
+# Needs all three configurable_fp_* patches (base, lineage-sdk, Settings).
+
+diff --git a/packages/SystemUI/src/com/android/keyguard/KeyguardUpdateMonitor.java b/packages/SystemUI/src/com/android/keyguard/KeyguardUpdateMonitor.java
+index 4067a537c4f..94dfff65a17 100644
+--- a/packages/SystemUI/src/com/android/keyguard/KeyguardUpdateMonitor.java
++++ b/packages/SystemUI/src/com/android/keyguard/KeyguardUpdateMonitor.java
+@@ -111,6 +111,8 @@ import com.android.systemui.keyguard.KeyguardViewMediator;
+ 
+ import com.google.android.collect.Lists;
+ 
++import lineageos.providers.LineageSettings;
++
+ import java.io.FileDescriptor;
+ import java.io.PrintWriter;
+ import java.lang.ref.WeakReference;
+@@ -273,7 +275,10 @@ public class KeyguardUpdateMonitor implements TrustManager.TrustListener {
+     private boolean mLockIconPressed;
+     private int mActiveMobileDataSubscription = SubscriptionManager.INVALID_SUBSCRIPTION_ID;
+ 
+-    private final boolean mFingerprintWakeAndUnlock;
++    // Device config: can the sensor wake and unlock with the screen off at all?
++    private final boolean mFingerprintWakeAndUnlockSupported;
++    // Effective value: supported and not turned off by the user.
++    private boolean mFingerprintWakeAndUnlock;
+     private final boolean mFaceAuthOnSecurityView;
+     private boolean mBouncerFullyShown;
+ 
+@@ -1604,8 +1609,9 @@ public class KeyguardUpdateMonitor implements TrustManager.TrustListener {
+         mSubscriptionManager = SubscriptionManager.from(context);
+         mDeviceProvisioned = isDeviceProvisionedInSettingsDb();
+         mStrongAuthTracker = new StrongAuthTracker(context, this::notifyStrongAuthStateChanged);
+-        mFingerprintWakeAndUnlock = mContext.getResources().getBoolean(
++        mFingerprintWakeAndUnlockSupported = mContext.getResources().getBoolean(
+                 com.android.systemui.R.bool.config_fingerprintWakeAndUnlock);
++        mFingerprintWakeAndUnlock = mFingerprintWakeAndUnlockSupported;
+         mFaceAuthOnSecurityView = mContext.getResources().getBoolean(
+                 com.android.internal.R.bool.config_faceAuthOnSecurityView);
+ 
+@@ -1712,6 +1718,37 @@ public class KeyguardUpdateMonitor implements TrustManager.TrustListener {
+         if (telephony != null) {
+             telephony.listen(mPhoneStateListener, LISTEN_ACTIVE_DATA_SUBSCRIPTION_ID_CHANGE);
+         }
++
++        // Devices that can only scan with the screen on have nothing to configure, so they
++        // neither read nor watch the setting.
++        if (mFingerprintWakeAndUnlockSupported) {
++            // Just read it here; the listening state is first computed later in setup.
++            mFingerprintWakeAndUnlock = isFingerprintWakeAndUnlockEnabled(getCurrentUser());
++            mContext.getContentResolver().registerContentObserver(
++                    LineageSettings.System.getUriFor(LineageSettings.System.FINGERPRINT_WAKE_UNLOCK),
++                    false, new ContentObserver(mHandler) {
++                        @Override
++                        public void onChange(boolean selfChange) {
++                            updateFingerprintWakeAndUnlock(getCurrentUser());
++                        }
++                    }, UserHandle.USER_ALL);
++        }
++    }
++
++    private boolean isFingerprintWakeAndUnlockEnabled(int userId) {
++        return LineageSettings.System.getIntForUser(mContext.getContentResolver(),
++                LineageSettings.System.FINGERPRINT_WAKE_UNLOCK, 1, userId) != 0;
++    }
++
++    private void updateFingerprintWakeAndUnlock(int userId) {
++        if (!mFingerprintWakeAndUnlockSupported) {
++            return;
++        }
++        final boolean enabled = isFingerprintWakeAndUnlockEnabled(userId);
++        if (enabled != mFingerprintWakeAndUnlock) {
++            mFingerprintWakeAndUnlock = enabled;
++            updateFingerprintListeningState();
++        }
+     }
+ 
+     private void updateAirplaneModeState() {
+@@ -2085,6 +2122,7 @@ public class KeyguardUpdateMonitor implements TrustManager.TrustListener {
+      * Handle {@link #MSG_USER_SWITCH_COMPLETE}
+      */
+     private void handleUserSwitchComplete(int userId) {
++        updateFingerprintWakeAndUnlock(userId);
+         for (int i = 0; i < mCallbacks.size(); i++) {
+             KeyguardUpdateMonitorCallback cb = mCallbacks.get(i).get();
+             if (cb != null) {

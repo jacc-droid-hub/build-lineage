@@ -1,0 +1,33 @@
+# PWD: packages/apps/SetupWizard
+
+
+Only auto-enable Wi-Fi once per setup. Home can relaunch the wizard before
+user_setup_complete is written, which re-enabled Wi-Fi after the user turned it off.
+
+---
+diff --git a/src/org/lineageos/setupwizard/BaseSetupWizardActivity.java b/src/org/lineageos/setupwizard/BaseSetupWizardActivity.java
+index 684328e..b31105f 100644
+--- a/src/org/lineageos/setupwizard/BaseSetupWizardActivity.java
++++ b/src/org/lineageos/setupwizard/BaseSetupWizardActivity.java
+@@ -361,11 +361,20 @@ public abstract class BaseSetupWizardActivity extends Activity implements Naviga
+         }
+     }
+ 
++    // Set once onSetupStart() has turned Wi-Fi on. When setup finishes, home can be
++    // launched before user_setup_complete is written, which restarts the wizard and
++    // would otherwise switch Wi-Fi back on after the user turned it off.
++    private static final String KEY_WIFI_AUTO_ENABLED = "wifi_auto_enabled";
++
+     protected void onSetupStart() {
+         SetupWizardUtils.disableCaptivePortalDetection(getApplicationContext());
+         SetupWizardUtils.disableStatusBar(getApplicationContext());
+         SystemBarHelper.hideSystemBars(getWindow());
+-        tryEnablingWifi();
++        if (!SetupWizardUtils.getPrefs(this).getBoolean(KEY_WIFI_AUTO_ENABLED, false)) {
++            tryEnablingWifi();
++            SetupWizardUtils.getPrefs(this).edit()
++                    .putBoolean(KEY_WIFI_AUTO_ENABLED, true).apply();
++        }
+     }
+ 
+ 

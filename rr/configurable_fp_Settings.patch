@@ -1,0 +1,471 @@
+# PWD: packages/apps/Settings
+#
+# Settings: "Touch fingerprint to unlock" toggle in Screen lock settings. Shown only when the
+# device has a fingerprint sensor and SystemUI's config_fingerprintWakeAndUnlock is true, read
+# straight from SystemUI's resources, so devices that only scan with the screen on get no dead option.
+# Needs all three configurable_fp_* patches (base, lineage-sdk, Settings).
+
+diff --git a/res/values-az/cm_strings.xml b/res/values-az/cm_strings.xml
+index 7c7cd1c8e5..fa94dc9810 100644
+--- a/res/values-az/cm_strings.xml
++++ b/res/values-az/cm_strings.xml
+@@ -110,4 +110,7 @@
+     <string name="heads_up_notifications_enabled_summary">Kiçik bir üzən pəncərədə əhəmiyyətli bildirişləri görüntülə</string>
+     <string name="backup_transport_setting_label">Nüsxələmə təchizatçısını dəyişdir</string>
+     <string name="backup_transport_title">Nüsxələmə təchizatçısını seç</string>
++    <string name="fingerprint_wake_unlock_title">Kilidi açmaq üçün barmaz izinə toxunun</string>
++    <string name="fingerprint_wake_unlock_touch">Ekran sönülü ikən tədbirləri dinləyir</string>
++    <string name="fingerprint_wake_unlock_press">Yalnız ekran açıq ikən tədbirləri dinləyir</string>
+ </resources>
+diff --git a/res/values-ca/cm_strings.xml b/res/values-ca/cm_strings.xml
+index ebc8e74389..2c9606b301 100644
+--- a/res/values-ca/cm_strings.xml
++++ b/res/values-ca/cm_strings.xml
+@@ -110,4 +110,7 @@
+     <string name="heads_up_notifications_enabled_summary">Mostra les notificacions prioritàries en una petita finestra flotant</string>
+     <string name="backup_transport_setting_label">Canvia el proveïdor de còpia de seguretat</string>
+     <string name="backup_transport_title">Trieu un proveïdor de còpia de seguretat</string>
++    <string name="fingerprint_wake_unlock_title">Toqueu l\'empremta per desbloquejar</string>
++    <string name="fingerprint_wake_unlock_touch">Escolta els esdeveniments mentre la pantalla està apagada</string>
++    <string name="fingerprint_wake_unlock_press">Només escolta els esdeveniments quan la pantalla està encesa</string>
+ </resources>
+diff --git a/res/values-cs/cm_strings.xml b/res/values-cs/cm_strings.xml
+index 4f039084c7..9e5c0dd7c9 100644
+--- a/res/values-cs/cm_strings.xml
++++ b/res/values-cs/cm_strings.xml
+@@ -110,4 +110,7 @@
+     <string name="connected_tws_device_saved_title">Uložená sluchátka</string>
+     <string name="heads_up_notifications_enabled_title">Plovoucí upozornění</string>
+     <string name="heads_up_notifications_enabled_summary">Zobrazit prioritní oznámení v malém plovoucím okně</string>
++    <string name="fingerprint_wake_unlock_title">Odemknout použitím otisku prstu</string>
++    <string name="fingerprint_wake_unlock_touch">Naslouchá událostem, když je obrazovka vypnutá</string>
++    <string name="fingerprint_wake_unlock_press">Naslouchá událostem, pouze když je obrazovka zapnutá</string>
+ </resources>
+diff --git a/res/values-cy/cm_strings.xml b/res/values-cy/cm_strings.xml
+index bb6695bfe9..4147b8450d 100644
+--- a/res/values-cy/cm_strings.xml
++++ b/res/values-cy/cm_strings.xml
+@@ -113,4 +113,7 @@
+     <string name="heads_up_notifications_enabled_summary">Dangos hysbysiadau blaenoriaeth mewn ffenestr fach sy\'n arnofio</string>
+     <string name="backup_transport_setting_label">Newid darparwr wrth gefn</string>
+     <string name="backup_transport_title">Dewis darparwr wrth gefn</string>
++    <string name="fingerprint_wake_unlock_title">Cyffwrdd ag ôl bys i ddatgloi</string>
++    <string name="fingerprint_wake_unlock_touch">Mae\'n gwrando am ddigwyddiadau tra bod y sgrin i ffwrdd</string>
++    <string name="fingerprint_wake_unlock_press">Dim ond yn gwrando am ddigwyddiadau tra bod y sgrin ymlaen</string>
+ </resources>
+diff --git a/res/values-de/cm_strings.xml b/res/values-de/cm_strings.xml
+index 4008ceb9bf..68c3cf4212 100644
+--- a/res/values-de/cm_strings.xml
++++ b/res/values-de/cm_strings.xml
+@@ -108,4 +108,7 @@
+     <string name="connected_tws_device_saved_title">Gespeicherte Kopfhörer</string>
+     <string name="heads_up_notifications_enabled_title">Pop-up</string>
+     <string name="heads_up_notifications_enabled_summary">Wichtige Benachrichtigungen in einem kleinen, schwebenden Fenster anzeigen</string>
++    <string name="fingerprint_wake_unlock_title">Zum Entsperren Fingerabdrucksensor berühren</string>
++    <string name="fingerprint_wake_unlock_touch">Fingerabdrucksensor bleibt aktiv, wenn der Bildschirm aus ist</string>
++    <string name="fingerprint_wake_unlock_press">Fingerabdrucksensor ist nur aktiv, wenn der Bildschirm an ist</string>
+ </resources>
+diff --git a/res/values-el/cm_strings.xml b/res/values-el/cm_strings.xml
+index 310dd6ef18..ac0530f00a 100644
+--- a/res/values-el/cm_strings.xml
++++ b/res/values-el/cm_strings.xml
+@@ -110,4 +110,7 @@
+     <string name="heads_up_notifications_enabled_summary">Εμφάνιση ειδοποιήσεων προτεραιότητας σε ένα μικρό αιωρούμενο παράθυρο</string>
+     <string name="backup_transport_setting_label">Αλλαγή παρόχου αντιγράφων ασφαλείας</string>
+     <string name="backup_transport_title">Επιλέξτε πάροχο αντιγράφων ασφαλείας</string>
++    <string name="fingerprint_wake_unlock_title">Αγγίξτε το δακτυλικό αποτύπωμα για να ξεκλειδώσετε</string>
++    <string name="fingerprint_wake_unlock_touch">Ακούει για συμβάντα ενώ η οθόνη είναι απενεργοποιημένη</string>
++    <string name="fingerprint_wake_unlock_press">Ακούει για συμβάντα μόνο όταν η οθόνη είναι ενεργή</string>
+ </resources>
+diff --git a/res/values-en-rAU/cm_strings.xml b/res/values-en-rAU/cm_strings.xml
+index 6424ce4fb6..091fab638c 100644
+--- a/res/values-en-rAU/cm_strings.xml
++++ b/res/values-en-rAU/cm_strings.xml
+@@ -110,4 +110,7 @@
+     <string name="heads_up_notifications_enabled_summary">Display priority notifications in a small floating window</string>
+     <string name="backup_transport_setting_label">Change backup provider</string>
+     <string name="backup_transport_title">Select backup provider</string>
++    <string name="fingerprint_wake_unlock_title">Touch fingerprint to unlock</string>
++    <string name="fingerprint_wake_unlock_touch">Listens for events while the screen is off</string>
++    <string name="fingerprint_wake_unlock_press">Only listens for events once the screen is on</string>
+ </resources>
+diff --git a/res/values-en-rCA/cm_strings.xml b/res/values-en-rCA/cm_strings.xml
+index 8bb92c7976..07a9a08bbd 100644
+--- a/res/values-en-rCA/cm_strings.xml
++++ b/res/values-en-rCA/cm_strings.xml
+@@ -110,4 +110,7 @@
+     <string name="heads_up_notifications_enabled_summary">Display priority notifications in a small floating window</string>
+     <string name="backup_transport_setting_label">Change backup provider</string>
+     <string name="backup_transport_title">Select backup provider</string>
++    <string name="fingerprint_wake_unlock_title">Touch fingerprint to unlock</string>
++    <string name="fingerprint_wake_unlock_touch">Listens for events while the screen is off</string>
++    <string name="fingerprint_wake_unlock_press">Only listens for events once the screen is on</string>
+ </resources>
+diff --git a/res/values-en-rGB/cm_strings.xml b/res/values-en-rGB/cm_strings.xml
+index df39814185..95f4902c8d 100644
+--- a/res/values-en-rGB/cm_strings.xml
++++ b/res/values-en-rGB/cm_strings.xml
+@@ -110,4 +110,7 @@
+     <string name="heads_up_notifications_enabled_summary">Display priority notifications in a small floating window</string>
+     <string name="backup_transport_setting_label">Change backup provider</string>
+     <string name="backup_transport_title">Select backup provider</string>
++    <string name="fingerprint_wake_unlock_title">Touch fingerprint to unlock</string>
++    <string name="fingerprint_wake_unlock_touch">Listens for events while the screen is off</string>
++    <string name="fingerprint_wake_unlock_press">Only listens for events once the screen is on</string>
+ </resources>
+diff --git a/res/values-en-rIN/cm_strings.xml b/res/values-en-rIN/cm_strings.xml
+index 6424ce4fb6..091fab638c 100644
+--- a/res/values-en-rIN/cm_strings.xml
++++ b/res/values-en-rIN/cm_strings.xml
+@@ -110,4 +110,7 @@
+     <string name="heads_up_notifications_enabled_summary">Display priority notifications in a small floating window</string>
+     <string name="backup_transport_setting_label">Change backup provider</string>
+     <string name="backup_transport_title">Select backup provider</string>
++    <string name="fingerprint_wake_unlock_title">Touch fingerprint to unlock</string>
++    <string name="fingerprint_wake_unlock_touch">Listens for events while the screen is off</string>
++    <string name="fingerprint_wake_unlock_press">Only listens for events once the screen is on</string>
+ </resources>
+diff --git a/res/values-fr/cm_strings.xml b/res/values-fr/cm_strings.xml
+index 2efa7c579d..1a543ee735 100644
+--- a/res/values-fr/cm_strings.xml
++++ b/res/values-fr/cm_strings.xml
+@@ -109,4 +109,7 @@ Vous êtes maintenant à <xliff:g id="step_count">%1$d</xliff:g> étapes de l\'a
+     <string name="heads_up_notifications_enabled_summary">Afficher les notifications prioritaires dans une petite fenêtre de notification flottante</string>
+     <string name="backup_transport_setting_label">Modifier le fournisseur de sauvegarde</string>
+     <string name="backup_transport_title">Sélectionner un fournisseur de sauvegarde</string>
++    <string name="fingerprint_wake_unlock_title">Toucher le lecteur d\'empreinte digitale pour déverrouiller</string>
++    <string name="fingerprint_wake_unlock_touch">Écoute les événements lorsque l\'écran est éteint</string>
++    <string name="fingerprint_wake_unlock_press">N\'écoute les événements que lorsque l\'écran est allumé</string>
+ </resources>
+diff --git a/res/values-hu/cm_strings.xml b/res/values-hu/cm_strings.xml
+index 868d4edfae..bc2fadce15 100644
+--- a/res/values-hu/cm_strings.xml
++++ b/res/values-hu/cm_strings.xml
+@@ -110,4 +110,7 @@
+     <string name="heads_up_notifications_enabled_summary">Kiemelt értesítések megjelenítése egy kis lebegő ablakban</string>
+     <string name="backup_transport_setting_label">Mentési-szolgáltatás megváltoztatása</string>
+     <string name="backup_transport_title">Mentési-szolgáltatás kiválasztása</string>
++    <string name="fingerprint_wake_unlock_title">Feloldás ujjlenyomattal</string>
++    <string name="fingerprint_wake_unlock_touch">Eseményfigyelés kikapcsolt képernyőn</string>
++    <string name="fingerprint_wake_unlock_press">Eseményfigyelés csak bekapcsolt képernyőn</string>
+ </resources>
+diff --git a/res/values-in/cm_strings.xml b/res/values-in/cm_strings.xml
+index 1467296923..3ce0b19120 100644
+--- a/res/values-in/cm_strings.xml
++++ b/res/values-in/cm_strings.xml
+@@ -93,4 +93,5 @@
+     <string name="max_label">Maks</string>
+     <string name="heads_up_notifications_enabled_title">Notifikasi mengambang</string>
+     <string name="heads_up_notifications_enabled_summary">Menampilkan pemberitahuan prioritas dalam jendela kecil yang mengambang</string>
++    <string name="fingerprint_wake_unlock_title">Sentuh sensor sidik jari untuk membuka kunci</string>
+ </resources>
+diff --git a/res/values-is/cm_strings.xml b/res/values-is/cm_strings.xml
+index 9eee66cbc6..ce2cfd1673 100644
+--- a/res/values-is/cm_strings.xml
++++ b/res/values-is/cm_strings.xml
+@@ -23,4 +23,7 @@
+     <string name="adb_over_network_warning">AÐVÖRUN: Þegar valið er ADB í gegnum netkerfi, er síminn þinn óvarinn fyrir innrásum á öllum tengdum netkerfum!\n\nNotaðu þennan eiginleika eingöngu þegar þú ert tengdur á netkerfum sem þú treystir.\n\nErtu alveg viss um að þú viljir virkja þennan eiginleika?</string>
+     <string name="status_bar_double_tap_to_sleep_summary">Tvíbankaðu á stöðustikuna eða læsiskjáinn til að slökkva á skjánum</string>
+     <string name="update_recovery_title">Uppfæra endurheimtingu</string>
++    <string name="fingerprint_wake_unlock_title">Ýttu á fingrafaraskanna til að taka úr lás</string>
++    <string name="fingerprint_wake_unlock_touch">Vaktar atburði á meðan slökkt er á skjánum</string>
++    <string name="fingerprint_wake_unlock_press">Vaktar atburði einungis á meðan kveikt er á skjánum</string>
+ </resources>
+diff --git a/res/values-it/cm_strings.xml b/res/values-it/cm_strings.xml
+index 26f4303882..eeea358c3d 100644
+--- a/res/values-it/cm_strings.xml
++++ b/res/values-it/cm_strings.xml
+@@ -110,4 +110,7 @@
+     <string name="heads_up_notifications_enabled_summary">Visualizza le notifiche prioritarie in una piccola finestra fluttuante</string>
+     <string name="backup_transport_setting_label">Cambia gestore di backup</string>
+     <string name="backup_transport_title">Seleziona un gestore di backup</string>
++    <string name="fingerprint_wake_unlock_title">Tocca l\'impronta digitale per sbloccare il dispositivo</string>
++    <string name="fingerprint_wake_unlock_touch">Rileva eventi mentre lo schermo è spento</string>
++    <string name="fingerprint_wake_unlock_press">Rileva eventi solo quando lo schermo è acceso</string>
+ </resources>
+diff --git a/res/values-ja/cm_strings.xml b/res/values-ja/cm_strings.xml
+index 3a465fe0af..dd9c6bb942 100644
+--- a/res/values-ja/cm_strings.xml
++++ b/res/values-ja/cm_strings.xml
+@@ -85,4 +85,7 @@
+     <string name="update_recovery_off_warning">警告: この機能を無効にすると、インストールされているリカバリーはOSのアップグレードと同時にはアップデートされなくなります。\n\nカスタムリカバリーバージョンが古いと、今後のOSアップデートがインストールできなくなる恐れがあります。\n\nこの機能を本当に無効にしますか？</string>
+     <string name="heads_up_notifications_enabled_title">ヘッドアップ</string>
+     <string name="heads_up_notifications_enabled_summary">小さなフローティングウインドウに重要な通知を表示します</string>
++    <string name="fingerprint_wake_unlock_title">指紋タッチでロック解除</string>
++    <string name="fingerprint_wake_unlock_touch">画面消灯中に外部操作を受け付ける</string>
++    <string name="fingerprint_wake_unlock_press">画面点灯時にのみ外部操作を受け付ける</string>
+ </resources>
+diff --git a/res/values-ka/cm_strings.xml b/res/values-ka/cm_strings.xml
+index 17cadf9537..af9db8b7ae 100644
+--- a/res/values-ka/cm_strings.xml
++++ b/res/values-ka/cm_strings.xml
+@@ -23,4 +23,7 @@
+     <string name="proximity_wake_summary">სიახლოვის აღმქმელის შემოწმება, ეკრანის გამოღვიძებამდე</string>
+     <string name="wake_when_plugged_or_unplugged_title">გამოღვიძება შეერთებისას</string>
+     <string name="wake_when_plugged_or_unplugged_summary">ეკრანის ჩართვა კვების შეერთებისას ან გამოერთებისას</string>
++    <string name="fingerprint_wake_unlock_title">თითის ანაბეჭდით გახსნა</string>
++    <string name="fingerprint_wake_unlock_touch">ელოდება მოქმედებას, როცა ეკრანი ჩამქრალია</string>
++    <string name="fingerprint_wake_unlock_press">ელოდება მოქმედებას მხოლოდ ანთებული ეკრანის დროს</string>
+ </resources>
+diff --git a/res/values-ko/cm_strings.xml b/res/values-ko/cm_strings.xml
+index 0a9dd7d0a8..9961ca5eb5 100644
+--- a/res/values-ko/cm_strings.xml
++++ b/res/values-ko/cm_strings.xml
+@@ -109,4 +109,7 @@
+     <string name="heads_up_notifications_enabled_summary">작은 플로팅 창에 중요 알림 표시</string>
+     <string name="backup_transport_setting_label">백업 제공자 변경</string>
+     <string name="backup_transport_title">백업 제공자 선택</string>
++    <string name="fingerprint_wake_unlock_title">지문 인식으로 잠금 해제</string>
++    <string name="fingerprint_wake_unlock_touch">화면이 꺼져 있을 때에도 지문 인식 사용</string>
++    <string name="fingerprint_wake_unlock_press">화면이 켜져 있을 때만 지문 인식 사용</string>
+ </resources>
+diff --git a/res/values-nl/cm_strings.xml b/res/values-nl/cm_strings.xml
+index 149f298782..7e65d75568 100644
+--- a/res/values-nl/cm_strings.xml
++++ b/res/values-nl/cm_strings.xml
+@@ -79,4 +79,7 @@
+     <string name="update_recovery_off_warning">Let op: als deze functie is uitgeschakeld, wordt uw recovery niet bijgewerkt bij systeemupdates.\n\nToekomstige systeemupdates kunnen wellicht niet geïnstalleerd worden op oude recovery-versies.\n\nWeet u zeker dat u deze functie wilt uitschakelen?</string>
+     <string name="heads_up_notifications_enabled_title">Heads-up</string>
+     <string name="heads_up_notifications_enabled_summary">Prioriteitsmeldingen weergeven in klein zwevend venster</string>
++    <string name="fingerprint_wake_unlock_title">Gebruik vingerafdruk om te ontgrendelen</string>
++    <string name="fingerprint_wake_unlock_touch">Luisters voor gebeurtenissen wanneer het scherm uit is</string>
++    <string name="fingerprint_wake_unlock_press">Luistert alleen naar gebeurtenissen zodra het scherm aan is</string>
+ </resources>
+diff --git a/res/values-pl/cm_strings.xml b/res/values-pl/cm_strings.xml
+index 343465e0d4..0c5477ae85 100644
+--- a/res/values-pl/cm_strings.xml
++++ b/res/values-pl/cm_strings.xml
+@@ -96,4 +96,7 @@
+     <string name="update_recovery_off_warning">OSTRZEŻENIE: Kiedy ta funkcja jest wyłączona, zainstalowane recovery nie będzie się aktualizowało wraz z aktualizacjami systemu.\n\nPrzyszłe aktualizacje systemu mogą się nie zainstalować przy przestarzałych lub zewnętrznych wersjach recovery.\n\nCzy jesteś pewien, że chcesz wyłączyć tę funkcję?</string>
+     <string name="heads_up_notifications_enabled_title">Wyskakujące powiadomienia</string>
+     <string name="heads_up_notifications_enabled_summary">Wyświetlaj ważne powiadomienia w małym oknie pływającym</string>
++    <string name="fingerprint_wake_unlock_title">Dotknij czytnika linii papilarnych, aby odblokować</string>
++    <string name="fingerprint_wake_unlock_touch">Nasłuchuj wydarzeń, gdy ekran jest wyłączony</string>
++    <string name="fingerprint_wake_unlock_press">Nasłuchuj wydarzeń tylko wtedy, gdy ekran jest włączony</string>
+ </resources>
+diff --git a/res/values-pt-rPT/cm_strings.xml b/res/values-pt-rPT/cm_strings.xml
+index d1f2f1c760..0beb2cd831 100644
+--- a/res/values-pt-rPT/cm_strings.xml
++++ b/res/values-pt-rPT/cm_strings.xml
+@@ -110,4 +110,7 @@
+     <string name="heads_up_notifications_enabled_summary">Mostrar notificações prioritárias numa pequena janela flutuante</string>
+     <string name="backup_transport_setting_label">Alterar provedor de cópia de segurança</string>
+     <string name="backup_transport_title">Selecionar provedor de cópia de segurança</string>
++    <string name="fingerprint_wake_unlock_title">Toque na impressão digital para desbloquear</string>
++    <string name="fingerprint_wake_unlock_touch">Detetar eventos enquanto o ecrã está desligado</string>
++    <string name="fingerprint_wake_unlock_press">Detetar eventos apenas com o ecrã ligado</string>
+ </resources>
+diff --git a/res/values-ro/cm_strings.xml b/res/values-ro/cm_strings.xml
+index c775ca0f40..cd6313c7d5 100644
+--- a/res/values-ro/cm_strings.xml
++++ b/res/values-ro/cm_strings.xml
+@@ -111,4 +111,7 @@
+     <string name="heads_up_notifications_enabled_summary">Afișează notificările prioritare într-o fereastră micuță plutitoare</string>
+     <string name="backup_transport_setting_label">Schimbă furnizorul de backup</string>
+     <string name="backup_transport_title">Selectați furnizorul de backup</string>
++    <string name="fingerprint_wake_unlock_title">Atingeți amprenta pentru a debloca</string>
++    <string name="fingerprint_wake_unlock_touch">Ascultă evenimente în timp ce ecranul este oprit</string>
++    <string name="fingerprint_wake_unlock_press">Ascultă evenimente numai după ce ecranul este pornit</string>
+ </resources>
+diff --git a/res/values-ru/cm_strings.xml b/res/values-ru/cm_strings.xml
+index 6a6becde60..d1a6db452a 100644
+--- a/res/values-ru/cm_strings.xml
++++ b/res/values-ru/cm_strings.xml
+@@ -112,4 +112,7 @@
+     <string name="heads_up_notifications_enabled_summary">Показывать приоритетные уведомления небольшими всплывающими окнами</string>
+     <string name="backup_transport_setting_label">Сменить поставщика резервного копирования</string>
+     <string name="backup_transport_title">Выберите поставщика резервного копирования</string>
++    <string name="fingerprint_wake_unlock_title">Коснитесь сканера отпечатка пальца для разблокировки</string>
++    <string name="fingerprint_wake_unlock_touch">Прослушивание событий при выключенном экране</string>
++    <string name="fingerprint_wake_unlock_press">Прослушивать события только после включения экрана</string>
+ </resources>
+diff --git a/res/values-sl/cm_strings.xml b/res/values-sl/cm_strings.xml
+index 834239b17e..93bc9edeb1 100644
+--- a/res/values-sl/cm_strings.xml
++++ b/res/values-sl/cm_strings.xml
+@@ -112,4 +112,7 @@
+     <string name="heads_up_notifications_enabled_summary">Prikaži prednostna obvestila v majhnem lebdečem oknu</string>
+     <string name="backup_transport_setting_label">Spremeni ponudnika varnostnih kopij</string>
+     <string name="backup_transport_title">Izberite ponudnika varnostnih kopij</string>
++    <string name="fingerprint_wake_unlock_title">Dotik prstnega odtisa za odklep</string>
++    <string name="fingerprint_wake_unlock_touch">Posluša za dogodke, ko je zaslon izklopljen</string>
++    <string name="fingerprint_wake_unlock_press">Posluša za dogodke samo, ko je zaslon vklopljen</string>
+ </resources>
+diff --git a/res/values-sq/cm_strings.xml b/res/values-sq/cm_strings.xml
+index 5cc4b5ecda..e4264c3256 100644
+--- a/res/values-sq/cm_strings.xml
++++ b/res/values-sq/cm_strings.xml
+@@ -81,4 +81,7 @@
+     <string name="update_recovery_summary">Përditëso rikuperimin e integruar me përditësimet e sistemit</string>
+     <string name="heads_up_notifications_enabled_title">Heads-up</string>
+     <string name="heads_up_notifications_enabled_summary">Shfaq njoftimet kryesore në një dritare të vogël lundruese</string>
++    <string name="fingerprint_wake_unlock_title">Prek gjurmën e gishtit për ta zhbllokuar</string>
++    <string name="fingerprint_wake_unlock_touch">Dëgjon ngjarje kur ekrani është i fikur</string>
++    <string name="fingerprint_wake_unlock_press">Dëgjon ngjarje vetëm pasi ekrani është i ndezur</string>
+ </resources>
+diff --git a/res/values-tr/cm_strings.xml b/res/values-tr/cm_strings.xml
+index 3ef7dcbec8..c20b9121e9 100644
+--- a/res/values-tr/cm_strings.xml
++++ b/res/values-tr/cm_strings.xml
+@@ -110,4 +110,7 @@
+     <string name="heads_up_notifications_enabled_summary">Küçük bir yüzen pencerede öncelikli bildirimleri görüntüle</string>
+     <string name="backup_transport_setting_label">Yedekleme sağlayıcısını değiştir</string>
+     <string name="backup_transport_title">Yedekleme sağlayıcısını seçin</string>
++    <string name="fingerprint_wake_unlock_title">Kilidi açmak için parmak izine dokunun</string>
++    <string name="fingerprint_wake_unlock_touch">Ekran kapalıylen etkinlikleri dinler</string>
++    <string name="fingerprint_wake_unlock_press">Etkinlikleri yalnızca ekran açıkken dinler</string>
+ </resources>
+diff --git a/res/values-vi/cm_strings.xml b/res/values-vi/cm_strings.xml
+index 13134b72e7..4e5d64cfd3 100644
+--- a/res/values-vi/cm_strings.xml
++++ b/res/values-vi/cm_strings.xml
+@@ -83,4 +83,7 @@
+     <string name="update_recovery_off_warning">Cảnh báo: Khi tắt tính năng này, recovery đã cài đặt của bạn sẽ không được cập nhật cùng với các bản nâng cấp của hệ điều hành.\n\nCác bản cập nhật hệ điều hành trong tương lai có thể không cài đặt với phiên bản recovery lỗi thời hoặc tuỳ chỉnh.\n\nBạn thực sự muốn tắt tính năng này?</string>
+     <string name="heads_up_notifications_enabled_title">Thông báo nổi</string>
+     <string name="heads_up_notifications_enabled_summary">Hiển thị các thông báo ưu tiên trong một cửa sổ nổi nhỏ</string>
++    <string name="fingerprint_wake_unlock_title">Chạm vào cảm biến vân tay để mở khoá</string>
++    <string name="fingerprint_wake_unlock_touch">Mở khóa bằng cảm biến vân tay ngay cả khi màn hình tắt</string>
++    <string name="fingerprint_wake_unlock_press">Chỉ mở khóa bằng vân tay khi màn hình bật</string>
+ </resources>
+diff --git a/res/values-zh-rCN/cm_strings.xml b/res/values-zh-rCN/cm_strings.xml
+index d84f2dbd92..f6271b0ca9 100644
+--- a/res/values-zh-rCN/cm_strings.xml
++++ b/res/values-zh-rCN/cm_strings.xml
+@@ -109,4 +109,7 @@
+     <string name="heads_up_notifications_enabled_summary">在一个小的浮动窗口中显示优先通知</string>
+     <string name="backup_transport_setting_label">更改备份提供商</string>
+     <string name="backup_transport_title">选择备份提供商</string>
++    <string name="fingerprint_wake_unlock_title">使用指纹解锁</string>
++    <string name="fingerprint_wake_unlock_touch">在屏幕关闭时监听事件</string>
++    <string name="fingerprint_wake_unlock_press">仅在屏幕开启后监听事件</string>
+ </resources>
+diff --git a/res/values/cm_strings.xml b/res/values/cm_strings.xml
+index 52b00b87f9..c42dfd8f59 100644
+--- a/res/values/cm_strings.xml
++++ b/res/values/cm_strings.xml
+@@ -176,4 +176,8 @@
+     <!-- FastCharge feature -->
+     <string name="fast_charging_title">Fast charging</string>
+     <string name="fast_charging_summary">Disable to reduce the heat produced by the device while charging or to extend the lifespan of the battery</string>
++    <!-- Fingerprint wake-and-unlock -->
++    <string name="fingerprint_wake_unlock_title">Touch fingerprint to unlock</string>
++    <string name="fingerprint_wake_unlock_touch">Listens for events while the screen is off</string>
++    <string name="fingerprint_wake_unlock_press">Only listens for events once the screen is on</string>
+ </resources>
+diff --git a/res/xml/screen_lock_settings.xml b/res/xml/screen_lock_settings.xml
+index 238023725d..bdbbd8859f 100644
+--- a/res/xml/screen_lock_settings.xml
++++ b/res/xml/screen_lock_settings.xml
+@@ -66,4 +66,11 @@
+         android:title="@string/unlock_scramble_pin_layout_title"
+         android:summary="@string/unlock_scramble_pin_layout_summary" />
+ 
++    <!-- Fingerprint wake-and-unlock toggle -->
++    <SwitchPreference
++        android:key="fingerprint_wake_unlock"
++        android:title="@string/fingerprint_wake_unlock_title"
++        android:summaryOn="@string/fingerprint_wake_unlock_touch"
++        android:summaryOff="@string/fingerprint_wake_unlock_press" />
++
+ </PreferenceScreen>
+diff --git a/src/com/android/settings/security/screenlock/FingerprintUnlockPreferenceController.java b/src/com/android/settings/security/screenlock/FingerprintUnlockPreferenceController.java
+new file mode 100644
+index 0000000000..0d593d256b
+--- /dev/null
++++ b/src/com/android/settings/security/screenlock/FingerprintUnlockPreferenceController.java
+@@ -0,0 +1,83 @@
++/*
++ * Copyright (C) 2022 The LineageOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.settings.security.screenlock;
++
++import android.content.Context;
++import android.content.pm.PackageManager;
++import android.content.res.Resources;
++import android.os.UserHandle;
++
++import androidx.preference.Preference;
++import androidx.preference.TwoStatePreference;
++
++import com.android.settings.Utils;
++import com.android.settings.core.PreferenceControllerMixin;
++import com.android.settingslib.core.AbstractPreferenceController;
++
++import lineageos.providers.LineageSettings;
++
++public class FingerprintUnlockPreferenceController extends AbstractPreferenceController
++        implements PreferenceControllerMixin, Preference.OnPreferenceChangeListener {
++
++    static final String KEY_FINGERPRINT_WAKE_UNLOCK = "fingerprint_wake_unlock";
++
++    private static final String SYSTEMUI_PACKAGE = "com.android.systemui";
++
++    public FingerprintUnlockPreferenceController(Context context) {
++        super(context);
++    }
++
++    @Override
++    public boolean isAvailable() {
++        // Only offer the toggle on devices with a fingerprint sensor that can listen while the
++        // screen is off. Devices whose sensor only works with the screen on set SystemUI's
++        // config_fingerprintWakeAndUnlock to false, so there is nothing to choose there.
++        return Utils.hasFingerprintHardware(mContext) && isWakeAndUnlockSupported();
++    }
++
++    private boolean isWakeAndUnlockSupported() {
++        try {
++            final Resources res = mContext.getPackageManager()
++                    .getResourcesForApplication(SYSTEMUI_PACKAGE);
++            final int id = res.getIdentifier("config_fingerprintWakeAndUnlock", "bool",
++                    SYSTEMUI_PACKAGE);
++            return id == 0 || res.getBoolean(id);
++        } catch (PackageManager.NameNotFoundException e) {
++            return false;
++        }
++    }
++
++    @Override
++    public String getPreferenceKey() {
++        return KEY_FINGERPRINT_WAKE_UNLOCK;
++    }
++
++    @Override
++    public void updateState(Preference preference) {
++        ((TwoStatePreference) preference).setChecked(LineageSettings.System.getIntForUser(
++                mContext.getContentResolver(), LineageSettings.System.FINGERPRINT_WAKE_UNLOCK,
++                1, UserHandle.myUserId()) != 0);
++    }
++
++    @Override
++    public boolean onPreferenceChange(Preference preference, Object newValue) {
++        LineageSettings.System.putIntForUser(mContext.getContentResolver(),
++                LineageSettings.System.FINGERPRINT_WAKE_UNLOCK,
++                (Boolean) newValue ? 1 : 0, UserHandle.myUserId());
++        return true;
++    }
++}
+diff --git a/src/com/android/settings/security/screenlock/ScreenLockSettings.java b/src/com/android/settings/security/screenlock/ScreenLockSettings.java
+index b2dba20705..33981e933b 100644
+--- a/src/com/android/settings/security/screenlock/ScreenLockSettings.java
++++ b/src/com/android/settings/security/screenlock/ScreenLockSettings.java
+@@ -91,6 +91,7 @@ public class ScreenLockSettings extends DashboardFragment
+                 context, MY_USER_ID, lockPatternUtils));
+         controllers.add(new QuickUnlockPreferenceController(
+                 context, MY_USER_ID, lockPatternUtils));
++        controllers.add(new FingerprintUnlockPreferenceController(context));
+         controllers.add(new OwnerInfoPreferenceController(context, parent, lifecycle));
+         return controllers;
+     }

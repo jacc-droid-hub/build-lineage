@@ -1,0 +1,22 @@
+# PWD: hardware/qcom-caf/sm8250/display
+#
+# Drop ColorMetaData.maxPicAverageLightLevel so the struct is 2800 bytes like Sony edo's
+# Android 10 blobs (camx, HWC, gralloc). Fixes SurfaceFlinger stack-corruption abort when the
+# camera preview starts.
+
+diff --git a/display-commonsys-intf/include/color_metadata.h b/display-commonsys-intf/include/color_metadata.h
+index c8a5890bf..3ef217cda 100644
+--- a/display-commonsys-intf/include/color_metadata.h
++++ b/display-commonsys-intf/include/color_metadata.h
+@@ -112,8 +112,9 @@ typedef struct MasteringDisplay {
+ typedef struct ContentLightLevel {
+   bool     lightLevelSEIEnabled;
+   uint32_t maxContentLightLevel;  // unit: cd/m^2.
+-  uint32_t minPicAverageLightLevel;  // unit: cd/m^2, will be DEPRECATED, use below
+-  uint32_t maxPicAverageLightLevel;  // unit: cd/m^2, its same as maxFrameAvgLightLevel(CTA-861-G)
++  uint32_t minPicAverageLightLevel;  // unit: cd/m^2
++  // maxPicAverageLightLevel dropped: Sony edo Q vendor blobs (camx, HWC,
++  // gralloc) are built with the older 2800-byte ColorMetaData layout.
+ } ContentLightLevel;
+ 
+ typedef struct ColorRemappingInfo {

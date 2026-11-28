@@ -1,0 +1,105 @@
+# fun-guy-patches
+
+Source patches for LineageOS 17.1 and RR-Q (Android 10) builds of the Sony devices in
+jacc-droid-hub (pdx206, lilac, pioneer, xz2c, ...). One branch serves both ROMs.
+
+Sync it to `fun-guy-patches/` in the root of the tree with the same `roomservice.xml` line
+on both LineageOS 17.1 and RR-Q:
+
+```xml
+<project name="jacc-droid-hub/fun-guy-patches" path="fun-guy-patches" remote="github" revision="lineage-17.1" />
+```
+
+Apply after `repo sync`:
+
+```bash
+bash fun-guy-patches/applyPatches.sh --dry-run   # check only, changes nothing
+bash fun-guy-patches/applyPatches.sh             # apply
+bash fun-guy-patches/applyPatches.sh --clean     # git reset --hard + clean every repo a patch touches
+```
+
+The script applies these folders in order, each in alphabetical order. Patches that are
+already applied are skipped, so it's safe to run again.
+
+| Folder | Applied to |
+|---|---|
+| `base/` | every Android 10 tree |
+| `lineage/` | LineageOS 17.1 only (tree has `vendor/lineage`) |
+| `rr/` | RR-Q only (tree has `vendor/rr`) |
+| `hardware/` | every build: each patch only touches its own platform's code (sm8250, sdm845) or does nothing elsewhere |
+
+Every patch starts with `# PWD: <repo>` and a short description of what it fixes.
+
+## `base/`
+
+| Patch | Repo |
+|---|---|
+| `add-missing-nothrow` | `bionic` |
+| `add-network-stack-permission` | `packages/modules/NetworkStack` |
+| `allow-whitelisting-of-default-apps` | `packages/apps/Settings` |
+| `disable-provision-toggles` | `packages/apps/Settings` |
+| `dont-assume-default-apps-are-whitelisted` | `frameworks/base` |
+| `dont-export-libm-libc-symbols` | `bionic` |
+| `fix_audit2allow` | `external/selinux` |
+| `fix-class-templates` | `libnativehelper` |
+| `fix-fallthrough-in-keymaster` | `system/keymaster` |
+| `fix-llvm-unwind-warning-and-findUnwindSections` | `external/libunwind_llvm` |
+| `fix-messaging-doze` | `packages/apps/Messaging` |
+| `fix-native-vulkan` | `frameworks/native` |
+| `fix-RVO-in-bandwidthcontroller` | `system/netd` |
+| `fix-self-assign-in-libnetdbpf` | `system/netd` |
+| `fix-setLocked-signature` | `system/libhidl` |
+| `make-hidl_enum_values-inline` | `system/tools/hidl` |
+| `make-stub-symbols-visible` | `build/soong` |
+| `provision-carriers` | `frameworks/opt/telephony` |
+| `remove-fallthrough-warning` | `bionic` |
+| `remove_log_check` | `system/core` |
+| `setupwizard-enable-wifi-only-once` | `packages/apps/SetupWizard` |
+| `show-adb-root-option` | `packages/apps/Settings` |
+| `suppress-bool-operation-warning` | `system/tools/hidl` |
+| `update-abi-dumps` | `prebuilts/abi-dumps/vndk` |
+| `update-clang` | `build/soong` |
+| `update-cpp-define-generator` | `art` |
+| `use-uxtw-instead-of-lsl-for-asm` | `art` |
+| `vold-skip-exfat-fsck-when-clean` | `system/vold` |
+| `workaround_egl_lib_symbols` | `frameworks/native` |
+
+## `lineage/`
+
+| Patch | Repo |
+|---|---|
+| `allow-newer-kernel-clang` | `vendor/lineage` |
+| `configurable_fp_base` | `frameworks/base` |
+| `configurable_fp_lineage-sdk` | `lineage-sdk` |
+| `configurable_fp_Settings` | `packages/apps/Settings` |
+| `fix_charge_sound_uri` | `frameworks/base` |
+| `fix-custom-apn-script` | `vendor/lineage` |
+| `microg-classic-signature-spoofing` | `frameworks/base` |
+| `remove-updater` | `vendor/lineage` |
+| `settings-refresh-rate-ui-1-port-from-18.1` | `packages/apps/Settings` |
+| `settings-refresh-rate-ui-2-fixes` | `packages/apps/Settings` |
+| `surfaceflinger-show-refresh-rate-query` | `frameworks/native` |
+| `update-kernel-clang-for-host-cc` | `vendor/lineage` |
+
+## `rr/`
+
+| Patch | Repo |
+|---|---|
+| `allow-newer-kernel-clang` | `vendor/rr` |
+| `configurable_fp_base` | `frameworks/base` |
+| `configurable_fp_lineage-sdk` | `lineage-sdk` |
+| `configurable_fp_Settings` | `packages/apps/Settings` |
+| `fix-custom-apn-script` | `vendor/rr` |
+| `fix-customtile-npe` | `frameworks/base` |
+| `microg-fake-signinginfo` | `frameworks/base` |
+| `remove-updater` | `vendor/rr` |
+| `update-kernel-clang-for-host-cc` | `vendor/rr` |
+
+## `hardware/`
+
+| Patch | Repo |
+|---|---|
+| `edo-resend-screen-brightness-at-boot` | `frameworks/base` |
+| `sdm845-display-fix-newer-clang-compile-error` | `hardware/qcom-caf/sdm845/display` |
+| `sm8250-display-colormetadata-size-for-sony-blobs` | `hardware/qcom-caf/sm8250/display` |
+

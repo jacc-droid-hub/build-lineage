@@ -1,0 +1,43 @@
+# PWD: frameworks/native
+#
+# SurfaceFlinger: make backdoor 1034 accept 1=show, 0=hide, other=query (writes a bool reply),
+# as sent by the ported Settings 'Show refresh rate' toggle (from R, commit 2cb8b62e).
+
+diff --git a/services/surfaceflinger/SurfaceFlinger.cpp b/services/surfaceflinger/SurfaceFlinger.cpp
+index db26808cc..900d5704d 100644
+--- a/services/surfaceflinger/SurfaceFlinger.cpp
++++ b/services/surfaceflinger/SurfaceFlinger.cpp
+@@ -5600,18 +5600,24 @@ status_t SurfaceFlinger::onTransact(uint32_t code, const Parcel& data, Parcel* r
+             }
+             case 1034: {
+                 // TODO(b/129297325): expose this via developer menu option
++                // 1 = show, 0 = hide, anything else = query (replies with a bool),
++                // matching what Settings' "Show refresh rate" toggle sends (from R).
+                 n = data.readInt32();
+-                if (n && !mRefreshRateOverlay &&
+-                    mRefreshRateConfigs->refreshRateSwitchingSupported()) {
+-                    RefreshRateType type;
+-                    {
+-                        std::lock_guard<std::mutex> lock(mActiveConfigLock);
+-                        type = mDesiredActiveConfig.type;
++                if (n == 1) {
++                    if (!mRefreshRateOverlay &&
++                        mRefreshRateConfigs->refreshRateSwitchingSupported()) {
++                        RefreshRateType type;
++                        {
++                            std::lock_guard<std::mutex> lock(mActiveConfigLock);
++                            type = mDesiredActiveConfig.type;
++                        }
++                        mRefreshRateOverlay = std::make_unique<RefreshRateOverlay>(*this);
++                        mRefreshRateOverlay->changeRefreshRate(type);
+                     }
+-                    mRefreshRateOverlay = std::make_unique<RefreshRateOverlay>(*this);
+-                    mRefreshRateOverlay->changeRefreshRate(type);
+-                } else if (!n) {
++                } else if (n == 0) {
+                     mRefreshRateOverlay.reset();
++                } else {
++                    reply->writeBool(mRefreshRateOverlay != nullptr);
+                 }
+                 return NO_ERROR;
+             }

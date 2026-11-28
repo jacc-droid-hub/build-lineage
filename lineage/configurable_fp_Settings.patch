@@ -1,0 +1,471 @@
+# PWD: packages/apps/Settings
+#
+# Settings: "Touch fingerprint to unlock" toggle in Screen lock settings. Shown only when the
+# device has a fingerprint sensor and SystemUI's config_fingerprintWakeAndUnlock is true, read
+# straight from SystemUI's resources, so devices that only scan with the screen on get no dead option.
+# Needs all three configurable_fp_* patches (base, lineage-sdk, Settings).
+
+diff --git a/res/values-az/cm_strings.xml b/res/values-az/cm_strings.xml
+index f65ca3329c..f0d0550e00 100644
+--- a/res/values-az/cm_strings.xml
++++ b/res/values-az/cm_strings.xml
+@@ -112,4 +112,7 @@
+     <string name="backup_transport_title">Nüsxələmə provayderini seç</string>
+     <string name="fast_charging_title">Sürətli enerji yığma</string>
+     <string name="fast_charging_summary">Cihazın enerji yığarkən istehsal etdiyi istiliyi azaltmaq və ya batereyanın ömrünü uzatmaq üçün sıradan çıxardın</string>
++    <string name="fingerprint_wake_unlock_title">Kilidi açmaq üçün barmaz izinə toxunun</string>
++    <string name="fingerprint_wake_unlock_touch">Ekran sönülü ikən tədbirləri dinləyir</string>
++    <string name="fingerprint_wake_unlock_press">Yalnız ekran açıq ikən tədbirləri dinləyir</string>
+ </resources>
+diff --git a/res/values-ca/cm_strings.xml b/res/values-ca/cm_strings.xml
+index b591779a72..2bf97577e9 100644
+--- a/res/values-ca/cm_strings.xml
++++ b/res/values-ca/cm_strings.xml
+@@ -112,4 +112,7 @@
+     <string name="backup_transport_title">Trieu un proveïdor de còpia de seguretat</string>
+     <string name="fast_charging_title">Càrrega ràpida</string>
+     <string name="fast_charging_summary">Desactiveu-lo per reduir la calor produïda pel dispositiu mentre es carrega o per ampliar la vida útil de la bateria</string>
++    <string name="fingerprint_wake_unlock_title">Toqueu l\'empremta per desbloquejar</string>
++    <string name="fingerprint_wake_unlock_touch">Escolta els esdeveniments mentre la pantalla està apagada</string>
++    <string name="fingerprint_wake_unlock_press">Només escolta els esdeveniments quan la pantalla està encesa</string>
+ </resources>
+diff --git a/res/values-cs/cm_strings.xml b/res/values-cs/cm_strings.xml
+index eb383cf914..a62397c9ec 100644
+--- a/res/values-cs/cm_strings.xml
++++ b/res/values-cs/cm_strings.xml
+@@ -114,4 +114,7 @@
+     <string name="backup_transport_title">Vyberte poskytovatele zálohování</string>
+     <string name="fast_charging_title">Rychlé nabíjení</string>
+     <string name="fast_charging_summary">Vypnutím snížíte teplo produkované zařízením během nabíjení nebo prodloužíte životnost baterie</string>
++    <string name="fingerprint_wake_unlock_title">Odemknout použitím otisku prstu</string>
++    <string name="fingerprint_wake_unlock_touch">Naslouchá událostem, když je obrazovka vypnutá</string>
++    <string name="fingerprint_wake_unlock_press">Naslouchá událostem, pouze když je obrazovka zapnutá</string>
+ </resources>
+diff --git a/res/values-cy/cm_strings.xml b/res/values-cy/cm_strings.xml
+index 8c93159f39..227578644e 100644
+--- a/res/values-cy/cm_strings.xml
++++ b/res/values-cy/cm_strings.xml
+@@ -116,4 +116,7 @@
+     <string name="backup_transport_title">Dewis darparwr wrth gefn</string>
+     <string name="fast_charging_title">Gwefru cyflym</string>
+     <string name="fast_charging_summary">Analluoga i leihau\'r gwres sy\'n cael ei gynhyrchu gan y ddyfais wrth wefru neu i ymestyn oes y batri</string>
++    <string name="fingerprint_wake_unlock_title">Cyffwrdd ag ôl bys i ddatgloi</string>
++    <string name="fingerprint_wake_unlock_touch">Mae\'n gwrando am ddigwyddiadau tra bod y sgrin i ffwrdd</string>
++    <string name="fingerprint_wake_unlock_press">Dim ond yn gwrando am ddigwyddiadau tra bod y sgrin ymlaen</string>
+ </resources>
+diff --git a/res/values-de/cm_strings.xml b/res/values-de/cm_strings.xml
+index d1ed0c6863..bf2fb3380c 100644
+--- a/res/values-de/cm_strings.xml
++++ b/res/values-de/cm_strings.xml
+@@ -112,4 +112,7 @@
+     <string name="backup_transport_title">Backup-Anbieter auswählen</string>
+     <string name="fast_charging_title">Schnelles Laden</string>
+     <string name="fast_charging_summary">Deaktivieren, um die vom Gerät beim Laden erzeugte Wärme zu reduzieren oder die Lebensdauer des Akkus zu verlängern</string>
++    <string name="fingerprint_wake_unlock_title">Zum Entsperren Fingerabdrucksensor berühren</string>
++    <string name="fingerprint_wake_unlock_touch">Fingerabdrucksensor bleibt aktiv, wenn der Bildschirm aus ist</string>
++    <string name="fingerprint_wake_unlock_press">Fingerabdrucksensor ist nur aktiv, wenn der Bildschirm an ist</string>
+ </resources>
+diff --git a/res/values-el/cm_strings.xml b/res/values-el/cm_strings.xml
+index 2df14ca460..34575abd83 100644
+--- a/res/values-el/cm_strings.xml
++++ b/res/values-el/cm_strings.xml
+@@ -112,4 +112,7 @@
+     <string name="backup_transport_title">Επιλέξτε πάροχο αντιγράφων ασφαλείας</string>
+     <string name="fast_charging_title">Γρήγορη φόρτιση</string>
+     <string name="fast_charging_summary">Απενεργοποιήστε για να μειώσετε τη θερμότητα που παράγεται από τη συσκευή κατά τη φόρτιση ή για να επεκτείνετε τη διάρκεια ζωής της μπαταρίας</string>
++    <string name="fingerprint_wake_unlock_title">Αγγίξτε το δακτυλικό αποτύπωμα για να ξεκλειδώσετε</string>
++    <string name="fingerprint_wake_unlock_touch">Ακούει για συμβάντα ενώ η οθόνη είναι απενεργοποιημένη</string>
++    <string name="fingerprint_wake_unlock_press">Ακούει για συμβάντα μόνο όταν η οθόνη είναι ενεργή</string>
+ </resources>
+diff --git a/res/values-en-rAU/cm_strings.xml b/res/values-en-rAU/cm_strings.xml
+index d5d0c8ed00..8dea42c614 100644
+--- a/res/values-en-rAU/cm_strings.xml
++++ b/res/values-en-rAU/cm_strings.xml
+@@ -112,4 +112,7 @@
+     <string name="backup_transport_title">Select backup provider</string>
+     <string name="fast_charging_title">Fast charging</string>
+     <string name="fast_charging_summary">Disable to reduce the heat produced by the device while charging or to extend the lifespan of the battery</string>
++    <string name="fingerprint_wake_unlock_title">Touch fingerprint to unlock</string>
++    <string name="fingerprint_wake_unlock_touch">Listens for events while the screen is off</string>
++    <string name="fingerprint_wake_unlock_press">Only listens for events once the screen is on</string>
+ </resources>
+diff --git a/res/values-en-rCA/cm_strings.xml b/res/values-en-rCA/cm_strings.xml
+index 5b1ffa7dda..901e1644f2 100644
+--- a/res/values-en-rCA/cm_strings.xml
++++ b/res/values-en-rCA/cm_strings.xml
+@@ -112,4 +112,7 @@
+     <string name="backup_transport_title">Select backup provider</string>
+     <string name="fast_charging_title">Fast charging</string>
+     <string name="fast_charging_summary">Disable to reduce the heat produced by the device while charging or to extend the lifespan of the battery</string>
++    <string name="fingerprint_wake_unlock_title">Touch fingerprint to unlock</string>
++    <string name="fingerprint_wake_unlock_touch">Listens for events while the screen is off</string>
++    <string name="fingerprint_wake_unlock_press">Only listens for events once the screen is on</string>
+ </resources>
+diff --git a/res/values-en-rGB/cm_strings.xml b/res/values-en-rGB/cm_strings.xml
+index 13aa170b52..ecd72a40a4 100644
+--- a/res/values-en-rGB/cm_strings.xml
++++ b/res/values-en-rGB/cm_strings.xml
+@@ -112,4 +112,7 @@
+     <string name="backup_transport_title">Select backup provider</string>
+     <string name="fast_charging_title">Fast charging</string>
+     <string name="fast_charging_summary">Disable to reduce the heat produced by the device while charging or to extend the lifespan of the battery</string>
++    <string name="fingerprint_wake_unlock_title">Touch fingerprint to unlock</string>
++    <string name="fingerprint_wake_unlock_touch">Listens for events while the screen is off</string>
++    <string name="fingerprint_wake_unlock_press">Only listens for events once the screen is on</string>
+ </resources>
+diff --git a/res/values-en-rIN/cm_strings.xml b/res/values-en-rIN/cm_strings.xml
+index d5d0c8ed00..8dea42c614 100644
+--- a/res/values-en-rIN/cm_strings.xml
++++ b/res/values-en-rIN/cm_strings.xml
+@@ -112,4 +112,7 @@
+     <string name="backup_transport_title">Select backup provider</string>
+     <string name="fast_charging_title">Fast charging</string>
+     <string name="fast_charging_summary">Disable to reduce the heat produced by the device while charging or to extend the lifespan of the battery</string>
++    <string name="fingerprint_wake_unlock_title">Touch fingerprint to unlock</string>
++    <string name="fingerprint_wake_unlock_touch">Listens for events while the screen is off</string>
++    <string name="fingerprint_wake_unlock_press">Only listens for events once the screen is on</string>
+ </resources>
+diff --git a/res/values-fr/cm_strings.xml b/res/values-fr/cm_strings.xml
+index 097f329199..ca789ec19d 100644
+--- a/res/values-fr/cm_strings.xml
++++ b/res/values-fr/cm_strings.xml
+@@ -113,4 +113,7 @@ Vous êtes maintenant à <xliff:g id="step_count">%1$d</xliff:g> étapes de l\'a
+     <string name="backup_transport_title">Sélectionner un fournisseur de sauvegarde</string>
+     <string name="fast_charging_title">Charge rapide</string>
+     <string name="fast_charging_summary">Désactiver pour réduire la chaleur produite par l\'appareil pendant la charge ou pour prolonger la durée de vie de la batterie</string>
++    <string name="fingerprint_wake_unlock_title">Toucher le lecteur d\'empreinte digitale pour déverrouiller</string>
++    <string name="fingerprint_wake_unlock_touch">Écoute les événements lorsque l\'écran est éteint</string>
++    <string name="fingerprint_wake_unlock_press">N\'écoute les événements que lorsque l\'écran est allumé</string>
+ </resources>
+diff --git a/res/values-hu/cm_strings.xml b/res/values-hu/cm_strings.xml
+index 69e09e20f4..488d079705 100644
+--- a/res/values-hu/cm_strings.xml
++++ b/res/values-hu/cm_strings.xml
+@@ -112,4 +112,7 @@
+     <string name="backup_transport_title">Mentési-szolgáltatás kiválasztása</string>
+     <string name="fast_charging_title">Gyorstöltés</string>
+     <string name="fast_charging_summary">Ne engedélyezze, ha csökkentené a készülék töltés közbeni melegedését, vagy meghosszabbítaná az akkumulátor élettartamát</string>
++    <string name="fingerprint_wake_unlock_title">Feloldás ujjlenyomattal</string>
++    <string name="fingerprint_wake_unlock_touch">Eseményfigyelés kikapcsolt képernyőn</string>
++    <string name="fingerprint_wake_unlock_press">Eseményfigyelés csak bekapcsolt képernyőn</string>
+ </resources>
+diff --git a/res/values-in/cm_strings.xml b/res/values-in/cm_strings.xml
+index 1c911407d3..3e3b126f4a 100644
+--- a/res/values-in/cm_strings.xml
++++ b/res/values-in/cm_strings.xml
+@@ -102,4 +102,5 @@
+     <string name="backup_transport_title">Pilih penyedia cadangan</string>
+     <string name="fast_charging_title">Pengisian daya cepat</string>
+     <string name="fast_charging_summary">Nonaktifkan untuk mengurangi panas yang dihasilkan oleh perangkat saat mengisi daya atau untuk memperpanjang masa pakai baterai</string>
++    <string name="fingerprint_wake_unlock_title">Sentuh sensor sidik jari untuk membuka kunci</string>
+ </resources>
+diff --git a/res/values-is/cm_strings.xml b/res/values-is/cm_strings.xml
+index 8650ff7162..b8a4fe6167 100644
+--- a/res/values-is/cm_strings.xml
++++ b/res/values-is/cm_strings.xml
+@@ -127,4 +127,7 @@ Vilt þú í alvörunni gera þennan eiginleika óvirkan?</string>
+     <string name="fast_charging_title">Hraðhleðsla</string>
+     <string name="fast_charging_summary">Gera þetta óvirkt til að minnka hitann sem tækið framleiðir við hleðslu eða
+  til að lengja líftíma rafhlöðunnar</string>
++    <string name="fingerprint_wake_unlock_title">Ýttu á fingrafaraskanna til að taka úr lás</string>
++    <string name="fingerprint_wake_unlock_touch">Vaktar atburði á meðan slökkt er á skjánum</string>
++    <string name="fingerprint_wake_unlock_press">Vaktar atburði einungis á meðan kveikt er á skjánum</string>
+ </resources>
+diff --git a/res/values-it/cm_strings.xml b/res/values-it/cm_strings.xml
+index c5fb4bca67..75db38868e 100644
+--- a/res/values-it/cm_strings.xml
++++ b/res/values-it/cm_strings.xml
+@@ -112,4 +112,7 @@
+     <string name="backup_transport_title">Seleziona un gestore di backup</string>
+     <string name="fast_charging_title">Ricarica rapida</string>
+     <string name="fast_charging_summary">Disabilita per ridurre il calore prodotto dal dispositivo durante la carica o per prolungare la durata della batteria</string>
++    <string name="fingerprint_wake_unlock_title">Tocca l\'impronta digitale per sbloccare il dispositivo</string>
++    <string name="fingerprint_wake_unlock_touch">Rileva eventi mentre lo schermo è spento</string>
++    <string name="fingerprint_wake_unlock_press">Rileva eventi solo quando lo schermo è acceso</string>
+ </resources>
+diff --git a/res/values-ja/cm_strings.xml b/res/values-ja/cm_strings.xml
+index 12e26191ba..1407a4cfa6 100644
+--- a/res/values-ja/cm_strings.xml
++++ b/res/values-ja/cm_strings.xml
+@@ -111,4 +111,7 @@
+     <string name="backup_transport_title">バックアップ プロバイダの選択</string>
+     <string name="fast_charging_title">急速充電</string>
+     <string name="fast_charging_summary">充電中の端末の発熱を減らしバッテリー寿命を伸ばすためには無効にしてください</string>
++    <string name="fingerprint_wake_unlock_title">指紋タッチでロック解除</string>
++    <string name="fingerprint_wake_unlock_touch">画面消灯中に外部操作を受け付ける</string>
++    <string name="fingerprint_wake_unlock_press">画面点灯時にのみ外部操作を受け付ける</string>
+ </resources>
+diff --git a/res/values-ka/cm_strings.xml b/res/values-ka/cm_strings.xml
+index 8cee4298bb..af3f7d388f 100644
+--- a/res/values-ka/cm_strings.xml
++++ b/res/values-ka/cm_strings.xml
+@@ -112,4 +112,7 @@
+     <string name="backup_transport_title">აირჩიეთ მარქაფის მომსახურება</string>
+     <string name="fast_charging_title">სწრაფი დამუხტვა</string>
+     <string name="fast_charging_summary">გამორთეთ გამოყოფილი სითბოს შესამცირებლად მოწყობილობის დამუხტვისას ან ბატარეის სიცოცხლის გასახანგრძლივებლად.</string>
++    <string name="fingerprint_wake_unlock_title">თითის ანაბეჭდით გახსნა</string>
++    <string name="fingerprint_wake_unlock_touch">ელოდება მოქმედებას, როცა ეკრანი ჩამქრალია</string>
++    <string name="fingerprint_wake_unlock_press">ელოდება მოქმედებას მხოლოდ ანთებული ეკრანის დროს</string>
+ </resources>
+diff --git a/res/values-ko/cm_strings.xml b/res/values-ko/cm_strings.xml
+index c75f131035..1f990691f1 100644
+--- a/res/values-ko/cm_strings.xml
++++ b/res/values-ko/cm_strings.xml
+@@ -111,4 +111,7 @@
+     <string name="backup_transport_title">백업 제공자 선택</string>
+     <string name="fast_charging_title">고속 충전</string>
+     <string name="fast_charging_summary">충전 중에 발생하는 열을 줄여 배터리 수명을 연장하려면 비활성화</string>
++    <string name="fingerprint_wake_unlock_title">지문 인식으로 잠금 해제</string>
++    <string name="fingerprint_wake_unlock_touch">화면이 꺼져 있을 때에도 지문 인식 사용</string>
++    <string name="fingerprint_wake_unlock_press">화면이 켜져 있을 때만 지문 인식 사용</string>
+ </resources>
+diff --git a/res/values-nl/cm_strings.xml b/res/values-nl/cm_strings.xml
+index 024465dad0..b9b2e7de50 100644
+--- a/res/values-nl/cm_strings.xml
++++ b/res/values-nl/cm_strings.xml
+@@ -112,4 +112,7 @@
+     <string name="backup_transport_title">Kies back-up provider</string>
+     <string name="fast_charging_title">Snelladen</string>
+     <string name="fast_charging_summary">Schakel uit om de warmteproductie van het apparaat te verminderen tijdens het opladen of om de levensduur van de batterij te verlengen</string>
++    <string name="fingerprint_wake_unlock_title">Gebruik vingerafdruk om te ontgrendelen</string>
++    <string name="fingerprint_wake_unlock_touch">Luisters voor gebeurtenissen wanneer het scherm uit is</string>
++    <string name="fingerprint_wake_unlock_press">Luistert alleen naar gebeurtenissen zodra het scherm aan is</string>
+ </resources>
+diff --git a/res/values-pl/cm_strings.xml b/res/values-pl/cm_strings.xml
+index fdd090b1e6..73a6daea58 100644
+--- a/res/values-pl/cm_strings.xml
++++ b/res/values-pl/cm_strings.xml
+@@ -114,4 +114,7 @@
+     <string name="backup_transport_title">Wybierz dostawcę kopii zapasowej</string>
+     <string name="fast_charging_title">Szybkie ładowanie</string>
+     <string name="fast_charging_summary">Wyłącz, aby zmniejszyć ciepło wytwarzane przez urządzenie podczas ładowania lub wydłużyć żywotność baterii</string>
++    <string name="fingerprint_wake_unlock_title">Dotknij czytnika linii papilarnych, aby odblokować</string>
++    <string name="fingerprint_wake_unlock_touch">Nasłuchuj wydarzeń, gdy ekran jest wyłączony</string>
++    <string name="fingerprint_wake_unlock_press">Nasłuchuj wydarzeń tylko wtedy, gdy ekran jest włączony</string>
+ </resources>
+diff --git a/res/values-pt-rPT/cm_strings.xml b/res/values-pt-rPT/cm_strings.xml
+index 22ba439fac..09226beb1e 100644
+--- a/res/values-pt-rPT/cm_strings.xml
++++ b/res/values-pt-rPT/cm_strings.xml
+@@ -112,4 +112,7 @@
+     <string name="backup_transport_title">Selecionar provedor de cópia de segurança</string>
+     <string name="fast_charging_title">Carregamento rápido</string>
+     <string name="fast_charging_summary">Desative para reduzir a temperatura produzida pelo dispositivo enquanto carrega ou para aumentar a duração da bateria</string>
++    <string name="fingerprint_wake_unlock_title">Toque na impressão digital para desbloquear</string>
++    <string name="fingerprint_wake_unlock_touch">Detetar eventos enquanto o ecrã está desligado</string>
++    <string name="fingerprint_wake_unlock_press">Detetar eventos apenas com o ecrã ligado</string>
+ </resources>
+diff --git a/res/values-ro/cm_strings.xml b/res/values-ro/cm_strings.xml
+index 1930c3b808..374c1f103c 100644
+--- a/res/values-ro/cm_strings.xml
++++ b/res/values-ro/cm_strings.xml
+@@ -113,4 +113,7 @@
+     <string name="backup_transport_title">Selectați furnizorul de backup</string>
+     <string name="fast_charging_title">Încărcare rapidă</string>
+     <string name="fast_charging_summary">Dezactivați pentru a reduce căldura produsă de dispozitiv în timpul încărcării sau pentru a prelungi durata de viață a bateriei</string>
++    <string name="fingerprint_wake_unlock_title">Atingeți amprenta pentru a debloca</string>
++    <string name="fingerprint_wake_unlock_touch">Ascultă evenimente în timp ce ecranul este oprit</string>
++    <string name="fingerprint_wake_unlock_press">Ascultă evenimente numai după ce ecranul este pornit</string>
+ </resources>
+diff --git a/res/values-ru/cm_strings.xml b/res/values-ru/cm_strings.xml
+index 8de2c3f376..4d7e5fc896 100644
+--- a/res/values-ru/cm_strings.xml
++++ b/res/values-ru/cm_strings.xml
+@@ -114,4 +114,7 @@
+     <string name="backup_transport_title">Выберите поставщика резервного копирования</string>
+     <string name="fast_charging_title">Быстрая зарядка</string>
+     <string name="fast_charging_summary">Отключите, чтобы уменьшить нагрев устройства во время зарядки или продлить срок службы батареи</string>
++    <string name="fingerprint_wake_unlock_title">Коснитесь сканера отпечатка пальца для разблокировки</string>
++    <string name="fingerprint_wake_unlock_touch">Прослушивание событий при выключенном экране</string>
++    <string name="fingerprint_wake_unlock_press">Прослушивать события только после включения экрана</string>
+ </resources>
+diff --git a/res/values-sl/cm_strings.xml b/res/values-sl/cm_strings.xml
+index b4196dd689..d887efac7d 100644
+--- a/res/values-sl/cm_strings.xml
++++ b/res/values-sl/cm_strings.xml
+@@ -114,4 +114,7 @@
+     <string name="backup_transport_title">Izberite ponudnika varnostnih kopij</string>
+     <string name="fast_charging_title">Hitro polnjenje</string>
+     <string name="fast_charging_summary">Onemogočite za zmanjšanje vročine, povzročene iz naprave med polnjenjem ali za podaljšanje življenjske dobe baterije</string>
++    <string name="fingerprint_wake_unlock_title">Dotik prstnega odtisa za odklep</string>
++    <string name="fingerprint_wake_unlock_touch">Posluša za dogodke, ko je zaslon izklopljen</string>
++    <string name="fingerprint_wake_unlock_press">Posluša za dogodke samo, ko je zaslon vklopljen</string>
+ </resources>
+diff --git a/res/values-sq/cm_strings.xml b/res/values-sq/cm_strings.xml
+index 744eefd904..4d9c38a0bb 100644
+--- a/res/values-sq/cm_strings.xml
++++ b/res/values-sq/cm_strings.xml
+@@ -112,4 +112,7 @@
+     <string name="backup_transport_title">Zgjidhni siguruesin e rezervës</string>
+     <string name="fast_charging_title">Karikim i shpejtë</string>
+     <string name="fast_charging_summary">Çaktivizoni për të zvogëluar nxehtësinë e prodhuar nga pajisja gjatë karikimit ose për të zgjatur jetëgjatësinë e baterisë</string>
++    <string name="fingerprint_wake_unlock_title">Prek gjurmën e gishtit për ta zhbllokuar</string>
++    <string name="fingerprint_wake_unlock_touch">Dëgjon ngjarje kur ekrani është i fikur</string>
++    <string name="fingerprint_wake_unlock_press">Dëgjon ngjarje vetëm pasi ekrani është i ndezur</string>
+ </resources>
+diff --git a/res/values-tr/cm_strings.xml b/res/values-tr/cm_strings.xml
+index 412205b964..61d1994026 100644
+--- a/res/values-tr/cm_strings.xml
++++ b/res/values-tr/cm_strings.xml
+@@ -112,4 +112,7 @@
+     <string name="backup_transport_title">Yedekleme sağlayıcısını seçin</string>
+     <string name="fast_charging_title">Hızlı şarj oluyor</string>
+     <string name="fast_charging_summary">Cihazın şarj ederken ürettiği ısıyı azaltmak veya pilin ömrünü uzatmak için devre dışı bırakın</string>
++    <string name="fingerprint_wake_unlock_title">Kilidi açmak için parmak izine dokunun</string>
++    <string name="fingerprint_wake_unlock_touch">Ekran kapalıylen etkinlikleri dinler</string>
++    <string name="fingerprint_wake_unlock_press">Etkinlikleri yalnızca ekran açıkken dinler</string>
+ </resources>
+diff --git a/res/values-vi/cm_strings.xml b/res/values-vi/cm_strings.xml
+index c2d0392113..6bd57e3093 100644
+--- a/res/values-vi/cm_strings.xml
++++ b/res/values-vi/cm_strings.xml
+@@ -111,4 +111,7 @@
+     <string name="backup_transport_title">Chọn nơi lưu trữ dữ liệu sao lưu</string>
+     <string name="fast_charging_title">Đang sạc nhanh</string>
+     <string name="fast_charging_summary">Tắt để giảm nhiệt do thiết bị tạo ra trong khi sạc hoặc để kéo dài tuổi thọ của pin</string>
++    <string name="fingerprint_wake_unlock_title">Chạm vào cảm biến vân tay để mở khoá</string>
++    <string name="fingerprint_wake_unlock_touch">Mở khóa bằng cảm biến vân tay ngay cả khi màn hình tắt</string>
++    <string name="fingerprint_wake_unlock_press">Chỉ mở khóa bằng vân tay khi màn hình bật</string>
+ </resources>
+diff --git a/res/values-zh-rCN/cm_strings.xml b/res/values-zh-rCN/cm_strings.xml
+index d207a28a83..edb36a3c15 100644
+--- a/res/values-zh-rCN/cm_strings.xml
++++ b/res/values-zh-rCN/cm_strings.xml
+@@ -111,4 +111,7 @@
+     <string name="backup_transport_title">选择备份提供商</string>
+     <string name="fast_charging_title">快速充电</string>
+     <string name="fast_charging_summary">禁用以减少设备在充电时产生的热量或延长电池的使用寿命</string>
++    <string name="fingerprint_wake_unlock_title">使用指纹解锁</string>
++    <string name="fingerprint_wake_unlock_touch">在屏幕关闭时监听事件</string>
++    <string name="fingerprint_wake_unlock_press">仅在屏幕开启后监听事件</string>
+ </resources>
+diff --git a/res/values/cm_strings.xml b/res/values/cm_strings.xml
+index 12ad48e683..312ffa0eee 100644
+--- a/res/values/cm_strings.xml
++++ b/res/values/cm_strings.xml
+@@ -197,4 +197,8 @@
+     <!-- FastCharge feature -->
+     <string name="fast_charging_title">Fast charging</string>
+     <string name="fast_charging_summary">Disable to reduce the heat produced by the device while charging or to extend the lifespan of the battery</string>
++    <!-- Fingerprint wake-and-unlock -->
++    <string name="fingerprint_wake_unlock_title">Touch fingerprint to unlock</string>
++    <string name="fingerprint_wake_unlock_touch">Listens for events while the screen is off</string>
++    <string name="fingerprint_wake_unlock_press">Only listens for events once the screen is on</string>
+ </resources>
+diff --git a/res/xml/screen_lock_settings.xml b/res/xml/screen_lock_settings.xml
+index d4c2ef7b70..1dfafece2c 100644
+--- a/res/xml/screen_lock_settings.xml
++++ b/res/xml/screen_lock_settings.xml
+@@ -60,4 +60,11 @@
+         android:title="@string/unlock_scramble_pin_layout_title"
+         android:summary="@string/unlock_scramble_pin_layout_summary" />
+ 
++    <!-- Fingerprint wake-and-unlock toggle -->
++    <SwitchPreference
++        android:key="fingerprint_wake_unlock"
++        android:title="@string/fingerprint_wake_unlock_title"
++        android:summaryOn="@string/fingerprint_wake_unlock_touch"
++        android:summaryOff="@string/fingerprint_wake_unlock_press" />
++
+ </PreferenceScreen>
+diff --git a/src/com/android/settings/security/screenlock/FingerprintUnlockPreferenceController.java b/src/com/android/settings/security/screenlock/FingerprintUnlockPreferenceController.java
+new file mode 100644
+index 0000000000..0d593d256b
+--- /dev/null
++++ b/src/com/android/settings/security/screenlock/FingerprintUnlockPreferenceController.java
+@@ -0,0 +1,83 @@
++/*
++ * Copyright (C) 2022 The LineageOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.settings.security.screenlock;
++
++import android.content.Context;
++import android.content.pm.PackageManager;
++import android.content.res.Resources;
++import android.os.UserHandle;
++
++import androidx.preference.Preference;
++import androidx.preference.TwoStatePreference;
++
++import com.android.settings.Utils;
++import com.android.settings.core.PreferenceControllerMixin;
++import com.android.settingslib.core.AbstractPreferenceController;
++
++import lineageos.providers.LineageSettings;
++
++public class FingerprintUnlockPreferenceController extends AbstractPreferenceController
++        implements PreferenceControllerMixin, Preference.OnPreferenceChangeListener {
++
++    static final String KEY_FINGERPRINT_WAKE_UNLOCK = "fingerprint_wake_unlock";
++
++    private static final String SYSTEMUI_PACKAGE = "com.android.systemui";
++
++    public FingerprintUnlockPreferenceController(Context context) {
++        super(context);
++    }
++
++    @Override
++    public boolean isAvailable() {
++        // Only offer the toggle on devices with a fingerprint sensor that can listen while the
++        // screen is off. Devices whose sensor only works with the screen on set SystemUI's
++        // config_fingerprintWakeAndUnlock to false, so there is nothing to choose there.
++        return Utils.hasFingerprintHardware(mContext) && isWakeAndUnlockSupported();
++    }
++
++    private boolean isWakeAndUnlockSupported() {
++        try {
++            final Resources res = mContext.getPackageManager()
++                    .getResourcesForApplication(SYSTEMUI_PACKAGE);
++            final int id = res.getIdentifier("config_fingerprintWakeAndUnlock", "bool",
++                    SYSTEMUI_PACKAGE);
++            return id == 0 || res.getBoolean(id);
++        } catch (PackageManager.NameNotFoundException e) {
++            return false;
++        }
++    }
++
++    @Override
++    public String getPreferenceKey() {
++        return KEY_FINGERPRINT_WAKE_UNLOCK;
++    }
++
++    @Override
++    public void updateState(Preference preference) {
++        ((TwoStatePreference) preference).setChecked(LineageSettings.System.getIntForUser(
++                mContext.getContentResolver(), LineageSettings.System.FINGERPRINT_WAKE_UNLOCK,
++                1, UserHandle.myUserId()) != 0);
++    }
++
++    @Override
++    public boolean onPreferenceChange(Preference preference, Object newValue) {
++        LineageSettings.System.putIntForUser(mContext.getContentResolver(),
++                LineageSettings.System.FINGERPRINT_WAKE_UNLOCK,
++                (Boolean) newValue ? 1 : 0, UserHandle.myUserId());
++        return true;
++    }
++}
+diff --git a/src/com/android/settings/security/screenlock/ScreenLockSettings.java b/src/com/android/settings/security/screenlock/ScreenLockSettings.java
+index c32fb36d2c..33cb2f3ed4 100644
+--- a/src/com/android/settings/security/screenlock/ScreenLockSettings.java
++++ b/src/com/android/settings/security/screenlock/ScreenLockSettings.java
+@@ -89,6 +89,7 @@ public class ScreenLockSettings extends DashboardFragment
+                 context, MY_USER_ID, lockPatternUtils));
+         controllers.add(new PinScramblePreferenceController(
+                 context, MY_USER_ID, lockPatternUtils));
++        controllers.add(new FingerprintUnlockPreferenceController(context));
+         controllers.add(new OwnerInfoPreferenceController(context, parent, lifecycle));
+         return controllers;
+     }

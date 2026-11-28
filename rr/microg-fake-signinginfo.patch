@@ -1,0 +1,38 @@
+# PWD: frameworks/base
+#
+# Classic FAKE_PACKAGE_SIGNATURE spoofing (mayFakeSignature): also fake signingInfo, not just
+# signatures, since newer apps read signingInfo (GET_SIGNING_CERTIFICATES). LineageOS's own microG
+# spoofing already does this, but only on userdebug/eng builds, so on a user build microG would
+# get a faked signatures[] and a real signingInfo. Also skip a null PackageInfo instead of
+# throwing and logging an NPE.
+
+diff --git a/services/core/java/com/android/server/pm/PackageManagerService.java b/services/core/java/com/android/server/pm/PackageManagerService.java
+index 71d1caf..1a9f8a2 100644
+--- a/services/core/java/com/android/server/pm/PackageManagerService.java
++++ b/services/core/java/com/android/server/pm/PackageManagerService.java
+@@ -4344,7 +4344,8 @@ public class PackageManagerService extends IPackageManager.Stub
+     private PackageInfo mayFakeSignature(PackageParser.Package p, PackageInfo pi,
+             Set<String> permissions) {
+         try {
+-            if (permissions.contains("android.permission.FAKE_PACKAGE_SIGNATURE")
++            if (pi != null
++                    && permissions.contains("android.permission.FAKE_PACKAGE_SIGNATURE")
+                     && p.applicationInfo.targetSdkVersion > Build.VERSION_CODES.LOLLIPOP_MR1
+                     && p.mAppMetaData != null
+                     && android.provider.Settings.Global.getInt(mContext.getContentResolver(),
+@@ -4352,6 +4353,15 @@ public class PackageManagerService extends IPackageManager.Stub
+                 String sig = p.mAppMetaData.getString("fake-signature");
+                 if (sig != null) {
+                     pi.signatures = new Signature[] {new Signature(sig)};
++                    // Newer apps read signingInfo (GET_SIGNING_CERTIFICATES) instead of
++                    // signatures, so fake that too.
++                    try {
++                        pi.signingInfo = new SigningInfo(new SigningDetails(pi.signatures,
++                                SigningDetails.SignatureSchemeVersion.SIGNING_BLOCK_V3,
++                                PackageParser.toSigningKeys(pi.signatures), null));
++                    } catch (CertificateException e) {
++                        Slog.e(TAG, "Caught an exception when creating signing keys: ", e);
++                    }
+                 }
+             }
+         } catch (Throwable t) {

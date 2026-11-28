@@ -1,0 +1,44 @@
+# PWD: packages/apps/Settings
+#
+# Fixes on top of settings-refresh-rate-ui-1-port-from-18.1: Smooth display compares rounded refresh rates (120 vs 120.00001), and
+# the minimum refresh rate list is sorted lowest-first so an unset value shows 60 Hz.
+
+diff --git a/src/com/android/settings/display/MinRefreshRatePreferenceController.java b/src/com/android/settings/display/MinRefreshRatePreferenceController.java
+index 25063a0b7f..a7cca92c51 100644
+--- a/src/com/android/settings/display/MinRefreshRatePreferenceController.java
++++ b/src/com/android/settings/display/MinRefreshRatePreferenceController.java
+@@ -30,6 +30,7 @@ import com.android.settings.R;
+ import com.android.settings.core.BasePreferenceController;
+ 
+ import java.util.ArrayList;
++import java.util.Arrays;
+ import java.util.List;
+ import java.util.Locale;
+ 
+@@ -48,7 +49,10 @@ public class MinRefreshRatePreferenceController extends BasePreferenceController
+ 
+         if (mContext.getResources().getBoolean(R.bool.config_show_min_refresh_rate_switch)) {
+             Display.Mode mode = mContext.getDisplay().getMode();
+-            Display.Mode[] modes = mContext.getDisplay().getSupportedModes();
++            Display.Mode[] modes = mContext.getDisplay().getSupportedModes().clone();
++            // Lowest rate first, so an unset/unmatched value falls back to the
++            // lowest rate (no minimum) rather than whichever mode the panel lists first.
++            Arrays.sort(modes, (a, b) -> Float.compare(a.getRefreshRate(), b.getRefreshRate()));
+             for (Display.Mode m : modes) {
+                 if (m.getPhysicalWidth() == mode.getPhysicalWidth() &&
+                         m.getPhysicalHeight() == mode.getPhysicalHeight()) {
+diff --git a/src/com/android/settings/display/PeakRefreshRatePreferenceController.java b/src/com/android/settings/display/PeakRefreshRatePreferenceController.java
+index 10cab1c9e2..d1690dadcc 100644
+--- a/src/com/android/settings/display/PeakRefreshRatePreferenceController.java
++++ b/src/com/android/settings/display/PeakRefreshRatePreferenceController.java
+@@ -107,7 +107,9 @@ public class PeakRefreshRatePreferenceController extends TogglePreferenceControl
+                         mContext.getContentResolver(),
+                         Settings.System.PEAK_REFRESH_RATE,
+                         getDefaultPeakRefreshRate());
+-        return peakRefreshRate == mPeakRefreshRate;
++        // Panel modes report e.g. 120.00001 while the default from
++        // config_defaultPeakRefreshRate is exactly 120, so compare rounded rates.
++        return Math.round(peakRefreshRate) == Math.round(mPeakRefreshRate);
+     }
+ 
+     @Override

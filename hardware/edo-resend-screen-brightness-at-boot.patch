@@ -1,0 +1,61 @@
+# PWD: frameworks/base
+#
+# LightsService: re-send the last SurfaceControl screen brightness at PHASE_BOOT_COMPLETED.
+# Sony edo's stock HWC drops the one call made during the boot animation, leaving the panel at
+# the bootloader's full brightness until the value next changes.
+
+diff --git a/services/core/java/com/android/server/lights/LightsService.java b/services/core/java/com/android/server/lights/LightsService.java
+index 0a308846181..5b6119a4ee4 100644
+--- a/services/core/java/com/android/server/lights/LightsService.java
++++ b/services/core/java/com/android/server/lights/LightsService.java
+@@ -39,6 +39,8 @@ public class LightsService extends SystemService {
+ 
+         private final IBinder mDisplayToken;
+         private final int mSurfaceControlMaximumBrightness;
++        // Last brightness sent through SurfaceControl, or -1 if none.
++        private int mLastSurfaceControlBrightness = -1;
+ 
+         private LightImpl(Context context, int id) {
+             mId = id;
+@@ -88,7 +90,9 @@ public class LightsService extends SystemService {
+                     }
+                     SurfaceControl.setDisplayBrightness(mDisplayToken,
+                             (float) brightness / mSurfaceControlMaximumBrightness);
++                    mLastSurfaceControlBrightness = brightness;
+                 } else {
++                    mLastSurfaceControlBrightness = -1;
+                     int color = brightness & 0x000000ff;
+                     color = 0xff000000 | (color << 16) | (color << 8) | color;
+                     setLightLocked(color, LIGHT_FLASH_NONE, 0, 0, brightnessMode);
+@@ -96,6 +100,21 @@ public class LightsService extends SystemService {
+             }
+         }
+ 
++        /**
++         * Re-send the last SurfaceControl brightness. Some composers (e.g. Sony edo's
++         * stock HWC) drop the request sent during the boot animation, leaving the
++         * panel at the bootloader's brightness until the value next changes.
++         */
++        void reapplySurfaceControlBrightness() {
++            synchronized (this) {
++                if (mLastSurfaceControlBrightness >= 0) {
++                    SurfaceControl.setDisplayBrightness(mDisplayToken,
++                            (float) mLastSurfaceControlBrightness
++                                    / mSurfaceControlMaximumBrightness);
++                }
++            }
++        }
++
+         @Override
+         public void setColor(int color) {
+             synchronized (this) {
+@@ -234,6 +253,9 @@ public class LightsService extends SystemService {
+ 
+     @Override
+     public void onBootPhase(int phase) {
++        if (phase == PHASE_BOOT_COMPLETED) {
++            mLights[LightsManager.LIGHT_ID_BACKLIGHT].reapplySurfaceControlBrightness();
++        }
+     }
+ 
+     private int getVrDisplayMode() {

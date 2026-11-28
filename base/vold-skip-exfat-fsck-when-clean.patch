@@ -1,0 +1,73 @@
+# PWD: system/vold
+
+
+exFAT: skip the full fsck.exfat when the boot sector's VolumeFlags say the volume was
+unmounted cleanly (not dirty, no media failure). Avoids 15-60 s checks on every mount/boot.
+
+---
+diff --git a/fs/Exfat.cpp b/fs/Exfat.cpp
+index c624eb9..83223ec 100644
+--- a/fs/Exfat.cpp
++++ b/fs/Exfat.cpp
+@@ -14,10 +14,15 @@
+  * limitations under the License.
+  */
+ 
++#include <fcntl.h>
+ #include <sys/mount.h>
++#include <unistd.h>
++
++#include <cstring>
+ 
+ #include <android-base/logging.h>
+ #include <android-base/stringprintf.h>
++#include <android-base/unique_fd.h>
+ 
+ #include <logwrap/logwrap.h>
+ 
+@@ -38,7 +43,45 @@ bool IsSupported() {
+            IsFilesystemSupported("exfat");
+ }
+ 
++// exFAT boot sector: "EXFAT   " at offset 3, VolumeFlags (le16) at 106,
++// signature 0x55 0xAA at 510. VolumeFlags bit 1 = VolumeDirty, bit 2 =
++// MediaFailure. The exFAT driver sets VolumeDirty while the volume has
++// unflushed changes and clears it on a clean unmount.
++static bool IsVolumeClean(const std::string& source) {
++    android::base::unique_fd fd(open(source.c_str(), O_RDONLY | O_CLOEXEC));
++    if (fd == -1) {
++        PLOG(WARNING) << "Failed to open " << source << " to read exFAT flags";
++        return false;
++    }
++
++    uint8_t sector[512];
++    if (pread(fd, sector, sizeof(sector), 0) != static_cast<ssize_t>(sizeof(sector))) {
++        PLOG(WARNING) << "Failed to read exFAT boot sector of " << source;
++        return false;
++    }
++
++    if (memcmp(&sector[3], "EXFAT   ", 8) != 0 || sector[510] != 0x55 || sector[511] != 0xAA) {
++        LOG(WARNING) << source << " has no valid exFAT boot sector";
++        return false;
++    }
++
++    uint16_t flags = sector[106] | (sector[107] << 8);
++    if (flags & (0x0002 | 0x0004)) {
++        LOG(INFO) << source << " exFAT volume flags 0x" << std::hex << flags
++                  << ": dirty or media failure, running full check";
++        return false;
++    }
++    return true;
++}
++
+ status_t Check(const std::string& source) {
++    // A full fsck.exfat walks every file and can take a minute on large
++    // drives, so skip it when the volume was unmounted cleanly.
++    if (IsVolumeClean(source)) {
++        LOG(INFO) << source << " exFAT volume is clean, skipping full check";
++        return 0;
++    }
++
+     std::vector<std::string> cmd;
+     cmd.push_back(kFsckPath);
+     cmd.push_back(source);

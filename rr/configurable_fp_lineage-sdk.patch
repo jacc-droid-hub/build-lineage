@@ -1,0 +1,36 @@
+# PWD: lineage-sdk
+#
+# lineage-sdk: add LineageSettings.System.FINGERPRINT_WAKE_UNLOCK (boolean, default 1).
+# Needs all three configurable_fp_* patches (base, lineage-sdk, Settings).
+
+diff --git a/sdk/src/java/lineageos/providers/LineageSettings.java b/sdk/src/java/lineageos/providers/LineageSettings.java
+index dcddeaa6..ff0a8ad3 100644
+--- a/sdk/src/java/lineageos/providers/LineageSettings.java
++++ b/sdk/src/java/lineageos/providers/LineageSettings.java
+@@ -2100,6 +2100,17 @@ public final class LineageSettings {
+         public static final Validator FORCE_SHOW_NAVBAR_VALIDATOR =
+                 sBooleanValidator;
+ 
++        /**
++         * Whether the fingerprint sensor keeps listening while the screen is off, so a touch
++         * wakes and unlocks the device (1, default) or the screen must be turned on first (0).
++         * Only used on devices whose config_fingerprintWakeAndUnlock is true.
++         */
++        public static final String FINGERPRINT_WAKE_UNLOCK = "fingerprint_wake_unlock";
++
++        /** @hide */
++        public static final Validator FINGERPRINT_WAKE_UNLOCK_VALIDATOR =
++                sBooleanValidator;
++
+         /**
+          * I can haz more bukkits
+          * @hide
+@@ -2376,6 +2387,8 @@ public final class LineageSettings {
+                     LONG_SCREEN_APPS_VALIDATOR);
+             VALIDATORS.put(FORCE_SHOW_NAVBAR,
+                     FORCE_SHOW_NAVBAR_VALIDATOR);
++            VALIDATORS.put(FINGERPRINT_WAKE_UNLOCK,
++                    FINGERPRINT_WAKE_UNLOCK_VALIDATOR);
+             VALIDATORS.put(__MAGICAL_TEST_PASSING_ENABLER,
+                     __MAGICAL_TEST_PASSING_ENABLER_VALIDATOR);
+         };

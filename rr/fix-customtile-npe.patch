@@ -1,0 +1,83 @@
+# PWD: frameworks/base
+
+From 3eb409bcc54f50cc05b7e252ef235519d2fb20aa Mon Sep 17 00:00:00 2001
+From: Alexander Grund <flamefire89@gmail.com>
+Date: Wed, 9 Jun 2021 21:44:09 +0200
+Subject: [PATCH 1/2] Avoid NullPointer access when using the default icon
+
+In the exception case the mDefaultIcon field is accessed but it can be a
+NullPointer leading to a hard exception.
+Using null in that case allows to catch that later, just like if the
+icon could not be loaded.
+
+Based on: I25e3d390091c5fd290c83287ead3718aa7084edd
+
+Change-Id: Ib705294a508741406167965ac7c206d0e9ca3903
+---
+ .../com/android/systemui/qs/external/CustomTile.java | 12 +++++++++---
+ 1 file changed, 9 insertions(+), 3 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/external/CustomTile.java b/packages/SystemUI/src/com/android/systemui/qs/external/CustomTile.java
+index 466c8082f0b..f4c87da1646 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/external/CustomTile.java
++++ b/packages/SystemUI/src/com/android/systemui/qs/external/CustomTile.java
+@@ -305,16 +305,22 @@ public class CustomTile extends QSTileImpl<State> implements TileChangeListener
+             tileState = Tile.STATE_UNAVAILABLE;
+         }
+         state.state = tileState;
+-        Drawable drawable;
++        Drawable drawable = null;
+         try {
+             drawable = mTile.getIcon().loadDrawable(mContext);
+         } catch (Exception e) {
+             Log.w(TAG, "Invalid icon, forcing into unavailable state");
+             state.state = Tile.STATE_UNAVAILABLE;
+-            drawable = mDefaultIcon.loadDrawable(mContext);
+         }
+ 
+-        final Drawable drawableF = drawable;
++        final Drawable drawableF;
++        if (drawable != null) {
++            drawableF = drawable;
++        } else if (mDefaultIcon != null) {
++            drawableF = mDefaultIcon.loadDrawable(mContext);
++        } else {
++            drawableF = null;
++        }
+         state.iconSupplier = () -> {
+             Drawable.ConstantState cs = drawableF.getConstantState();
+             if (cs != null) {
+-- 
+2.43.0
+
+
+From 2fd409fbf482fb0ec2bc9507dd9daa8b773fb40d Mon Sep 17 00:00:00 2001
+From: Fabian Kozynski <kozynski@google.com>
+Date: Fri, 21 Feb 2020 13:20:07 -0500
+Subject: [PATCH 2/2] Prevent NPE in CustomTile
+
+The icon is passed by the TileService, so it could null when retrieving
+the drawable. Check for null before doing operations on it.
+
+Test: atest CustomTileTest
+Fixes: 140479361
+Change-Id: I0ee11806c0047e0e524f5201d369bee51beba451
+---
+ .../src/com/android/systemui/qs/external/CustomTile.java         | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/external/CustomTile.java b/packages/SystemUI/src/com/android/systemui/qs/external/CustomTile.java
+index f4c87da1646..265febf4aae 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/external/CustomTile.java
++++ b/packages/SystemUI/src/com/android/systemui/qs/external/CustomTile.java
+@@ -322,6 +322,7 @@ public class CustomTile extends QSTileImpl<State> implements TileChangeListener
+             drawableF = null;
+         }
+         state.iconSupplier = () -> {
++            if (drawableF == null) return null;
+             Drawable.ConstantState cs = drawableF.getConstantState();
+             if (cs != null) {
+                 return new DrawableIcon(cs.newDrawable());
+-- 
+2.43.0
+
