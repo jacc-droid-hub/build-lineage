@@ -1,17 +1,48 @@
 # PWD: packages/apps/Settings
 #
 # Developer options: set the window, transition and animator scales with a slider (0x to 10x
-# in 0.1x steps) instead of a fixed list. Ported from RR-Q, which already has it
+# in 0.1x steps, plus arrows either side of the value for fine changes) instead of a fixed
+# list. Ported from RR-Q, which already has the slider
 # (AnimationScalePreference + IntervalSeekBar, originally by Steve Kondik and Joe Maples).
 # Turning developer options off no longer resets the scales to 1x, so a device default
 # (0.5x on our devices) or the user's choice survives.
 
+diff --git a/res/drawable/ic_animation_scale_decrease.xml b/res/drawable/ic_animation_scale_decrease.xml
+new file mode 100644
+index 0000000000..88d7649e64
+--- /dev/null
++++ b/res/drawable/ic_animation_scale_decrease.xml
+@@ -0,0 +1,9 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="@android:color/white"
++        android:pathData="M15.41,7.41L14,6l-6,6 6,6 1.41,-1.41L10.83,12z" />
++</vector>
+diff --git a/res/drawable/ic_animation_scale_increase.xml b/res/drawable/ic_animation_scale_increase.xml
+new file mode 100644
+index 0000000000..a2fbb507b1
+--- /dev/null
++++ b/res/drawable/ic_animation_scale_increase.xml
+@@ -0,0 +1,9 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="@android:color/white"
++        android:pathData="M10,6L8.59,7.41 13.17,12l-4.58,4.59L10,18l6,-6z" />
++</vector>
 diff --git a/res/layout/preference_dialog_animation_scale.xml b/res/layout/preference_dialog_animation_scale.xml
 new file mode 100644
-index 0000000000..f071b80a62
+index 0000000000..3a1a246d4e
 --- /dev/null
 +++ b/res/layout/preference_dialog_animation_scale.xml
-@@ -0,0 +1,48 @@
+@@ -0,0 +1,67 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<!-- Copyright (C) 2017 The Pure Nexus Project
 +
@@ -35,17 +66,36 @@ index 0000000000..f071b80a62
 +        android:padding="12dp">
 +
 +        <!-- Static height enough to accommodate the text views in their biggest possible size,
-+        without having the dialog resize itself at any point. -->
++        without having the dialog resize itself at any point. The arrows step the scale by 0.1x
++        for fine changes the slider is too coarse for. -->
 +        <LinearLayout android:id="@+id/container"
-+                 android:orientation="vertical"
++                 android:orientation="horizontal"
 +                 android:layout_width="match_parent"
 +                 android:layout_height="64dp"
 +                 android:gravity="center_horizontal|center_vertical">
 +
++                <ImageButton android:id="@+id/scale_decrease"
++                        android:layout_width="48dp"
++                        android:layout_height="48dp"
++                        android:background="?android:attr/selectableItemBackgroundBorderless"
++                        android:contentDescription="@string/animation_scale_decrease"
++                        android:src="@drawable/ic_animation_scale_decrease"
++                        android:tint="?android:attr/colorControlNormal" />
++
 +                <TextView android:id="@+id/scale"
 +                        android:layout_width="wrap_content"
 +                        android:layout_height="wrap_content"
++                        android:minEms="3"
++                        android:gravity="center"
 +                        android:textAppearance="?android:textAppearanceLarge" />
++
++                <ImageButton android:id="@+id/scale_increase"
++                        android:layout_width="48dp"
++                        android:layout_height="48dp"
++                        android:background="?android:attr/selectableItemBackgroundBorderless"
++                        android:contentDescription="@string/animation_scale_increase"
++                        android:src="@drawable/ic_animation_scale_increase"
++                        android:tint="?android:attr/colorControlNormal" />
 +
 +        </LinearLayout>
 +
@@ -76,6 +126,18 @@ index 0000000000..9e737ef0bb
 +        <attr name="digits" format="integer" />
 +    </declare-styleable>
 +</resources>
+diff --git a/res/values/animation_scale_strings.xml b/res/values/animation_scale_strings.xml
+new file mode 100644
+index 0000000000..542cd63a34
+--- /dev/null
++++ b/res/values/animation_scale_strings.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <!-- Animation scale dialog: buttons on either side of the value that step it by 0.1x -->
++    <string name="animation_scale_decrease">Decrease by 0.1x</string>
++    <string name="animation_scale_increase">Increase by 0.1x</string>
++</resources>
 diff --git a/res/xml/development_settings.xml b/res/xml/development_settings.xml
 index 01ead60617..24e8c1a4e7 100644
 --- a/res/xml/development_settings.xml
@@ -105,10 +167,10 @@ index 01ead60617..24e8c1a4e7 100644
              android:entries="@array/animator_duration_scale_entries"
 diff --git a/src/com/android/settings/AnimationScalePreference.java b/src/com/android/settings/AnimationScalePreference.java
 new file mode 100644
-index 0000000000..eed8bf47f5
+index 0000000000..6f44560654
 --- /dev/null
 +++ b/src/com/android/settings/AnimationScalePreference.java
-@@ -0,0 +1,90 @@
+@@ -0,0 +1,103 @@
 +/*
 + * Copyright (C) 2017 The Pure Nexus Project
 + *
@@ -144,6 +206,9 @@ index 0000000000..eed8bf47f5
 +
 +    private float mScale = 1.0f;
 +
++    // The arrows next to the value step it by this much
++    private static final float STEP = 0.1f;
++
 +    public AnimationScalePreference(Context context, AttributeSet attrs) {
 +        super(context, attrs);
 +        setPositiveButtonText(android.R.string.ok);
@@ -162,6 +227,16 @@ index 0000000000..eed8bf47f5
 +        mSeekBar = (IntervalSeekBar) view.findViewById(R.id.scale_seekbar);
 +        mSeekBar.setProgressFloat(mScale);
 +        mSeekBar.setOnSeekBarChangeListener(this);
++
++        view.findViewById(R.id.scale_decrease).setOnClickListener(v -> step(-STEP));
++        view.findViewById(R.id.scale_increase).setOnClickListener(v -> step(STEP));
++    }
++
++    private void step(float delta) {
++        float scale = Math.round((mSeekBar.getProgressFloat() + delta) * 10) / 10f;
++        scale = Math.max(mSeekBar.getMinimum(), Math.min(mSeekBar.getMaximum(), scale));
++        // setProgress reports back through onProgressChanged, which updates the text
++        mSeekBar.setProgressFloat(scale);
 +    }
 +
 +    public void setScale(float scale) {
