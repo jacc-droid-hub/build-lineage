@@ -1,0 +1,111 @@
+# PWD: packages/apps/Settings
+#
+# VPN app settings: "Allow local network access". Sets persist.sys.vpn_lan_access, which the
+# matching system/netd patch (vpn-allow-local-network-access-netd) reads: traffic to subnets
+# directly connected to Wi-Fi or Ethernet then skips the VPN, also with "Block connections
+# without VPN" on. Global, for every VPN.
+
+diff --git a/res/values/vpn_lan_access_strings.xml b/res/values/vpn_lan_access_strings.xml
+new file mode 100644
+index 0000000000..80c997815e
+--- /dev/null
++++ b/res/values/vpn_lan_access_strings.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
++    <!-- VPN app settings: let traffic to the local network (the Wi-Fi or Ethernet subnet) skip the VPN -->
++    <string name="vpn_lan_access_title">Allow local network access</string>
++    <!-- Summary for vpn_lan_access_title -->
++    <string name="vpn_lan_access_summary">Reach devices on your Wi-Fi or Ethernet network directly while connected to a VPN, even when connections without VPN are blocked. Applies to all VPNs</string>
++</resources>
+diff --git a/res/xml/vpn_app_management.xml b/res/xml/vpn_app_management.xml
+index adc441d846..10f24a4ed3 100644
+--- a/res/xml/vpn_app_management.xml
++++ b/res/xml/vpn_app_management.xml
+@@ -51,6 +51,16 @@
+                 settings:useAdditionalSummary="true"
+                 settings:restrictedSwitchSummary="@string/disabled_by_admin_summary_text" />
+ 
++        <com.android.settingslib.RestrictedSwitchPreference
++                android:order="25"
++                android:key="vpn_lan_access"
++                android:title="@string/vpn_lan_access_title"
++                android:summary="@string/vpn_lan_access_summary"
++                android:defaultValue="false"
++                settings:userRestriction="no_config_vpn"
++                settings:useAdditionalSummary="true"
++                settings:restrictedSwitchSummary="@string/disabled_by_admin_summary_text" />
++
+         <com.android.settingslib.RestrictedPreference
+                 android:order="30"
+                 android:key="forget_vpn"
+diff --git a/src/com/android/settings/vpn2/AppManagementFragment.java b/src/com/android/settings/vpn2/AppManagementFragment.java
+index 805ffb2854..66fb252290 100644
+--- a/src/com/android/settings/vpn2/AppManagementFragment.java
++++ b/src/com/android/settings/vpn2/AppManagementFragment.java
+@@ -31,6 +31,7 @@ import android.net.IConnectivityManager;
+ import android.os.Bundle;
+ import android.os.RemoteException;
+ import android.os.ServiceManager;
++import android.os.SystemProperties;
+ import android.os.UserHandle;
+ import android.os.UserManager;
+ import android.text.TextUtils;
+@@ -66,6 +67,9 @@ public class AppManagementFragment extends SettingsPreferenceFragment
+     private static final String KEY_ALWAYS_ON_VPN = "always_on_vpn";
+     private static final String KEY_LOCKDOWN_VPN = "lockdown_vpn";
+     private static final String KEY_FORGET_VPN = "forget_vpn";
++    private static final String KEY_LAN_ACCESS = "vpn_lan_access";
++    // Read by netd: route directly connected subnets around any VPN, lockdown included
++    private static final String LAN_ACCESS_PROPERTY = "persist.sys.vpn_lan_access";
+ 
+     private PackageManager mPackageManager;
+     private ConnectivityManager mConnectivityManager;
+@@ -81,6 +85,7 @@ public class AppManagementFragment extends SettingsPreferenceFragment
+     private RestrictedSwitchPreference mPreferenceAlwaysOn;
+     private RestrictedSwitchPreference mPreferenceLockdown;
+     private RestrictedPreference mPreferenceForget;
++    private RestrictedSwitchPreference mPreferenceLanAccess;
+ 
+     // Listener
+     private final AppDialogFragment.Listener mForgetVpnDialogFragmentListener =
+@@ -126,9 +131,11 @@ public class AppManagementFragment extends SettingsPreferenceFragment
+         mPreferenceAlwaysOn = (RestrictedSwitchPreference) findPreference(KEY_ALWAYS_ON_VPN);
+         mPreferenceLockdown = (RestrictedSwitchPreference) findPreference(KEY_LOCKDOWN_VPN);
+         mPreferenceForget = (RestrictedPreference) findPreference(KEY_FORGET_VPN);
++        mPreferenceLanAccess = (RestrictedSwitchPreference) findPreference(KEY_LAN_ACCESS);
+ 
+         mPreferenceAlwaysOn.setOnPreferenceChangeListener(this);
+         mPreferenceLockdown.setOnPreferenceChangeListener(this);
++        mPreferenceLanAccess.setOnPreferenceChangeListener(this);
+         mPreferenceForget.setOnPreferenceClickListener(this);
+     }
+ 
+@@ -208,6 +215,9 @@ public class AppManagementFragment extends SettingsPreferenceFragment
+                 return onAlwaysOnVpnClick((Boolean) newValue, mPreferenceLockdown.isChecked());
+             case KEY_LOCKDOWN_VPN:
+                 return onAlwaysOnVpnClick(mPreferenceAlwaysOn.isChecked(), (Boolean) newValue);
++            case KEY_LAN_ACCESS:
++                SystemProperties.set(LAN_ACCESS_PROPERTY, (Boolean) newValue ? "1" : "0");
++                return true;
+             default:
+                 Log.w(TAG, "unknown key is clicked: " + preference.getKey());
+                 return false;
+@@ -279,6 +289,8 @@ public class AppManagementFragment extends SettingsPreferenceFragment
+ 
+             mPreferenceAlwaysOn.setChecked(alwaysOn);
+             mPreferenceLockdown.setChecked(lockdown);
++            mPreferenceLanAccess.setChecked(
++                    SystemProperties.getBoolean(LAN_ACCESS_PROPERTY, false));
+             updateRestrictedViews();
+         }
+     }
+@@ -291,6 +303,8 @@ public class AppManagementFragment extends SettingsPreferenceFragment
+                     mUserId);
+             mPreferenceForget.checkRestrictionAndSetDisabled(UserManager.DISALLOW_CONFIG_VPN,
+                     mUserId);
++            mPreferenceLanAccess.checkRestrictionAndSetDisabled(UserManager.DISALLOW_CONFIG_VPN,
++                    mUserId);
+ 
+             if (mConnectivityManager.isAlwaysOnVpnPackageSupportedForUser(mUserId, mPackageName)) {
+                 // setSummary doesn't override the admin message when user restriction is applied

@@ -1,0 +1,251 @@
+# PWD: system/netd
+#
+# LAN access while a VPN is up: with persist.sys.vpn_lan_access=1 (set from the VPN app
+# settings, see vpn-allow-local-network-access-settings), traffic to a subnet directly
+# connected to a physical network (Wi-Fi, Ethernet) is routed to that network by an ip rule at
+# priority 11500, ahead of the VPN rules (12000) and the lockdown prohibit rule (12500). Default
+# routes, link-local and multicast prefixes are left alone. netd watches the property, so the
+# switch applies right away.
+
+diff --git a/server/NetworkController.cpp b/server/NetworkController.cpp
+index 1e4894fa..5c464220 100644
+--- a/server/NetworkController.cpp
++++ b/server/NetworkController.cpp
+@@ -806,8 +806,15 @@ int NetworkController::modifyRoute(unsigned netId, const char* interface, const
+         tableType = RouteController::INTERFACE;
+     }
+ 
+-    return add ? RouteController::addRoute(interface, destination, nexthop, tableType) :
+-                 RouteController::removeRoute(interface, destination, nexthop, tableType);
++    int ret = add ? RouteController::addRoute(interface, destination, nexthop, tableType) :
++                    RouteController::removeRoute(interface, destination, nexthop, tableType);
++    if (ret == 0 && tableType == RouteController::INTERFACE) {
++        Network* network = getNetworkLocked(netId);
++        if (network && network->getType() == Network::PHYSICAL) {
++            RouteController::noteDirectlyConnectedRoute(add, interface, destination, nexthop);
++        }
++    }
++    return ret;
+ }
+ 
+ int NetworkController::modifyFallthroughLocked(unsigned vpnNetId, bool add) {
+diff --git a/server/RouteController.cpp b/server/RouteController.cpp
+index 2bbc0d64..5ab6097d 100644
+--- a/server/RouteController.cpp
++++ b/server/RouteController.cpp
+@@ -22,10 +22,15 @@
+ #include <linux/fib_rules.h>
+ #include <net/if.h>
+ #include <sys/stat.h>
++#include <sys/system_properties.h>
+ 
+ #include <private/android_filesystem_config.h>
+ 
+ #include <map>
++#include <mutex>
++#include <string>
++#include <thread>
++#include <vector>
+ 
+ #define LOG_TAG "Netd"
+ 
+@@ -36,6 +41,7 @@
+ #include "UidRanges.h"
+ 
+ #include <android-base/file.h>
++#include <android-base/properties.h>
+ #include <android-base/stringprintf.h>
+ #include "log/log.h"
+ #include "logwrap/logwrap.h"
+@@ -56,6 +62,9 @@ auto RouteController::iptablesRestoreCommandFunction = execIptablesRestoreComman
+ const uint32_t RULE_PRIORITY_VPN_OVERRIDE_SYSTEM = 10000;
+ const uint32_t RULE_PRIORITY_VPN_OVERRIDE_OIF    = 10500;
+ const uint32_t RULE_PRIORITY_VPN_OUTPUT_TO_LOCAL = 11000;
++// LAN access while a VPN is up (persist.sys.vpn_lan_access): traffic to a subnet that is directly
++// connected to a physical network goes to that network, ahead of the VPN and of lockdown.
++const uint32_t RULE_PRIORITY_LAN_BYPASS_VPN     = 11500;
+ const uint32_t RULE_PRIORITY_SECURE_VPN          = 12000;
+ const uint32_t RULE_PRIORITY_PROHIBIT_NON_VPN    = 12500;
+ const uint32_t RULE_PRIORITY_EXPLICIT_NETWORK    = 13000;
+@@ -968,6 +977,146 @@ WARN_UNUSED_RESULT int RouteController::flushRoutes(const char* interface) {
+     return ret;
+ }
+ 
++namespace {
++
++const char* const LAN_ACCESS_PROPERTY = "persist.sys.vpn_lan_access";
++
++struct LanRoute {
++    std::string interface;
++    uint32_t table;
++    uint8_t family;
++    uint8_t prefixLength;
++    uint8_t address[sizeof(in6_addr)];
++};
++
++std::mutex sLanLock;
++std::vector<LanRoute> sLanRoutes;
++bool sLanAccessEnabled = false;
++
++bool sameLanRoute(const LanRoute& a, const LanRoute& b) {
++    return a.interface == b.interface && a.family == b.family &&
++           a.prefixLength == b.prefixLength &&
++           memcmp(a.address, b.address, a.family == AF_INET ? 4 : 16) == 0;
++}
++
++// Adds or removes "to <prefix> lookup <table>" at RULE_PRIORITY_LAN_BYPASS_VPN.
++int modifyLanRule(uint16_t action, const LanRoute& route) {
++    fib_rule_hdr rule = {
++        .family = route.family,
++        .dst_len = route.prefixLength,
++        .action = FR_ACT_TO_TBL,
++    };
++    uint32_t priority = RULE_PRIORITY_LAN_BYPASS_VPN;
++    uint32_t table = route.table;
++    const uint16_t addressLength = route.family == AF_INET ? 4 : 16;
++    rtattr fraDst = { static_cast<unsigned short>(RTA_LENGTH(addressLength)), FRA_DST };
++
++    iovec iov[] = {
++        { nullptr,                             0 },
++        { &rule,                               sizeof(rule) },
++        { &FRATTR_PRIORITY,                    sizeof(FRATTR_PRIORITY) },
++        { &priority,                           sizeof(priority) },
++        { &FRATTR_TABLE,                       sizeof(FRATTR_TABLE) },
++        { &table,                              sizeof(table) },
++        { &fraDst,                             sizeof(fraDst) },
++        { const_cast<uint8_t*>(route.address), addressLength },
++    };
++    uint16_t flags = (action == RTM_NEWRULE) ? NETLINK_RULE_CREATE_FLAGS : NETLINK_REQUEST_FLAGS;
++    int ret = sendNetlinkRequest(action, flags, iov, ARRAY_SIZE(iov), nullptr);
++    if (ret && !(action == RTM_DELRULE && ret == -ENOENT)) {
++        ALOGE("Error %s LAN access rule for %s table %u: %s", actionName(action),
++              route.interface.c_str(), route.table, strerror(-ret));
++    }
++    return ret;
++}
++
++// Only on-link unicast subnets: no default route, no link-local (scoped) or multicast prefixes.
++bool isLanPrefix(uint8_t family, const uint8_t* address, uint8_t prefixLength) {
++    if (prefixLength == 0) return false;
++    if (family == AF_INET) {
++        return (address[0] & 0xf0) != 0xe0;  // 224.0.0.0/4
++    }
++    if (address[0] == 0xff) return false;                            // ff00::/8
++    if (address[0] == 0xfe && (address[1] & 0xc0) == 0x80) return false;  // fe80::/10
++    return true;
++}
++
++bool isDirectlyConnected(const char* nexthop) {
++    if (nexthop == nullptr || *nexthop == '\0') return true;
++    uint8_t family;
++    uint8_t raw[sizeof(in6_addr)] = {};
++    uint8_t length;
++    // "unreachable", "throw" and real gateways are not directly connected
++    if (parsePrefix(nexthop, &family, raw, sizeof(raw), &length) < 0) return false;
++    for (uint8_t byte : raw) {
++        if (byte) return false;
++    }
++    return true;
++}
++
++void setLanAccessEnabled(bool enabled) {
++    std::lock_guard<std::mutex> lock(sLanLock);
++    if (enabled == sLanAccessEnabled) return;
++    sLanAccessEnabled = enabled;
++    ALOGI("LAN access while a VPN is up: %s (%zu subnets)", enabled ? "on" : "off",
++          sLanRoutes.size());
++    for (const auto& route : sLanRoutes) {
++        modifyLanRule(enabled ? RTM_NEWRULE : RTM_DELRULE, route);
++    }
++}
++
++void watchLanAccessProperty() {
++    for (;;) {
++        setLanAccessEnabled(android::base::GetBoolProperty(LAN_ACCESS_PROPERTY, false));
++        // Sleep until the property changes (or, while it doesn't exist yet, until any does)
++        const prop_info* pi = __system_property_find(LAN_ACCESS_PROPERTY);
++        uint32_t serial = pi ? __system_property_serial(pi) : __system_property_area_serial();
++        uint32_t newSerial;
++        __system_property_wait(pi, serial, &newSerial, nullptr);
++    }
++}
++
++}  // namespace
++
++void RouteController::noteDirectlyConnectedRoute(bool add, const char* interface,
++                                                 const char* destination, const char* nexthop) {
++    if (!isDirectlyConnected(nexthop)) return;
++
++    LanRoute route = {};
++    route.interface = interface;
++    int rawLength = parsePrefix(destination, &route.family, route.address, sizeof(route.address),
++                                &route.prefixLength);
++    if (rawLength < 0 || !isLanPrefix(route.family, route.address, route.prefixLength)) return;
++    route.table = getRouteTableForInterface(interface);
++    if (route.table == RT_TABLE_UNSPEC) return;
++
++    std::lock_guard<std::mutex> lock(sLanLock);
++    for (auto it = sLanRoutes.begin(); it != sLanRoutes.end(); ++it) {
++        if (sameLanRoute(*it, route)) {
++            if (!add) {
++                if (sLanAccessEnabled) modifyLanRule(RTM_DELRULE, *it);
++                sLanRoutes.erase(it);
++            }
++            return;
++        }
++    }
++    if (!add) return;
++    sLanRoutes.push_back(route);
++    if (sLanAccessEnabled) modifyLanRule(RTM_NEWRULE, route);
++}
++
++void RouteController::removeLanRoutesForInterface(const char* interface) {
++    std::lock_guard<std::mutex> lock(sLanLock);
++    for (auto it = sLanRoutes.begin(); it != sLanRoutes.end();) {
++        if (it->interface == interface) {
++            if (sLanAccessEnabled) modifyLanRule(RTM_DELRULE, *it);
++            it = sLanRoutes.erase(it);
++        } else {
++            ++it;
++        }
++    }
++}
++
+ int RouteController::Init(unsigned localNetId) {
+     if (int ret = flushRules()) {
+         return ret;
+@@ -990,6 +1139,8 @@ int RouteController::Init(unsigned localNetId) {
+     configureDummyNetwork();
+ 
+     updateTableNamesFile();
++
++    std::thread(watchLanAccessProperty).detach();
+     return 0;
+ }
+ 
+@@ -1012,6 +1163,8 @@ int RouteController::addInterfaceToPhysicalNetwork(unsigned netId, const char* i
+ 
+ int RouteController::removeInterfaceFromPhysicalNetwork(unsigned netId, const char* interface,
+                                                         Permission permission) {
++    // Before the table goes away with the interface
++    removeLanRoutesForInterface(interface);
+     if (int ret = modifyPhysicalNetwork(netId, interface, permission, ACTION_DEL)) {
+         return ret;
+     }
+diff --git a/server/RouteController.h b/server/RouteController.h
+index d40288b6..5b21363b 100644
+--- a/server/RouteController.h
++++ b/server/RouteController.h
+@@ -97,6 +97,12 @@ public:
+     static int removeRoute(const char* interface, const char* destination, const char* nexthop,
+                            TableType tableType) WARN_UNUSED_RESULT;
+ 
++    // Tracks directly-connected routes of physical networks. While persist.sys.vpn_lan_access is
++    // set, traffic to those subnets goes to their network even when a VPN (or lockdown) is up.
++    static void noteDirectlyConnectedRoute(bool add, const char* interface,
++                                           const char* destination, const char* nexthop);
++    static void removeLanRoutesForInterface(const char* interface);
++
+     static int enableTethering(const char* inputInterface,
+                                const char* outputInterface) WARN_UNUSED_RESULT;
+     static int disableTethering(const char* inputInterface,

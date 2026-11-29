@@ -36,6 +36,7 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 |---|---|
 | `add-missing-nothrow` | `bionic` |
 | `add-network-stack-permission` | `packages/modules/NetworkStack` |
+| `allow-fsck-exfat-read-only-check` | `system/sepolicy` |
 | `allow-whitelisting-of-default-apps` | `packages/apps/Settings` |
 | `disable-provision-toggles` | `packages/apps/Settings` |
 | `dont-assume-default-apps-are-whitelisted` | `frameworks/base` |
@@ -62,6 +63,8 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 | `update-cpp-define-generator` | `art` |
 | `use-uxtw-instead-of-lsl-for-asm` | `art` |
 | `vold-skip-exfat-fsck-when-clean` | `system/vold` |
+| `vpn-allow-local-network-access-netd` | `system/netd` |
+| `vpn-allow-local-network-access-settings` | `packages/apps/Settings` |
 | `workaround_egl_lib_symbols` | `frameworks/native` |
 
 ## `lineage/`
@@ -78,6 +81,7 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 | `remove-updater` | `vendor/lineage` |
 | `settings-refresh-rate-ui-1-port-from-18.1` | `packages/apps/Settings` |
 | `settings-refresh-rate-ui-2-fixes` | `packages/apps/Settings` |
+| `settings-slider-for-animation-scales` | `packages/apps/Settings` |
 | `surfaceflinger-show-refresh-rate-query` | `frameworks/native` |
 | `update-kernel-clang-for-host-cc` | `vendor/lineage` |
 
