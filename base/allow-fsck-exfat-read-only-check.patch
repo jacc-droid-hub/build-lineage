@@ -1,0 +1,25 @@
+# PWD: system/sepolicy
+#
+# Let fsck_untrusted (vold's fsck for SD cards) query whether the card is read-only.
+# external/exfat's fsck.exfat calls ioctl(BLKROGET) before opening a device read-write;
+# the denial is harmless (it assumes read-write) but shows up on every exFAT check.
+# Changed in prebuilts/api/29.0 too, so the sepolicy freeze test stays happy.
+
+diff --git a/prebuilts/api/29.0/private/fsck_untrusted.te b/prebuilts/api/29.0/private/fsck_untrusted.te
+index 9a57bf02..8d562e64 100644
+--- a/prebuilts/api/29.0/private/fsck_untrusted.te
++++ b/prebuilts/api/29.0/private/fsck_untrusted.te
+@@ -1 +1,4 @@
+ typeattribute fsck_untrusted coredomain;
++
++# fsck.exfat asks whether the SD card is write-protected (BLKROGET) before opening it read-write
++allowxperm fsck_untrusted vold_device:blk_file ioctl BLKROGET;
+diff --git a/private/fsck_untrusted.te b/private/fsck_untrusted.te
+index 9a57bf02..8d562e64 100644
+--- a/private/fsck_untrusted.te
++++ b/private/fsck_untrusted.te
+@@ -1 +1,4 @@
+ typeattribute fsck_untrusted coredomain;
++
++# fsck.exfat asks whether the SD card is write-protected (BLKROGET) before opening it read-write
++allowxperm fsck_untrusted vold_device:blk_file ioctl BLKROGET;
