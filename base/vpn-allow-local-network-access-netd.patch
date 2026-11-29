@@ -4,9 +4,8 @@
 # settings, see vpn-allow-local-network-access-settings), traffic to a subnet directly
 # connected to a physical network (Wi-Fi, Ethernet) is routed to that network by an ip rule at
 # priority 11500, ahead of the VPN rules (12000) and the lockdown prohibit rule (12500). Default
-# routes, link-local and multicast prefixes are left alone. netd watches the property, so the
-# switch applies right away.
-
+# routes, link-local and multicast prefixes are left alone. netd polls the property, so the
+# switch applies within a couple of seconds.
 diff --git a/server/NetworkController.cpp b/server/NetworkController.cpp
 index 1e4894fa..5c464220 100644
 --- a/server/NetworkController.cpp
@@ -30,18 +29,14 @@ index 1e4894fa..5c464220 100644
  
  int NetworkController::modifyFallthroughLocked(unsigned vpnNetId, bool add) {
 diff --git a/server/RouteController.cpp b/server/RouteController.cpp
-index 2bbc0d64..5ab6097d 100644
+index 2bbc0d64..69bf909c 100644
 --- a/server/RouteController.cpp
 +++ b/server/RouteController.cpp
-@@ -22,10 +22,15 @@
- #include <linux/fib_rules.h>
- #include <net/if.h>
- #include <sys/stat.h>
-+#include <sys/system_properties.h>
- 
+@@ -26,6 +26,11 @@
  #include <private/android_filesystem_config.h>
  
  #include <map>
++#include <chrono>
 +#include <mutex>
 +#include <string>
 +#include <thread>
@@ -67,7 +62,7 @@ index 2bbc0d64..5ab6097d 100644
  const uint32_t RULE_PRIORITY_SECURE_VPN          = 12000;
  const uint32_t RULE_PRIORITY_PROHIBIT_NON_VPN    = 12500;
  const uint32_t RULE_PRIORITY_EXPLICIT_NETWORK    = 13000;
-@@ -968,6 +977,146 @@ WARN_UNUSED_RESULT int RouteController::flushRoutes(const char* interface) {
+@@ -968,6 +977,143 @@ WARN_UNUSED_RESULT int RouteController::flushRoutes(const char* interface) {
      return ret;
  }
  
@@ -160,13 +155,10 @@ index 2bbc0d64..5ab6097d 100644
 +}
 +
 +void watchLanAccessProperty() {
++    // A settings switch: checking every couple of seconds is plenty
 +    for (;;) {
 +        setLanAccessEnabled(android::base::GetBoolProperty(LAN_ACCESS_PROPERTY, false));
-+        // Sleep until the property changes (or, while it doesn't exist yet, until any does)
-+        const prop_info* pi = __system_property_find(LAN_ACCESS_PROPERTY);
-+        uint32_t serial = pi ? __system_property_serial(pi) : __system_property_area_serial();
-+        uint32_t newSerial;
-+        __system_property_wait(pi, serial, &newSerial, nullptr);
++        std::this_thread::sleep_for(std::chrono::seconds(2));
 +    }
 +}
 +
@@ -214,7 +206,7 @@ index 2bbc0d64..5ab6097d 100644
  int RouteController::Init(unsigned localNetId) {
      if (int ret = flushRules()) {
          return ret;
-@@ -990,6 +1139,8 @@ int RouteController::Init(unsigned localNetId) {
+@@ -990,6 +1136,8 @@ int RouteController::Init(unsigned localNetId) {
      configureDummyNetwork();
  
      updateTableNamesFile();
@@ -223,7 +215,7 @@ index 2bbc0d64..5ab6097d 100644
      return 0;
  }
  
-@@ -1012,6 +1163,8 @@ int RouteController::addInterfaceToPhysicalNetwork(unsigned netId, const char* i
+@@ -1012,6 +1160,8 @@ int RouteController::addInterfaceToPhysicalNetwork(unsigned netId, const char* i
  
  int RouteController::removeInterfaceFromPhysicalNetwork(unsigned netId, const char* interface,
                                                          Permission permission) {
