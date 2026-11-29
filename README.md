@@ -50,6 +50,7 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 | `fix-RVO-in-bandwidthcontroller` | `system/netd` |
 | `fix-self-assign-in-libnetdbpf` | `system/netd` |
 | `fix-setLocked-signature` | `system/libhidl` |
+| `fix-veritykeyid-with-openssl3` | `build/make` |
 | `make-hidl_enum_values-inline` | `system/tools/hidl` |
 | `make-stub-symbols-visible` | `build/soong` |
 | `provision-carriers` | `frameworks/opt/telephony` |

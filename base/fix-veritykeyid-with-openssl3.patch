@@ -1,0 +1,23 @@
+# PWD: build/make
+#
+# The verity key id for system-as-root A/B devices with verity (nile) was empty on hosts with
+# OpenSSL 3, which prints the Authority Key Identifier without the "keyid:" prefix the grep
+# looked for, giving veritykeyid=id: on the kernel command line. Read the line after
+# "Authority Key Identifier" instead, which works with both OpenSSL 1.1 and 3.
+
+diff --git a/core/Makefile b/core/Makefile
+index f6c246343..e6874a215 100644
+--- a/core/Makefile
++++ b/core/Makefile
+@@ -969,8 +969,9 @@ endif
+ 
+ ifeq ($(PRODUCT_SUPPORTS_VERITY),true)
+ ifeq ($(BOARD_BUILD_SYSTEM_ROOT_IMAGE),true)
+-VERITY_KEYID := veritykeyid=id:`openssl x509 -in $(PRODUCT_VERITY_SIGNING_KEY).x509.pem -text \
+-                | grep keyid | sed 's/://g' | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]' | sed 's/keyid//g'`
++VERITY_KEYID := veritykeyid=id:`openssl x509 -in $(PRODUCT_VERITY_SIGNING_KEY).x509.pem -noout -text \
++                | grep -A1 'Authority Key Identifier' | tail -n1 | sed 's/keyid//g; s/://g' \
++                | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]'`
+ endif
+ endif
+ 
