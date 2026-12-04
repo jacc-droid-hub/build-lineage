@@ -95,6 +95,7 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 | `configurable_fp_lineage-sdk` | `lineage-sdk` |
 | `configurable_fp_Settings` | `packages/apps/Settings` |
 | `fix-custom-apn-script` | `vendor/rr` |
+| `fix-qstilehost-isstock-npe` | `frameworks/base` |
 | `fix-customtile-npe` | `frameworks/base` |
 | `microg-fake-signinginfo` | `frameworks/base` |
 | `remove-updater` | `vendor/rr` |

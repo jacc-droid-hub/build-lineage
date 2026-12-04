@@ -1,0 +1,19 @@
+# PWD: frameworks/base
+#
+# RR's QSTileHost.isStock() called isEmpty() on sysui_qs_tiles, which is null until the
+# tile list is first saved (fresh wipe). Changing a QS layout/tint setting then crashed
+# SystemUI. Treat null like empty.
+
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/QSTileHost.java b/packages/SystemUI/src/com/android/systemui/qs/QSTileHost.java
+index dc10840171e..17bd90ca1a4 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/QSTileHost.java
++++ b/packages/SystemUI/src/com/android/systemui/qs/QSTileHost.java
+@@ -365,7 +365,7 @@ public class QSTileHost implements QSHost, Tunable, PluginListener<QSFactory>, D
+               TILES_SETTING, ActivityManager.getCurrentUser());
+         final Resources res = mContext.getResources();
+         final String defaultTileList = res.getString(R.string.quick_settings_tiles_default);
+-        if (setting.isEmpty()) return false;
++        if (TextUtils.isEmpty(setting)) return false;
+         if (setting.equals(defaultTileList)) {
+             return true;
+         }
