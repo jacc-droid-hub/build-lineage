@@ -61,6 +61,7 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 | `remove-fallthrough-warning` | `bionic` |
 | `remove_log_check` | `system/core` |
 | `settings-show-imei-without-meid` | `packages/apps/Settings` |
+| `settings-show-injected-tiles-after-setup` | `packages/apps/Settings` |
 | `setupwizard-enable-wifi-only-once` | `packages/apps/SetupWizard` |
 | `show-adb-root-option` | `packages/apps/Settings` |
 | `suppress-bool-operation-warning` | `system/tools/hidl` |

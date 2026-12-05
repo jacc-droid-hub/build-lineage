@@ -1,0 +1,48 @@
+# PWD: packages/apps/Settings
+#
+# Extra Settings entries from other apps (XperiaParts) were missing until Settings was closed
+# and reopened after setup. TileUtils leaves injected tiles out until the device is
+# provisioned, Setup Wizard opens Settings before that, and the homepage (not a
+# SettingsBaseActivity, so it never reloads categories) reused that list. Rebuild the
+# categories once setup has finished.
+
+diff --git a/src/com/android/settings/dashboard/CategoryManager.java b/src/com/android/settings/dashboard/CategoryManager.java
+index 5cc75c88f9..382e712106 100644
+--- a/src/com/android/settings/dashboard/CategoryManager.java
++++ b/src/com/android/settings/dashboard/CategoryManager.java
+@@ -17,6 +17,7 @@ package com.android.settings.dashboard;
+ 
+ import android.content.ComponentName;
+ import android.content.Context;
++import android.provider.Settings;
+ import android.util.ArrayMap;
+ import android.util.ArraySet;
+ import android.util.Log;
+@@ -52,6 +53,12 @@ public class CategoryManager {
+ 
+     private List<DashboardCategory> mCategories;
+ 
++    // Whether the device was provisioned when mCategories was built: TileUtils leaves out
++    // injected tiles (EXTRA_SETTINGS, IA_SETTINGS) until setup is done, and Setup Wizard opens
++    // Settings before that, so rebuild once it's done instead of keeping them out until the
++    // process restarts.
++    private boolean mCategoriesProvisioned;
++
+     public static CategoryManager get(Context context) {
+         if (sInstance == null) {
+             sInstance = new CategoryManager(context);
+@@ -106,7 +113,14 @@ public class CategoryManager {
+     }
+ 
+     private synchronized void tryInitCategories(Context context, boolean forceClearCache) {
++        final boolean provisioned = Settings.Global.getInt(context.getContentResolver(),
++                Settings.Global.DEVICE_PROVISIONED, 0) != 0;
++        if (mCategories != null && provisioned && !mCategoriesProvisioned) {
++            Log.d(TAG, "Setup finished, reloading categories for injected tiles");
++            mCategories = null;
++        }
+         if (mCategories == null) {
++            mCategoriesProvisioned = provisioned;
+             if (forceClearCache) {
+                 mTileByComponentCache.clear();
+             }
