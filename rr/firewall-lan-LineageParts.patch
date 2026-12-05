@@ -187,7 +187,7 @@ index 30708d2..f12f615 100644
          }
      }
 diff --git a/src/org/lineageos/lineageparts/firewall/FirewallPreferences.java b/src/org/lineageos/lineageparts/firewall/FirewallPreferences.java
-index db45aa2..1234e9e 100644
+index db45aa2..b6a9647 100644
 --- a/src/org/lineageos/lineageparts/firewall/FirewallPreferences.java
 +++ b/src/org/lineageos/lineageparts/firewall/FirewallPreferences.java
 @@ -223,6 +223,7 @@ public class FirewallPreferences extends SettingsPreferenceFragment implements
@@ -211,3 +211,11 @@ index db45aa2..1234e9e 100644
          // Prevent unnecessary calls to setUidPolicy()
          if(newPolicy != oldPolicy) {
              try {
+@@ -323,6 +330,7 @@ public class FirewallPreferences extends SettingsPreferenceFragment implements
+             appInfo.setWifiEnabled(enabled);
+             appInfo.setCellEnabled(enabled);
+             appInfo.setVpnEnabled(enabled);
++            appInfo.setLanEnabled(enabled);
+ 
+             setNetworkPolicy(appInfo);
+         }
