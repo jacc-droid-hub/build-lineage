@@ -42,12 +42,12 @@ index 0000000..1d5c744
 +        android:pathData="M13,22h8v-7h-3v-4h-5V9h3V2H8v7h3v2H6v4H3v7h8v-7H8v-2h8v2h-3z"/>
 +</vector>
 diff --git a/res/layout/firewall_app_list.xml b/res/layout/firewall_app_list.xml
-index 7216567..aeff929 100644
+index 7216567..a752d11 100644
 --- a/res/layout/firewall_app_list.xml
 +++ b/res/layout/firewall_app_list.xml
-@@ -44,6 +44,15 @@
-             android:gravity="center"
-             android:padding="8dp"/>
+@@ -36,6 +36,15 @@
+             android:textColor="?android:attr/colorAccent"
+             android:layout_marginLeft="@dimen/firewall_image_column_width"/>
  
 +        <ImageView
 +            android:id="@+id/lan_icon"
@@ -59,15 +59,15 @@ index 7216567..aeff929 100644
 +            android:padding="8dp"/>
 +
          <ImageView
-             android:id="@+id/cell_icon"
+             android:id="@+id/wifi_icon"
              android:layout_width="@dimen/firewall_check_box_width"
 diff --git a/res/layout/firewall_app_list_item.xml b/res/layout/firewall_app_list_item.xml
-index 43e0193..e842a79 100644
+index 43e0193..ab1bdc0 100644
 --- a/res/layout/firewall_app_list_item.xml
 +++ b/res/layout/firewall_app_list_item.xml
-@@ -41,6 +41,12 @@
-         android:layout_height="match_parent"
-         android:gravity="end|center_vertical" />
+@@ -35,6 +35,12 @@
+         android:gravity="center_vertical"
+         android:textAppearance="@android:style/TextAppearance.Material.Body2" />
  
 +    <CheckBox
 +        android:id="@+id/lan_check_box"
@@ -76,7 +76,7 @@ index 43e0193..e842a79 100644
 +        android:gravity="end|center_vertical" />
 +
      <CheckBox
-         android:id="@+id/cell_check_box"
+         android:id="@+id/wifi_check_box"
          android:layout_width="@dimen/firewall_check_box_width"
 diff --git a/res/values/strings.xml b/res/values/strings.xml
 index 667f182..5eb3f26 100644
