@@ -1,0 +1,95 @@
+# PWD: bootable/recovery
+#
+# Recovery only offered "Install anyway?" for unsigned or downgrading zips (e.g. Magisk)
+# when the build type wasn't "user" and the text log was on screen, and only started ADB
+# on debuggable builds ("Enable ADB" on userdebug). RR's recovery reports a user build, so
+# it refused unsigned zips outright and dropped ADB after a sideload. Always ask, and always
+# run ADB (unauthenticated, as root where allowed) outside fastboot mode.
+#
+diff --git a/install/adb_install.cpp b/install/adb_install.cpp
+index 070e9d77..69471a43 100644
+--- a/install/adb_install.cpp
++++ b/install/adb_install.cpp
+@@ -116,13 +116,11 @@ static auto AdbInstallPackageHandler(Device* device, int* result) {
+ 
+     *result = install_package(FUSE_SIDELOAD_HOST_PATHNAME, false, false, 0, true /* verify */,
+                               false /* allow_ab_downgrade */, ui);
+-    if (*result == INSTALL_UNVERIFIED &&
+-        ui->IsTextVisible() && ask_to_continue_unverified(device)) {
++    if (*result == INSTALL_UNVERIFIED && ask_to_continue_unverified(device)) {
+       *result = install_package(FUSE_SIDELOAD_HOST_PATHNAME, false, false, 0, false /* verify */,
+                                 false /* allow_ab_downgrade */, ui);
+     }
+-    if (*result == INSTALL_DOWNGRADE &&
+-      ui->IsTextVisible() && ask_to_continue_downgrade(device)) {
++    if (*result == INSTALL_DOWNGRADE && ask_to_continue_downgrade(device)) {
+       *result = install_package(FUSE_SIDELOAD_HOST_PATHNAME, false, false, 0, false /* verify */,
+                                 true /* allow_ab_downgrade */, ui);
+     }
+diff --git a/recovery.cpp b/recovery.cpp
+index fb7cfa8c..f5e07e6f 100644
+--- a/recovery.cpp
++++ b/recovery.cpp
+@@ -185,21 +185,15 @@ static bool yes_no(Device* device, const char* question1, const char* question2)
+ }
+ 
+ bool ask_to_continue_unverified(Device* device) {
+-  if (get_build_type() == "user") {
+-    return false;
+-  } else {
+-    ui->SetProgressType(RecoveryUI::EMPTY);
+-    return yes_no(device, "Signature verification failed", "Install anyway?");
+-  }
++  // Always let the user decide, whatever the build type.
++  ui->SetProgressType(RecoveryUI::EMPTY);
++  return yes_no(device, "Signature verification failed", "Install anyway?");
+ }
+ 
+ bool ask_to_continue_downgrade(Device* device) {
+-  if (get_build_type() == "user") {
+-    return false;
+-  } else {
+-    ui->SetProgressType(RecoveryUI::EMPTY);
+-    return yes_no(device, "This package will downgrade your system", "Install anyway?");
+-  }
++  // Always let the user decide, whatever the build type.
++  ui->SetProgressType(RecoveryUI::EMPTY);
++  return yes_no(device, "This package will downgrade your system", "Install anyway?");
+ }
+ 
+ static bool ask_to_wipe_data(Device* device) {
+diff --git a/recovery_main.cpp b/recovery_main.cpp
+index afba2504..37bfb5cc 100644
+--- a/recovery_main.cpp
++++ b/recovery_main.cpp
+@@ -467,9 +467,8 @@ int main(int argc, char** argv) {
+     device->RemoveMenuItemForAction(Device::ENTER_RESCUE);
+   }
+ 
+-  if (get_build_type() != "userdebug") {
+-    device->RemoveMenuItemForAction(Device::ENABLE_ADB);
+-  }
++  // ADB is always on (below), so there's nothing to enable.
++  device->RemoveMenuItemForAction(Device::ENABLE_ADB);
+ 
+   if (get_build_type() == "user") {
+     device->RemoveMenuItemForAction(Device::WIPE_SYSTEM);
+@@ -494,14 +493,16 @@ int main(int argc, char** argv) {
+   std::thread listener_thread(ListenRecoverySocket, ui, std::ref(action));
+   listener_thread.detach();
+ 
++  // Always run ADB in recovery, unauthenticated, on every build type.
+   // Set up adb_keys and enable root before starting ADB.
+-  if (is_ro_debuggable() && !fastboot) {
++  if (!fastboot) {
++    android::base::SetProperty("ro.adb.secure.recovery", "0");
+     copy_userdata_files();
+     android::base::SetProperty("service.adb.root", "1");
+   }
+ 
+   while (true) {
+-    std::string usb_config = fastboot ? "fastboot" : is_ro_debuggable() ? "adb" : "none";
++    std::string usb_config = fastboot ? "fastboot" : "adb";
+     std::string usb_state = android::base::GetProperty("sys.usb.state", "none");
+     if (usb_config != usb_state) {
+       if (!SetUsbConfig("none")) {

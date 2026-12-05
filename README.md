@@ -59,6 +59,7 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 | `netd-fall-back-to-iptables-without-bpf` | `system/netd` |
 | `provision-carriers` | `frameworks/opt/telephony` |
 | `remove-fallthrough-warning` | `bionic` |
+| `recovery-always-adb-and-ask` | `bootable/recovery` |
 | `remove_log_check` | `system/core` |
 | `settings-show-imei-without-meid` | `packages/apps/Settings` |
 | `settings-show-injected-tiles-after-setup` | `packages/apps/Settings` |
