@@ -52,6 +52,7 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 | `fix-self-assign-in-libnetdbpf` | `system/netd` |
 | `fix-setLocked-signature` | `system/libhidl` |
 | `fix-veritykeyid-with-openssl3` | `build/make` |
+| `iptables-wait-for-xtables-lock-by-default` | `external/iptables` |
 | `make-hidl_enum_values-inline` | `system/tools/hidl` |
 | `make-stub-symbols-visible` | `build/soong` |
 | `netd-fall-back-to-iptables-without-bpf` | `system/netd` |

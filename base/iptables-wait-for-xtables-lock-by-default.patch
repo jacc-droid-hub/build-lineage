@@ -1,0 +1,58 @@
+# PWD: external/iptables
+#
+# Without -w, iptables/ip6tables failed at once (exit 4) when another process held the xtables
+# lock. netd always passes -w, but root firewall apps such as AFWall+ run hundreds of single
+# commands, IPv4 and IPv6 in parallel, and gave up mid-apply after a few quick retries, leaving
+# half-built chains (wrong profiles, firewall switched off). Now they wait up to 5 s, polling
+# every 10 ms. An explicit -w/-W is honoured as before.
+
+diff --git a/iptables/ip6tables.c b/iptables/ip6tables.c
+index 49bd006f..258a1431 100644
+--- a/iptables/ip6tables.c
++++ b/iptables/ip6tables.c
+@@ -1778,6 +1778,20 @@ int do_command6(int argc, char *argv[], char **table,
+ 
+ 	generic_opt_check(command, cs.options);
+ 
++	/*
++	 * Android: without -w, wait up to 5 s for the xtables lock (polling every 10 ms) instead
++	 * of failing at once. netd always passes -w, but root firewall apps (e.g. AFWall+) run
++	 * many single commands, partly in parallel for IPv4 and IPv6, and gave up mid-apply when
++	 * they collided, leaving half-built chains.
++	 */
++	if (wait == 0) {
++		wait = 5;
++		if (!wait_interval_set) {
++			wait_interval.tv_sec = 0;
++			wait_interval.tv_usec = 10000;
++		}
++	}
++
+ 	/* Attempt to acquire the xtables lock */
+ 	if (!restore)
+ 		xtables_lock_or_exit(wait, &wait_interval);
+diff --git a/iptables/iptables.c b/iptables/iptables.c
+index d61d5b90..0f406a38 100644
+--- a/iptables/iptables.c
++++ b/iptables/iptables.c
+@@ -1765,6 +1765,20 @@ int do_command4(int argc, char *argv[], char **table,
+ 
+ 	generic_opt_check(command, cs.options);
+ 
++	/*
++	 * Android: without -w, wait up to 5 s for the xtables lock (polling every 10 ms) instead
++	 * of failing at once. netd always passes -w, but root firewall apps (e.g. AFWall+) run
++	 * many single commands, partly in parallel for IPv4 and IPv6, and gave up mid-apply when
++	 * they collided, leaving half-built chains.
++	 */
++	if (wait == 0) {
++		wait = 5;
++		if (!wait_interval_set) {
++			wait_interval.tv_sec = 0;
++			wait_interval.tv_usec = 10000;
++		}
++	}
++
+ 	/* Attempt to acquire the xtables lock */
+ 	if (!restore)
+ 		xtables_lock_or_exit(wait, &wait_interval);
