@@ -1,0 +1,17 @@
+# PWD: frameworks/base
+#
+# RR passes animationDuration instead of duration to updateAmbientMode, so the wallpaper reveal
+# ran even when ImageWallpaper decided to stop it (mShouldStopTransition). Use duration as in
+# AOSP/LineageOS. Goes with base/systemui-skip-wallpaper-reveal-unless-display-sized.
+
+--- a/packages/SystemUI/src/com/android/systemui/ImageWallpaper.java
++++ b/packages/SystemUI/src/com/android/systemui/ImageWallpaper.java
+@@ -169,7 +169,7 @@
+             }
+             if (!mNeedTransition) return;
+             mWorker.getThreadHandler().post(
+-                    () -> mRenderer.updateAmbientMode(inAmbientMode, animationDuration));
++                    () -> mRenderer.updateAmbientMode(inAmbientMode, duration));
+             if (inAmbientMode && animationDuration == 0) {
+                 // This means that we are transiting from home to aod, to avoid
+                 // race condition between window visibility and transition,

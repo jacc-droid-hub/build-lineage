@@ -1,0 +1,78 @@
+# PWD: packages/apps/Settings
+#
+# About phone showed MEID (unknown), MIN and PRL instead of IMEI/SV whenever the phone type was
+# CDMA, which happens on GSM/LTE-only devices when a CDMA carrier's modem profile (e.g. the
+# XA2 with the Verizon config from a previous SIM) reports a CDMA voice technology with no SIM.
+# Treat it as CDMA only when there is an MEID, and show the IMEI in the CDMA layout when known.
+
+diff --git a/src/com/android/settings/deviceinfo/imei/ImeiInfoDialogController.java b/src/com/android/settings/deviceinfo/imei/ImeiInfoDialogController.java
+index 9ab21de381..3c775611e4 100644
+--- a/src/com/android/settings/deviceinfo/imei/ImeiInfoDialogController.java
++++ b/src/com/android/settings/deviceinfo/imei/ImeiInfoDialogController.java
+@@ -97,7 +97,11 @@ public class ImeiInfoDialogController {
+             Log.w(TAG, "TelephonyManager for this slot is null. Invalid slot? id=" + mSlotId);
+             return;
+         }
+-        if (mTelephonyManager.getPhoneType() == TelephonyManager.PHONE_TYPE_CDMA) {
++        // A CDMA phone type without an MEID means the modem merely reported a CDMA voice
++        // technology (e.g. a CDMA carrier's modem profile with no SIM in a GSM/LTE-only device):
++        // show the GSM layout with IMEI and SV rather than unknown MEID/MIN/PRL.
++        if (mTelephonyManager.getPhoneType() == TelephonyManager.PHONE_TYPE_CDMA
++                && !TextUtils.isEmpty(getMeid())) {
+             updateDialogForCdmaPhone();
+         } else {
+             updateDialogForGsmPhone();
+@@ -120,7 +124,8 @@ public class ImeiInfoDialogController {
+         mDialog.setText(ID_PRL_VERSION_VALUE, getCdmaPrlVersion());
+ 
+         if ((mSubscriptionInfo != null && isCdmaLteEnabled()) ||
+-                    (mSubscriptionInfo == null && isSimPresent(mSlotId))) {
++                    (mSubscriptionInfo == null && isSimPresent(mSlotId)) ||
++                    !TextUtils.isEmpty(mTelephonyManager.getImei(mSlotId))) {
+             // Show IMEI for LTE device
+             mDialog.setText(ID_IMEI_VALUE,
+                     getTextAsDigits(mTelephonyManager.getImei(mSlotId)));
+diff --git a/src/com/android/settings/deviceinfo/imei/ImeiInfoPreferenceController.java b/src/com/android/settings/deviceinfo/imei/ImeiInfoPreferenceController.java
+index 3459b5ca84..b8093a349e 100644
+--- a/src/com/android/settings/deviceinfo/imei/ImeiInfoPreferenceController.java
++++ b/src/com/android/settings/deviceinfo/imei/ImeiInfoPreferenceController.java
+@@ -23,6 +23,7 @@ import android.os.UserManager;
+ import android.telephony.SubscriptionInfo;
+ import android.telephony.SubscriptionManager;
+ import android.telephony.TelephonyManager;
++import android.text.TextUtils;
+ 
+ import androidx.annotation.VisibleForTesting;
+ import androidx.fragment.app.Fragment;
+@@ -96,11 +97,19 @@ public class ImeiInfoPreferenceController extends BasePreferenceController {
+     }
+ 
+     private CharSequence getSummary(int simSlot) {
+-        final int phoneType = getPhoneType(simSlot);
+-        return phoneType == PHONE_TYPE_CDMA ? mTelephonyManager.getMeid(simSlot)
++        return isCdmaWithMeid(simSlot) ? mTelephonyManager.getMeid(simSlot)
+                 : mTelephonyManager.getImei(simSlot);
+     }
+ 
++    /**
++     * CDMA phone type alone isn't enough to show the MEID: a CDMA carrier's modem profile can
++     * make a GSM/LTE-only device report CDMA with no MEID. Fall back to the IMEI then.
++     */
++    private boolean isCdmaWithMeid(int simSlot) {
++        return getPhoneType(simSlot) == PHONE_TYPE_CDMA
++                && !TextUtils.isEmpty(mTelephonyManager.getMeid(simSlot));
++    }
++
+     @Override
+     public boolean handlePreferenceTreeClick(Preference preference) {
+         final int simSlot = mPreferenceList.indexOf(preference);
+@@ -154,8 +163,7 @@ public class ImeiInfoPreferenceController extends BasePreferenceController {
+     }
+ 
+     private CharSequence getTitle(int simSlot) {
+-        final int phoneType = getPhoneType(simSlot);
+-        return phoneType == PHONE_TYPE_CDMA ? getTitleForCdmaPhone(simSlot)
++        return isCdmaWithMeid(simSlot) ? getTitleForCdmaPhone(simSlot)
+                 : getTitleForGsmPhone(simSlot);
+     }
+ 

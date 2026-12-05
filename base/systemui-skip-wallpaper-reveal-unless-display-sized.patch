@@ -1,0 +1,26 @@
+# PWD: frameworks/base
+#
+# The AOD-to-lock-screen wallpaper reveal (Q GL ImageWallpaper, scissor mode) scales a
+# display-sized viewport, so with a wallpaper bitmap that is not exactly display-sized (larger
+# ones were not caught by the "smaller than display" check) the wallpaper was drawn into the
+# lower-left part of the screen for the whole 500 ms transition on wake (seen on the XA2 with
+# RR's 2950x2950 default wallpaper). Skip the reveal unless sizes match.
+
+diff --git a/packages/SystemUI/src/com/android/systemui/ImageWallpaper.java b/packages/SystemUI/src/com/android/systemui/ImageWallpaper.java
+index fa3405fab8d..86ec65c239c 100644
+--- a/packages/SystemUI/src/com/android/systemui/ImageWallpaper.java
++++ b/packages/SystemUI/src/com/android/systemui/ImageWallpaper.java
+@@ -143,8 +143,12 @@ public class ImageWallpaper extends WallpaperService {
+             int frameHeight = frame.height();
+             int displayWidth = portrait ? mDisplayInfo.logicalWidth : mDisplayInfo.logicalHeight;
+             int displayHeight = portrait ? mDisplayInfo.logicalHeight : mDisplayInfo.logicalWidth;
++            // The reveal scales a display-sized viewport (see ImageWallpaperRenderer), so it
++            // only draws correctly when the wallpaper surface matches the display. A larger
++            // bitmap (e.g. a square default wallpaper) was drawn into the lower-left part of
++            // the screen for the whole transition.
+             return mNeedTransition
+-                    && (frameWidth < displayWidth || frameHeight < displayHeight);
++                    && (frameWidth != displayWidth || frameHeight != displayHeight);
+         }
+ 
+         @Override

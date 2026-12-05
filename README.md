@@ -59,9 +59,11 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 | `provision-carriers` | `frameworks/opt/telephony` |
 | `remove-fallthrough-warning` | `bionic` |
 | `remove_log_check` | `system/core` |
+| `settings-show-imei-without-meid` | `packages/apps/Settings` |
 | `setupwizard-enable-wifi-only-once` | `packages/apps/SetupWizard` |
 | `show-adb-root-option` | `packages/apps/Settings` |
 | `suppress-bool-operation-warning` | `system/tools/hidl` |
+| `systemui-skip-wallpaper-reveal-unless-display-sized` | `frameworks/base` |
 | `update-abi-dumps` | `prebuilts/abi-dumps/vndk` |
 | `update-clang` | `build/soong` |
 | `update-cpp-define-generator` | `art` |
@@ -106,6 +108,7 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 | `fix-customtile-npe` | `frameworks/base` |
 | `microg-fake-signinginfo` | `frameworks/base` |
 | `remove-updater` | `vendor/rr` |
+| `systemui-wallpaper-reveal-use-stop-duration` | `frameworks/base` |
 | `update-kernel-clang-for-host-cc` | `vendor/rr` |
 
 ## `hardware/`
