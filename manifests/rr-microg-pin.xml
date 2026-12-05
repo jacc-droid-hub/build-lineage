@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Pin microG's vendor/partner_gms to 0594cee1c814b70e8557b4bca9347044a8f606c6 (FDroid 1.22.0): newer upstream
+     revisions no longer boot on 17.1/Q builds. Replaces RR's snippets/revived.xml entry. -->
+<manifest>
+    <remove-project name="lineageos4microg/android_vendor_partner_gms" />
+    <project path="vendor/partner_gms" name="lineageos4microg/android_vendor_partner_gms" remote="github" revision="0594cee1c814b70e8557b4bca9347044a8f606c6" upstream="master" />
+</manifest>

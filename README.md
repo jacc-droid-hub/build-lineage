@@ -120,3 +120,14 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 | `sm8250-display-colormetadata-size-for-sony-blobs` | `hardware/qcom-caf/sm8250/display` |
 | `sm8250-display-fix-newer-clang-compile-error` | `hardware/qcom-caf/sm8250/display` |
 
+## `manifests/`
+
+Local manifests to copy into `.repo/local_manifests/` (not applied by `applyPatches.sh`):
+
+| File | Tree | What |
+|---|---|---|
+| `lineage-microg.xml` | LineageOS 17.1 | microG `vendor/partner_gms`, pinned to `0594cee` (newer upstream doesn't boot on Q) |
+| `rr-microg-pin.xml` | RR-Q | replaces RR's `snippets/revived.xml` microG entry with the same pin |
+
+After switching an existing checkout to the pin, move away the untracked APKs the newer
+revision downloaded (the pinned commit has them in git), then `repo sync vendor/partner_gms`.
