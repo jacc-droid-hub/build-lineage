@@ -1,0 +1,157 @@
+# PWD: system/netd
+#
+# Firewall "Local network" option (RR): POLICY_REJECT_ON_LAN, plus the Wi-Fi box covering every
+# non-mobile network (Wi-Fi, Ethernet, Bluetooth PAN). With LAN, the Wi-Fi box means internet
+# there: Wi-Fi off + LAN on = only local addresses on those networks (netd "*_inet"), LAN off =
+# no local addresses on any network (netd "lan"), both off = no Wi-Fi/Ethernet/Bluetooth at all.
+# Local = 10/8, 172.16/12, 192.168/16, 169.254/16, multicast, broadcast, fc00::/7, fe80::/10,
+# ff00::/8. DNS (53, 853) stays reachable. Wi-Fi blocks keep using BPF where available; the new
+# cases use iptables owner rules in OUTPUT, so forwarded (tethered) traffic is never affected.
+#
+# Also: in the iptables (non-BPF) path the OUTPUT rule is required and the INPUT rule is
+# best-effort. "-m owner" in INPUT only works with xt_qtaguid (4.4 kernels); with the real
+# xt_owner (4.9+, i.e. the BPF fallback) it is refused, which used to fail the whole block.
+
+--- a/server/BandwidthController.cpp
++++ b/server/BandwidthController.cpp
+@@ -92,6 +92,13 @@
+ // frameworks/base/services/core/java/com/android/server/NetworkManagementService.java
+ const std::array<std::string, UID_MAX_IF_BLACKLIST> APP_RESTRICT_USE_CASES =
+         { "data", "vpn", "wlan" };
++// iptables-only use cases (see manipulateLanRestriction), also matching NetworkManagementService:
++// "lan", "<transport>_inet" (only local addresses on that interface) and plain interface blocks
++// for networks the BPF blacklist has no slot for.
++const std::string RESTRICT_USECASE_LAN = "lan";
++const std::string RESTRICT_USECASE_INET_SUFFIX = "_inet";
++const std::array<std::string, 6> IPTABLES_RESTRICT_USE_CASES =
++        { "lan", "wlan_inet", "eth", "eth_inet", "bt", "bt_inet" };
+ 
+ /**
+  * Some comments about the rules:
+@@ -424,6 +431,71 @@
+     return 0;
+ }
+ 
++// Local network destinations for the "lan" and "wlan_inet" restrictions: private, link-local
++// and multicast/broadcast ranges (multicast is needed for discovery such as mDNS and SSDP).
++static const std::vector<std::string> LAN_RANGES_V4 = {
++        "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "224.0.0.0/4",
++        "255.255.255.255/32"};
++static const std::vector<std::string> LAN_RANGES_V6 = {"fc00::/7", "fe80::/10", "ff00::/8"};
++
++/*
++ * "lan": the app can't reach local network addresses (on any network).
++ * "<transport>_inet" (wlan_inet, eth_inet, bt_inet): on the given interface the app can reach
++ * only local network addresses.
++ * "eth", "bt": the app can't use the given interface at all.
++ * DNS (53, and 853 for private DNS) stays reachable either way, since lookups sent on the
++ * app's behalf are charged to its uid and would otherwise break name resolution.
++ */
++int BandwidthController::manipulateLanRestriction(const std::string& usecase,
++                                                  const std::string& iface,
++                                                  const std::vector<std::string>& appStrUids,
++                                                  IptOp op) {
++    const bool lan = usecase == RESTRICT_USECASE_LAN;
++    const bool inet = !lan && usecase.size() > RESTRICT_USECASE_INET_SUFFIX.size() &&
++            usecase.compare(usecase.size() - RESTRICT_USECASE_INET_SUFFIX.size(),
++                            RESTRICT_USECASE_INET_SUFFIX.size(),
++                            RESTRICT_USECASE_INET_SUFFIX) == 0;
++    if (!lan && !inet) {
++        std::string cmd = "*filter\n";
++        for (const auto& appStrUid : appStrUids) {
++            StringAppendF(&cmd, "%s OUTPUT -o %s -m owner --uid-owner %s -j REJECT\n",
++                          opToString(op), iface.c_str(), appStrUid.c_str());
++        }
++        StringAppendF(&cmd, "COMMIT\n");
++        int ret = iptablesRestoreFunction(V4V6, cmd, nullptr);
++        if (ret != 0) {
++            ALOGE("unable to update %s restriction for %s", usecase.c_str(), iface.c_str());
++        }
++        return ret;
++    }
++    const char* chain = lan ? "rr_lan_reject" : "rr_inet_only";
++    for (const IptablesTarget target : {V4, V6}) {
++        // Declaring the chain creates it, or flushes it so it can be refilled the same way.
++        std::string cmd = StringPrintf("*filter\n:%s -\n", chain);
++        StringAppendF(&cmd, "-A %s -p udp --dport 53 -j RETURN\n", chain);
++        StringAppendF(&cmd, "-A %s -p tcp --dport 53 -j RETURN\n", chain);
++        StringAppendF(&cmd, "-A %s -p tcp --dport 853 -j RETURN\n", chain);
++        for (const auto& range : target == V4 ? LAN_RANGES_V4 : LAN_RANGES_V6) {
++            StringAppendF(&cmd, "-A %s -d %s -j %s\n", chain, range.c_str(),
++                          lan ? "REJECT" : "RETURN");
++        }
++        if (!lan) {
++            StringAppendF(&cmd, "-A %s -j REJECT\n", chain);
++        }
++        for (const auto& appStrUid : appStrUids) {
++            StringAppendF(&cmd, "%s OUTPUT%s%s -m owner --uid-owner %s -j %s\n", opToString(op),
++                          lan ? "" : " -o ", lan ? "" : iface.c_str(), appStrUid.c_str(), chain);
++        }
++        StringAppendF(&cmd, "COMMIT\n");
++        int ret = iptablesRestoreFunction(target, cmd, nullptr);
++        if (ret != 0) {
++            ALOGE("unable to update %s restriction for %s", usecase.c_str(), iface.c_str());
++            return ret;
++        }
++    }
++    return 0;
++}
++
+ int BandwidthController::manipulateRestrictAppsInOut(const std::string& usecase,
+                                                      const std::string& iface,
+                                                      const std::vector<std::string>& appStrUids,
+@@ -437,6 +509,16 @@
+         return ret;
+     }
+ 
++    if (std::find(IPTABLES_RESTRICT_USE_CASES.begin(), IPTABLES_RESTRICT_USE_CASES.end(),
++                  usecase) != IPTABLES_RESTRICT_USE_CASES.end()) {
++        // Split by destination, or networks beyond the BPF slots: always iptables.
++        ret = manipulateLanRestriction(usecase, iface, appStrUids, op);
++        if (ret != 0) {
++            return ret;
++        }
++        return appsOnInterfaceAccounting(usecase, appStrUids, op, true /* update */);
++    }
++
+     if (mBpfSupported) {
+         // map use case to blacklist interface slot
+         int blacklistSlot = -1;
+@@ -467,17 +549,19 @@
+             return status.code();
+         }
+     } else { // !mBpfSupported
+-        // Use iptables if BPF is not supported
+-        chain = StringPrintf("INPUT -i %s", iface.c_str());
+-        ret = manipulateSpecialApps(appStrUids, chain, IptJumpReject, op);
+-        if (ret != 0) {
+-            return ret;
+-        }
++        // Use iptables if BPF is not supported. The OUTPUT rule does the blocking. The INPUT
++        // rule only works where "-m owner" comes from xt_qtaguid (4.4 kernels); the real
++        // xt_owner match is OUTPUT-only, so on 4.9+ (BPF fallback) it is skipped.
+         chain = StringPrintf("OUTPUT -o %s", iface.c_str());
+         ret = manipulateSpecialApps(appStrUids, chain, IptJumpReject, op);
+         if (ret != 0) {
+             return ret;
+         }
++        chain = StringPrintf("INPUT -i %s", iface.c_str());
++        if (manipulateSpecialApps(appStrUids, chain, IptJumpReject, op) != 0) {
++            ALOGW("no INPUT owner match for %s on %s, OUTPUT rule only", usecase.c_str(),
++                  iface.c_str());
++        }
+     }
+ 
+     return appsOnInterfaceAccounting(usecase, appStrUids, op, true /* update */);
+--- a/server/BandwidthController.h
++++ b/server/BandwidthController.h
+@@ -104,6 +104,9 @@
+     int manipulateRestrictAppsInOut(const std::string& usecase, const std::string& iface,
+                                     const std::vector<std::string>& appStrUids, IptOp appOp);
+ 
++    int manipulateLanRestriction(const std::string& usecase, const std::string& iface,
++                                 const std::vector<std::string>& appStrUids, IptOp appOp);
++
+     int appsOnInterfaceAccounting(const std::string& usecase,
+                                   const std::vector<std::string>& appStrUids,
+                                   IptOp op, bool update);

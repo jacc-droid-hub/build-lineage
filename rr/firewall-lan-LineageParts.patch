@@ -1,0 +1,213 @@
+# PWD: packages/apps/LineageParts
+#
+# Firewall "Local network" option (RR): POLICY_REJECT_ON_LAN, plus the Wi-Fi box covering every
+# non-mobile network (Wi-Fi, Ethernet, Bluetooth PAN). With LAN, the Wi-Fi box means internet
+# there: Wi-Fi off + LAN on = only local addresses on those networks (netd "*_inet"), LAN off =
+# no local addresses on any network (netd "lan"), both off = no Wi-Fi/Ethernet/Bluetooth at all.
+# Local = 10/8, 172.16/12, 192.168/16, 169.254/16, multicast, broadcast, fc00::/7, fe80::/10,
+# ff00::/8. DNS (53, 853) stays reachable. Wi-Fi blocks keep using BPF where available; the new
+# cases use iptables owner rules in OUTPUT, so forwarded (tethered) traffic is never affected.
+
+diff --git a/res/drawable/ic_lan.xml b/res/drawable/ic_lan.xml
+new file mode 100644
+index 0000000..1d5c744
+--- /dev/null
++++ b/res/drawable/ic_lan.xml
+@@ -0,0 +1,27 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    Copyright (C) 2026 The LineageOS Project
++
++    Licensed under the Apache License, Version 2.0 (the "License");
++    you may not use this file except in compliance with the License.
++    You may obtain a copy of the License at
++
++         http://www.apache.org/licenses/LICENSE-2.0
++
++    Unless required by applicable law or agreed to in writing, software
++    distributed under the License is distributed on an "AS IS" BASIS,
++    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++    See the License for the specific language governing permissions and
++    limitations under the License.
++-->
++<!-- Material icon "lan" -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++        android:width="48dp"
++        android:height="48dp"
++        android:viewportWidth="24.0"
++        android:viewportHeight="24.0"
++        android:tint="?android:attr/colorAccent">
++    <path
++        android:fillColor="#FFFFFFFF"
++        android:pathData="M13,22h8v-7h-3v-4h-5V9h3V2H8v7h3v2H6v4H3v7h8v-7H8v-2h8v2h-3z"/>
++</vector>
+diff --git a/res/layout/firewall_app_list.xml b/res/layout/firewall_app_list.xml
+index 7216567..aeff929 100644
+--- a/res/layout/firewall_app_list.xml
++++ b/res/layout/firewall_app_list.xml
+@@ -44,6 +44,15 @@
+             android:gravity="center"
+             android:padding="8dp"/>
+ 
++        <ImageView
++            android:id="@+id/lan_icon"
++            android:layout_width="@dimen/firewall_check_box_width"
++            android:layout_height="match_parent"
++            android:src="@drawable/ic_lan"
++            android:contentDescription="@string/firewall_lan"
++            android:gravity="center"
++            android:padding="8dp"/>
++
+         <ImageView
+             android:id="@+id/cell_icon"
+             android:layout_width="@dimen/firewall_check_box_width"
+diff --git a/res/layout/firewall_app_list_item.xml b/res/layout/firewall_app_list_item.xml
+index 43e0193..e842a79 100644
+--- a/res/layout/firewall_app_list_item.xml
++++ b/res/layout/firewall_app_list_item.xml
+@@ -41,6 +41,12 @@
+         android:layout_height="match_parent"
+         android:gravity="end|center_vertical" />
+ 
++    <CheckBox
++        android:id="@+id/lan_check_box"
++        android:layout_width="@dimen/firewall_check_box_width"
++        android:layout_height="match_parent"
++        android:gravity="end|center_vertical" />
++
+     <CheckBox
+         android:id="@+id/cell_check_box"
+         android:layout_width="@dimen/firewall_check_box_width"
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index 667f182..5eb3f26 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -673,6 +673,7 @@
+     <string name="firewall_description" >This firewall uses the app permission settings for blocking and unblocking apps.</string>
+     <string name="firewall_enable_title" >Enable firewall</string>
+     <string name="firewall_block_new_apps_title" >Block new apps</string>
++    <string name="firewall_lan">Local network</string>
+     <string name="firewall_show_system_apps_title" >Show system apps</string>
+     <string name="firewall_block_all_apps_title" >Block all apps</string>
+     <string name="firewall_unblock_all_apps_title" >Unblock all apps</string>
+diff --git a/src/org/lineageos/lineageparts/firewall/FirewallAppInfo.java b/src/org/lineageos/lineageparts/firewall/FirewallAppInfo.java
+index 903bc9e..f32e74e 100644
+--- a/src/org/lineageos/lineageparts/firewall/FirewallAppInfo.java
++++ b/src/org/lineageos/lineageparts/firewall/FirewallAppInfo.java
+@@ -38,6 +38,7 @@ public class FirewallAppInfo {
+     private boolean mIsWifiEnabled;
+     private boolean mIsCellEnabled;
+     private boolean mIsVpnEnabled;
++    private boolean mIsLanEnabled;
+ 
+     /**
+      * Constructor for setting the read-only data.
+@@ -157,4 +158,22 @@ public class FirewallAppInfo {
+     public void setVpnEnabled(boolean enabled) {
+         mIsVpnEnabled = enabled;
+     }
++
++    /**
++     * Returns whether the access to local network addresses is granted.
++     *
++     * @return True, when the local network access is granted.
++     */
++    public boolean isLanEnabled() {
++        return mIsLanEnabled;
++    }
++
++    /**
++     * Sets if the access to local network addresses is granted.
++     *
++     * @param enabled True, when the local network access is granted.
++     */
++    public void setLanEnabled(boolean enabled) {
++        mIsLanEnabled = enabled;
++    }
+ }
+\ No newline at end of file
+diff --git a/src/org/lineageos/lineageparts/firewall/FirewallAppListChangeFlag.java b/src/org/lineageos/lineageparts/firewall/FirewallAppListChangeFlag.java
+index bbe9a5a..69fe249 100644
+--- a/src/org/lineageos/lineageparts/firewall/FirewallAppListChangeFlag.java
++++ b/src/org/lineageos/lineageparts/firewall/FirewallAppListChangeFlag.java
+@@ -20,6 +20,7 @@ package org.lineageos.lineageparts.firewall;
+  */
+ public enum FirewallAppListChangeFlag {
+     WIFI,
++    LAN,
+     CELL,
+     VPN
+ }
+\ No newline at end of file
+diff --git a/src/org/lineageos/lineageparts/firewall/FirewallAppListViewHolder.java b/src/org/lineageos/lineageparts/firewall/FirewallAppListViewHolder.java
+index 30708d2..f12f615 100644
+--- a/src/org/lineageos/lineageparts/firewall/FirewallAppListViewHolder.java
++++ b/src/org/lineageos/lineageparts/firewall/FirewallAppListViewHolder.java
+@@ -41,6 +41,7 @@ public class FirewallAppListViewHolder extends RecyclerView.ViewHolder implement
+     public CheckBox wifiCheckBox;
+     public CheckBox cellCheckBox;
+     public CheckBox vpnCheckBox;
++    public CheckBox lanCheckBox;
+ 
+     /**
+      * Info about the app of this view holder.
+@@ -69,6 +70,7 @@ public class FirewallAppListViewHolder extends RecyclerView.ViewHolder implement
+         wifiCheckBox = (CheckBox) rootView.findViewById(R.id.wifi_check_box);
+         cellCheckBox = (CheckBox) rootView.findViewById(R.id.cell_check_box);
+         vpnCheckBox = (CheckBox) rootView.findViewById(R.id.vpn_check_box);
++        lanCheckBox = (CheckBox) rootView.findViewById(R.id.lan_check_box);
+ 
+         appIcon.setOnClickListener(this);
+         appName.setOnClickListener(this);
+@@ -76,6 +78,7 @@ public class FirewallAppListViewHolder extends RecyclerView.ViewHolder implement
+         wifiCheckBox.setOnCheckedChangeListener(this);
+         cellCheckBox.setOnCheckedChangeListener(this);
+         vpnCheckBox.setOnCheckedChangeListener(this);
++        lanCheckBox.setOnCheckedChangeListener(this);
+     }
+ 
+     /**
+@@ -92,6 +95,7 @@ public class FirewallAppListViewHolder extends RecyclerView.ViewHolder implement
+         wifiCheckBox.setChecked(appInfo.isWifiEnabled());
+         cellCheckBox.setChecked(appInfo.isCellEnabled());
+         vpnCheckBox.setChecked(appInfo.isVpnEnabled());
++        lanCheckBox.setChecked(appInfo.isLanEnabled());
+     }
+ 
+     /**
+@@ -130,6 +134,10 @@ public class FirewallAppListViewHolder extends RecyclerView.ViewHolder implement
+                 appInfo.setVpnEnabled(isChecked);
+                 mCheckListener.onAppListCheckedChange(appInfo,
+                         EnumSet.of(FirewallAppListChangeFlag.VPN));
++            } else if (buttonView == lanCheckBox) {
++                appInfo.setLanEnabled(isChecked);
++                mCheckListener.onAppListCheckedChange(appInfo,
++                        EnumSet.of(FirewallAppListChangeFlag.LAN));
+             }
+         }
+     }
+diff --git a/src/org/lineageos/lineageparts/firewall/FirewallPreferences.java b/src/org/lineageos/lineageparts/firewall/FirewallPreferences.java
+index db45aa2..1234e9e 100644
+--- a/src/org/lineageos/lineageparts/firewall/FirewallPreferences.java
++++ b/src/org/lineageos/lineageparts/firewall/FirewallPreferences.java
+@@ -223,6 +223,7 @@ public class FirewallPreferences extends SettingsPreferenceFragment implements
+                 appInfo.setWifiEnabled((policy & NetworkPolicyManager.POLICY_REJECT_ON_WLAN) == 0);
+                 appInfo.setCellEnabled((policy & NetworkPolicyManager.POLICY_REJECT_ON_DATA) == 0);
+                 appInfo.setVpnEnabled((policy & NetworkPolicyManager.POLICY_REJECT_ON_VPN) == 0);
++                appInfo.setLanEnabled((policy & NetworkPolicyManager.POLICY_REJECT_ON_LAN) == 0);
+                 mAppList.addAppInfo(appInfo);
+             }
+         }
+@@ -302,6 +303,12 @@ public class FirewallPreferences extends SettingsPreferenceFragment implements
+             newPolicy |= NetworkPolicyManager.POLICY_REJECT_ON_VPN;
+         }
+ 
++        if (appInfo.isLanEnabled()) {
++            newPolicy &= ~NetworkPolicyManager.POLICY_REJECT_ON_LAN;
++        } else {
++            newPolicy |= NetworkPolicyManager.POLICY_REJECT_ON_LAN;
++        }
++
+         // Prevent unnecessary calls to setUidPolicy()
+         if(newPolicy != oldPolicy) {
+             try {

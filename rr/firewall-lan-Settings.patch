@@ -1,0 +1,131 @@
+# PWD: packages/apps/Settings
+#
+# Firewall "Local network" option (RR): POLICY_REJECT_ON_LAN, plus the Wi-Fi box covering every
+# non-mobile network (Wi-Fi, Ethernet, Bluetooth PAN). With LAN, the Wi-Fi box means internet
+# there: Wi-Fi off + LAN on = only local addresses on those networks (netd "*_inet"), LAN off =
+# no local addresses on any network (netd "lan"), both off = no Wi-Fi/Ethernet/Bluetooth at all.
+# Local = 10/8, 172.16/12, 192.168/16, 169.254/16, multicast, broadcast, fc00::/7, fe80::/10,
+# ff00::/8. DNS (53, 853) stays reachable. Wi-Fi blocks keep using BPF where available; the new
+# cases use iptables owner rules in OUTPUT, so forwarded (tethered) traffic is never affected.
+
+--- a/res/values/cm_strings.xml
++++ b/res/values/cm_strings.xml
+@@ -138,8 +138,10 @@
+     <string name="data_usage_app_restrict_data_summary">Enable usage of cellular data</string>
+     <string name="data_usage_app_restrict_vpn">VPN data</string>
+     <string name="data_usage_app_restrict_vpn_summary">Enable usage of VPN data</string>
++    <string name="data_usage_app_restrict_lan">Local network</string>
++    <string name="data_usage_app_restrict_lan_summary">Allow access to devices on your local network. Wi\u2011Fi data then only covers the internet</string>
+     <string name="data_usage_app_restrict_wifi">Wi\u2011Fi data</string>
+-    <string name="data_usage_app_restrict_wifi_summary">Enable usage of Wi\u2011Fi data</string>
++    <string name="data_usage_app_restrict_wifi_summary">Enable usage of Wi\u2011Fi, Ethernet and Bluetooth data</string>
+ 
+     <!-- Proximity wake -->
+     <string name="proximity_wake_title">Prevent accidental wake-up</string>
+--- a/res/xml/app_data_usage.xml
++++ b/res/xml/app_data_usage.xml
+@@ -83,6 +83,11 @@
+             android:summary="@string/data_usage_app_restrict_vpn_summary" />
+ 
+         <com.android.settingslib.RestrictedSwitchPreference
++            android:key="restrict_lan"
++            android:title="@string/data_usage_app_restrict_lan"
++            android:summary="@string/data_usage_app_restrict_lan_summary" />
++
++        <com.android.settingslib.RestrictedSwitchPreference
+             android:key="unrestricted_data_saver"
+             android:title="@string/unrestricted_app_title"
+             android:summary="@string/unrestricted_app_summary"
+--- a/src/com/android/settings/datausage/AppDataUsage.java
++++ b/src/com/android/settings/datausage/AppDataUsage.java
+@@ -17,6 +17,7 @@
+ import static android.net.NetworkPolicyManager.POLICY_NETWORK_ISOLATED;
+ import static android.net.NetworkPolicyManager.POLICY_REJECT_METERED_BACKGROUND;
+ import static android.net.NetworkPolicyManager.POLICY_REJECT_ON_DATA;
++import static android.net.NetworkPolicyManager.POLICY_REJECT_ON_LAN;
+ import static android.net.NetworkPolicyManager.POLICY_REJECT_ON_VPN;
+ import static android.net.NetworkPolicyManager.POLICY_REJECT_ON_WLAN;
+ 
+@@ -78,6 +79,7 @@
+     private static final String KEY_RESTRICT_ALL = "restrict_all";
+     private static final String KEY_RESTRICT_DATA = "restrict_data";
+     private static final String KEY_RESTRICT_VPN = "restrict_vpn";
++    private static final String KEY_RESTRICT_LAN = "restrict_lan";
+     private static final String KEY_RESTRICT_WLAN = "restrict_wlan";
+     private static final String KEY_APP_LIST = "app_list";
+     private static final String KEY_CYCLE = "cycle";
+@@ -96,6 +98,7 @@
+     private RestrictedSwitchPreference mRestrictAll;
+     private RestrictedSwitchPreference mRestrictData;
+     private RestrictedSwitchPreference mRestrictVpn;
++    private RestrictedSwitchPreference mRestrictLan;
+     private RestrictedSwitchPreference mRestrictWlan;
+     private PreferenceCategory mAppList;
+ 
+@@ -175,6 +178,7 @@
+                 removePreference(KEY_RESTRICT_DATA);
+                 removePreference(KEY_RESTRICT_VPN);
+                 removePreference(KEY_RESTRICT_WLAN);
++                removePreference(KEY_RESTRICT_LAN);
+             } else {
+                 if (mPackages.size() != 0) {
+                     try {
+@@ -194,6 +198,8 @@
+                 mRestrictData.setOnPreferenceChangeListener(this);
+                 mRestrictVpn = findPreference(KEY_RESTRICT_VPN);
+                 mRestrictVpn.setOnPreferenceChangeListener(this);
++                mRestrictLan = findPreference(KEY_RESTRICT_LAN);
++                mRestrictLan.setOnPreferenceChangeListener(this);
+                 mRestrictWlan = findPreference(KEY_RESTRICT_WLAN);
+                 mRestrictWlan.setOnPreferenceChangeListener(this);
+                 mUnrestrictedData = findPreference(KEY_UNRESTRICTED_DATA);
+@@ -240,6 +246,7 @@
+             removePreference(KEY_RESTRICT_DATA);
+             removePreference(KEY_RESTRICT_VPN);
+             removePreference(KEY_RESTRICT_WLAN);
++            removePreference(KEY_RESTRICT_LAN);
+             removePreference(KEY_APP_LIST);
+         }
+     }
+@@ -281,6 +288,10 @@
+             setAppRestrictVpn(!(Boolean) newValue);
+             updatePrefs();
+             return true;
++        } else if (preference == mRestrictLan) {
++            setAppRestrictLan(!(Boolean) newValue);
++            updatePrefs();
++            return true;
+         } else if (preference == mRestrictWlan) {
+             setAppRestrictWlan(!(Boolean) newValue);
+             updatePrefs();
+@@ -360,6 +371,15 @@
+                 mRestrictVpn.setChecked(!restrictVpn);
+             }
+         }
++        if (mRestrictLan != null) {
++            if (restrictAll) {
++                mRestrictLan.setEnabled(false);
++                mRestrictLan.setChecked(false);
++            } else {
++                mRestrictLan.setEnabled(true);
++                mRestrictLan.setChecked(!getAppRestrictLan());
++            }
++        }
+         if (mRestrictWlan != null) {
+             if (restrictAll) {
+                 mRestrictWlan.setEnabled(false);
+@@ -454,6 +474,14 @@
+         setAppRestriction(POLICY_REJECT_ON_VPN, restrict);
+     }
+ 
++    private boolean getAppRestrictLan() {
++        return getAppRestriction(POLICY_REJECT_ON_LAN);
++    }
++
++    private void setAppRestrictLan(boolean restrict) {
++        setAppRestriction(POLICY_REJECT_ON_LAN, restrict);
++    }
++
+     private void setAppRestrictWlan(boolean restrict) {
+         setAppRestriction(POLICY_REJECT_ON_WLAN, restrict);
+     }

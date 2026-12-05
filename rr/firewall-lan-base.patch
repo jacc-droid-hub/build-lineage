@@ -1,0 +1,185 @@
+# PWD: frameworks/base
+#
+# Firewall "Local network" option (RR): POLICY_REJECT_ON_LAN, plus the Wi-Fi box covering every
+# non-mobile network (Wi-Fi, Ethernet, Bluetooth PAN). With LAN, the Wi-Fi box means internet
+# there: Wi-Fi off + LAN on = only local addresses on those networks (netd "*_inet"), LAN off =
+# no local addresses on any network (netd "lan"), both off = no Wi-Fi/Ethernet/Bluetooth at all.
+# Local = 10/8, 172.16/12, 192.168/16, 169.254/16, multicast, broadcast, fc00::/7, fe80::/10,
+# ff00::/8. DNS (53, 853) stays reachable. Wi-Fi blocks keep using BPF where available; the new
+# cases use iptables owner rules in OUTPUT, so forwarded (tethered) traffic is never affected.
+#
+# Also in NetworkManagementService: a netd error on a restriction change is logged and retried
+# instead of crashing system_server, and a failed change is retried as what was asked for
+# (it used to always come back as a restriction, so a failed unblock re-blocked the app).
+
+--- a/core/java/android/net/NetworkPolicyManager.java
++++ b/core/java/android/net/NetworkPolicyManager.java
+@@ -65,6 +65,8 @@
+     public static final int POLICY_REJECT_ON_WLAN = 0x8000;
+     /** Reject network usage on all networks at all times */
+     public static final int POLICY_NETWORK_ISOLATED = 0x40000;
++    /** Reject network usage to local network addresses (private, link-local, multicast) */
++    public static final int POLICY_REJECT_ON_LAN = 0x80000;
+ 
+     /*
+      * Rules defining whether an uid has access to a network given its type (metered / non-metered).
+--- a/services/core/java/com/android/server/NetworkManagementService.java
++++ b/services/core/java/com/android/server/NetworkManagementService.java
+@@ -266,6 +266,17 @@
+     private static final String RESTRICT_USECASE_DATA = "data";
+     private static final String RESTRICT_USECASE_VPN  = "vpn";
+     private static final String RESTRICT_USECASE_WLAN = "wlan";
++    // iptables-only use cases in netd: no local network at all / only local network on Wi-Fi
++    private static final String RESTRICT_USECASE_LAN = "lan";
++    private static final String RESTRICT_USECASE_WLAN_INET = "wlan_inet";
++    // Ethernet and Bluetooth (PAN client) follow the Wi-Fi switch, through iptables in netd
++    private static final String RESTRICT_USECASE_ETH = "eth";
++    private static final String RESTRICT_USECASE_ETH_INET = "eth_inet";
++    private static final String RESTRICT_USECASE_BT = "bt";
++    private static final String RESTRICT_USECASE_BT_INET = "bt_inet";
++    // Use cases that don't follow a network's interface
++    private static final int TRANSPORT_ANY = -1;
++    private static final String IFACE_ANY = "*";
+ 
+     // Helper class for managing per uid interface blacklists.
+     private static class RestrictIf {
+@@ -282,7 +293,7 @@
+ 
+         RestrictIf(String useCase, int transport) {
+             this.useCase = useCase;
+-            this.ifName = null;
++            this.ifName = transport == TRANSPORT_ANY ? IFACE_ANY : null;
+             this.transport = transport;
+             this.active = new SparseBooleanArray();
+             this.pending = new SparseBooleanArray();
+@@ -296,6 +307,12 @@
+             new RestrictIf(RESTRICT_USECASE_VPN, NetworkCapabilities.TRANSPORT_VPN),
+             new RestrictIf(RESTRICT_USECASE_DATA, NetworkCapabilities.TRANSPORT_CELLULAR),
+             new RestrictIf(RESTRICT_USECASE_WLAN, NetworkCapabilities.TRANSPORT_WIFI),
++            new RestrictIf(RESTRICT_USECASE_WLAN_INET, NetworkCapabilities.TRANSPORT_WIFI),
++            new RestrictIf(RESTRICT_USECASE_ETH, NetworkCapabilities.TRANSPORT_ETHERNET),
++            new RestrictIf(RESTRICT_USECASE_ETH_INET, NetworkCapabilities.TRANSPORT_ETHERNET),
++            new RestrictIf(RESTRICT_USECASE_BT, NetworkCapabilities.TRANSPORT_BLUETOOTH),
++            new RestrictIf(RESTRICT_USECASE_BT_INET, NetworkCapabilities.TRANSPORT_BLUETOOTH),
++            new RestrictIf(RESTRICT_USECASE_LAN, TRANSPORT_ANY),
+     };
+ 
+     private RestrictIf getUseCaseRestrictIf(String useCase) {
+@@ -360,7 +377,9 @@
+         final NetworkRequest.Builder builder = new NetworkRequest.Builder()
+                 .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN);
+         for (RestrictIf restrictIf : mRestrictIf) {
+-            builder.addTransportType(restrictIf.transport);
++            if (restrictIf.transport != TRANSPORT_ANY) {
++                builder.addTransportType(restrictIf.transport);
++            }
+         }
+         final NetworkRequest request = builder.build();
+ 
+@@ -384,25 +403,32 @@
+                             + "network=" + network + " linkProperties=" + linkProperties);
+                     return;
+                 }
+-                RestrictIf matchedRestrictIf = null;
++                int matchedTransport = TRANSPORT_ANY;
+                 for (RestrictIf restrictIf : mRestrictIf) {
+-                    if (nc.hasTransport(restrictIf.transport)) {
+-                        matchedRestrictIf = restrictIf;
++                    if (restrictIf.transport != TRANSPORT_ANY
++                            && nc.hasTransport(restrictIf.transport)) {
++                        matchedTransport = restrictIf.transport;
+                         break;
+                     }
+                 }
+-                if (matchedRestrictIf == null) {
++                if (matchedTransport == TRANSPORT_ANY) {
+                     return;
+                 }
+                 final String iface = linkProperties.getInterfaceName();
+                 if (TextUtils.isEmpty(iface)) {
+                     return;
+                 }
+-                // The post below requires final arguments so
+-                final RestrictIf finalRestrictIf = matchedRestrictIf;
+-                // Exit the callback ASAP and move further work onto daemon thread
+-                mDaemonHandler.post(() ->
+-                        updateAppOnInterfaceCallback(finalRestrictIf, iface));
++                // Every use case on this transport (e.g. wlan and wlan_inet share Wi-Fi)
++                for (RestrictIf restrictIf : mRestrictIf) {
++                    if (restrictIf.transport != matchedTransport) {
++                        continue;
++                    }
++                    // The post below requires final arguments so
++                    final RestrictIf finalRestrictIf = restrictIf;
++                    // Exit the callback ASAP and move further work onto daemon thread
++                    mDaemonHandler.post(() ->
++                            updateAppOnInterfaceCallback(finalRestrictIf, iface));
++                }
+             }
+ 
+             @Override
+@@ -1634,8 +1660,9 @@
+             restrictIf.active.put(uid, restrict);
+         } else {
+             // Perhaps the interface was down, queue to retry after receipt
+-            // of the next network callback for this network.
+-            restrictIf.pending.put(uid, true);
++            // of the next network callback for this network. Queue what was asked
++            // for: a failed removal must not come back as a restriction.
++            restrictIf.pending.put(uid, restrict);
+         }
+     }
+ 
+@@ -1656,7 +1683,11 @@
+             if (e.errorCode == ENETDOWN) {
+                 ok = false;
+             } else {
+-                throw new IllegalStateException(e);
++                // Don't take system_server down over one firewall rule: log it, and leave the
++                // change pending so the next network callback for this use case retries it.
++                Slog.e(TAG, "Failed to " + (restrict ? "add" : "remove") + " " + useCase
++                        + " restriction for uid " + uid + " on " + ifName, e);
++                ok = false;
+             }
+         }
+         return ok;
+--- a/services/core/java/com/android/server/net/NetworkPolicyManagerService.java
++++ b/services/core/java/com/android/server/net/NetworkPolicyManagerService.java
+@@ -59,6 +59,7 @@
+ import static android.net.NetworkPolicyManager.POLICY_NONE;
+ import static android.net.NetworkPolicyManager.POLICY_REJECT_METERED_BACKGROUND;
+ import static android.net.NetworkPolicyManager.POLICY_REJECT_ON_DATA;
++import static android.net.NetworkPolicyManager.POLICY_REJECT_ON_LAN;
+ import static android.net.NetworkPolicyManager.POLICY_REJECT_ON_VPN;
+ import static android.net.NetworkPolicyManager.POLICY_REJECT_ON_WLAN;
+ import static android.net.NetworkPolicyManager.RULE_ALLOW_ALL;
+@@ -975,7 +976,8 @@
+                     if (mRestrictNewApps &&
+                             !intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) {
+                         setUidPolicyUncheckedUL(uid, POLICY_REJECT_ON_DATA
+-                                | POLICY_REJECT_ON_VPN | POLICY_REJECT_ON_WLAN, false);
++                                | POLICY_REJECT_ON_VPN | POLICY_REJECT_ON_WLAN
++                                | POLICY_REJECT_ON_LAN, false);
+                     }
+                     updateRestrictionRulesForUidUL(uid);
+                 }
+@@ -4316,8 +4318,17 @@
+                     (uidPolicy & POLICY_REJECT_ON_DATA) != 0);
+             mNetworkManager.restrictAppOnInterface("vpn", uid,
+                     (uidPolicy & POLICY_REJECT_ON_VPN) != 0);
+-            mNetworkManager.restrictAppOnInterface("wlan", uid,
+-                    (uidPolicy & POLICY_REJECT_ON_WLAN) != 0);
++            // "Wi-Fi" covers every non-mobile network (Wi-Fi, Ethernet, Bluetooth PAN), and with
++            // the LAN toggle it means internet there: blocking only it leaves the local network
++            // reachable (*_inet), blocking both blocks those networks entirely.
++            final boolean rejectWlan = (uidPolicy & POLICY_REJECT_ON_WLAN) != 0;
++            final boolean rejectLan = (uidPolicy & POLICY_REJECT_ON_LAN) != 0;
++            for (String useCase : new String[] { "wlan", "eth", "bt" }) {
++                mNetworkManager.restrictAppOnInterface(useCase, uid, rejectWlan && rejectLan);
++                mNetworkManager.restrictAppOnInterface(useCase + "_inet", uid,
++                        rejectWlan && !rejectLan);
++            }
++            mNetworkManager.restrictAppOnInterface("lan", uid, rejectLan);
+         } catch (RemoteException e) {
+             // ignored; service lives in system_server
+         }

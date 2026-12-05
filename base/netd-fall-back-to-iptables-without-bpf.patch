@@ -1,0 +1,76 @@
+# PWD: system/netd
+#
+# If TrafficController fails to start (the kernel rejected netd's BPF programs, or they are
+# missing), stock netd still runs in BPF mode: per-app firewall rules go into BPF maps that
+# nothing enforces, and the firewall silently does nothing. Start traffic control before the
+# iptables hooks and, on failure, drop to BpfLevel::NONE so the firewall, doze/standby chains
+# and bandwidth control all use their iptables implementations (as on 4.4 kernels).
+
+diff --git a/server/Controllers.cpp b/server/Controllers.cpp
+index c941a804..ec883073 100644
+--- a/server/Controllers.cpp
++++ b/server/Controllers.cpp
+@@ -275,18 +275,27 @@ void Controllers::initIptablesRules() {
+ }
+ 
+ void Controllers::init() {
+-    initIptablesRules();
+     Stopwatch s;
+ 
+-    clatdCtrl.init();
+-    gLog.info("Initializing ClatdController: %.1fms", s.getTimeAndReset());
+-
++    // Traffic control goes first: if its BPF programs can't be attached, fall back to iptables
++    // before the firewall and bandwidth hooks below choose between BPF and iptables. Otherwise
++    // per-app firewall rules would land in BPF maps that nothing enforces.
+     netdutils::Status tcStatus = trafficCtrl.start();
+     if (!isOk(tcStatus)) {
+         gLog.error("Failed to start trafficcontroller: (%s)", toString(tcStatus).c_str());
++        if (trafficCtrl.getBpfLevel() != android::bpf::BpfLevel::NONE) {
++            trafficCtrl.disableBpf();
++            gLog.error("BPF traffic control unusable, falling back to iptables");
++        }
+     }
+     gLog.info("Initializing traffic control: %.1fms", s.getTimeAndReset());
+ 
++    initIptablesRules();
++    s.getTimeAndReset();
++
++    clatdCtrl.init();
++    gLog.info("Initializing ClatdController: %.1fms", s.getTimeAndReset());
++
+     bandwidthCtrl.setBpfEnabled(trafficCtrl.getBpfLevel() != android::bpf::BpfLevel::NONE);
+     bandwidthCtrl.enableBandwidthControl();
+     gLog.info("Enabling bandwidth control: %.1fms", s.getTimeAndReset());
+diff --git a/server/TrafficController.cpp b/server/TrafficController.cpp
+index ccbe6ef0..30bd4fda 100644
+--- a/server/TrafficController.cpp
++++ b/server/TrafficController.cpp
+@@ -883,6 +883,10 @@ BpfLevel TrafficController::getBpfLevel() {
+     return mBpfLevel;
+ }
+ 
++void TrafficController::disableBpf() {
++    mBpfLevel = BpfLevel::NONE;
++}
++
+ Status TrafficController::swapActiveStatsMap() {
+     std::lock_guard guard(mMutex);
+ 
+diff --git a/server/TrafficController.h b/server/TrafficController.h
+index 983bc255..c2106a24 100644
+--- a/server/TrafficController.h
++++ b/server/TrafficController.h
+@@ -87,6 +87,12 @@ class TrafficController {
+      */
+     bpf::BpfLevel getBpfLevel();
+ 
++    /*
++     * Gives up on BPF after start() failed (e.g. the kernel rejected netd's programs), so
++     * every controller uses its iptables implementation instead of maps nothing enforces.
++     */
++    void disableBpf();
++
+     /*
+      * Swap the stats map config from current active stats map to the idle one.
+      */

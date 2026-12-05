@@ -1,0 +1,29 @@
+# PWD: system/netd
+#
+# The TCP flags byte was read into a uint16_t. Newer clang then emits a 2-byte stack read
+# of a 1-byte load, which 4.9 kernel verifiers reject ("invalid read from stack"): netd.o
+# fails to load, TrafficController never starts, and per-app firewall rules and data
+# accounting do nothing on BPF devices (xz2c, pdx206). Same fix as Android 11 (uint8_t).
+
+diff --git a/bpf_progs/netd.h b/bpf_progs/netd.h
+index b07fb8eb..229fe4b2 100644
+--- a/bpf_progs/netd.h
++++ b/bpf_progs/netd.h
+@@ -159,7 +159,7 @@ static inline bool skip_owner_match(struct __sk_buff* skb) {
+     if (skb->protocol == ETH_P_IP) {
+         offset = IP_PROTO_OFF;
+         uint8_t proto, ihl;
+-        uint16_t flag;
++        uint8_t flag;
+         ret = bpf_skb_load_bytes(skb, offset, &proto, 1);
+         if (!ret) {
+             if (proto == IPPROTO_ESP) {
+@@ -181,7 +181,7 @@ static inline bool skip_owner_match(struct __sk_buff* skb) {
+             if (proto == IPPROTO_ESP) {
+                 return true;
+             } else if (proto == IPPROTO_TCP) {
+-                uint16_t flag;
++                uint8_t flag;
+                 ret = bpf_skb_load_bytes(skb, sizeof(struct ipv6hdr) + TCP_FLAG_OFF, &flag, 1);
+                 if (ret == 0 && (flag >> RST_OFFSET & 1)) {
+                     return true;

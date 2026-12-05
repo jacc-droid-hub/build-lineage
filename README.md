@@ -47,12 +47,14 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 | `fix-llvm-unwind-warning-and-findUnwindSections` | `external/libunwind_llvm` |
 | `fix-messaging-doze` | `packages/apps/Messaging` |
 | `fix-native-vulkan` | `frameworks/native` |
+| `fix-netd-bpf-tcp-flag-size` | `system/netd` |
 | `fix-RVO-in-bandwidthcontroller` | `system/netd` |
 | `fix-self-assign-in-libnetdbpf` | `system/netd` |
 | `fix-setLocked-signature` | `system/libhidl` |
 | `fix-veritykeyid-with-openssl3` | `build/make` |
 | `make-hidl_enum_values-inline` | `system/tools/hidl` |
 | `make-stub-symbols-visible` | `build/soong` |
+| `netd-fall-back-to-iptables-without-bpf` | `system/netd` |
 | `provision-carriers` | `frameworks/opt/telephony` |
 | `remove-fallthrough-warning` | `bionic` |
 | `remove_log_check` | `system/core` |
@@ -94,6 +96,10 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 | `configurable_fp_base` | `frameworks/base` |
 | `configurable_fp_lineage-sdk` | `lineage-sdk` |
 | `configurable_fp_Settings` | `packages/apps/Settings` |
+| `firewall-lan-base` | `frameworks/base` |
+| `firewall-lan-LineageParts` | `packages/apps/LineageParts` |
+| `firewall-lan-netd` | `system/netd` |
+| `firewall-lan-Settings` | `packages/apps/Settings` |
 | `fix-custom-apn-script` | `vendor/rr` |
 | `fix-qstilehost-isstock-npe` | `frameworks/base` |
 | `fix-customtile-npe` | `frameworks/base` |
