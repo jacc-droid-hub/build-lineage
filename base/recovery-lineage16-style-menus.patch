@@ -5,7 +5,7 @@
 # selected items are teal with no highlight bar, a battery level shows at the top right, and
 # "Android 10" plus the build version sit under the main menu. Short submenus become a
 # 2-column grid of large text tiles, easier to tap than the list; long lists (file names)
-# stay lists. Keeps 17.1's logo, and fastbootd's menus are unchanged.
+# stay lists. fastbootd's menus are unchanged.
 #
 # Logo: 16.0's, filled in 17.1's style and all teal (also used as logo_image_switch); header
 # and info text teal; the back arrow's touch target is the whole area left of the logo.
