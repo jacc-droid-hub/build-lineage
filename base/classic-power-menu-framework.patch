@@ -40,7 +40,7 @@ index e1461356cc4..220405d78bf 100644
              mGlobalActionsProvider.showGlobalActions();
          } else {
 diff --git a/services/core/java/com/android/server/policy/LegacyGlobalActions.java b/services/core/java/com/android/server/policy/LegacyGlobalActions.java
-index 9cb2441d566..1c0d09b456e 100644
+index 9cb2441d566..7a68e790a40 100644
 --- a/services/core/java/com/android/server/policy/LegacyGlobalActions.java
 +++ b/services/core/java/com/android/server/policy/LegacyGlobalActions.java
 @@ -29,6 +29,7 @@ import com.android.internal.R;
@@ -83,7 +83,7 @@ index 9cb2441d566..1c0d09b456e 100644
  
      private final Context mContext;
      private final WindowManagerFuncs mWindowManagerFuncs;
-@@ -269,8 +281,42 @@ class LegacyGlobalActions implements DialogInterface.OnDismissListener, DialogIn
+@@ -269,8 +281,47 @@ class LegacyGlobalActions implements DialogInterface.OnDismissListener, DialogIn
          mItems = new ArrayList<Action>();
          String[] defaultActions = mContext.getResources().getStringArray(
                  com.android.internal.R.array.config_globalActionsList);
@@ -102,10 +102,15 @@ index 9cb2441d566..1c0d09b456e 100644
 +        mItems.add(new RestartAction(mContext, mWindowManagerFuncs));
 +        addedKeys.add(GLOBAL_ACTION_KEY_POWER);
 +        addedKeys.add(GLOBAL_ACTION_KEY_RESTART);
-+        // Lineage's Advanced restart, or RR's own switch for it (RR shows it while locked too)
++        // Lineage's Advanced restart, or RR's own switch for it (RR shows it while locked too;
++        // unset, it follows RR's config_powermenuadvanceddefault, absent on Lineage)
++        final int rrAdvancedDefaultId = mContext.getResources().getIdentifier(
++                "config_powermenuadvanceddefault", "bool", "android");
++        final boolean rrAdvancedDefault = rrAdvancedDefaultId != 0
++                && mContext.getResources().getBoolean(rrAdvancedDefaultId);
 +        if (PowerMenuUtils.isAdvancedRestartPossible(mContext)
 +                || Settings.Secure.getInt(mContext.getContentResolver(),
-+                        "advanced_reboot_in_power_menu", 0) == 1) {
++                        "advanced_reboot_in_power_menu", rrAdvancedDefault ? 1 : 0) == 1) {
 +            for (String key : mContext.getResources().getStringArray(
 +                    org.lineageos.platform.internal.R.array.config_restartActionsList)) {
 +                if (GLOBAL_ACTION_KEY_RESTART_RECOVERY.equals(key)) {
@@ -127,7 +132,7 @@ index 9cb2441d566..1c0d09b456e 100644
          for (int i = 0; i < defaultActions.length; i++) {
              String actionKey = defaultActions[i];
              if (addedKeys.contains(actionKey)) {
-@@ -304,6 +350,8 @@ class LegacyGlobalActions implements DialogInterface.OnDismissListener, DialogIn
+@@ -304,6 +355,8 @@ class LegacyGlobalActions implements DialogInterface.OnDismissListener, DialogIn
                  mItems.add(getAssistAction());
              } else if (GLOBAL_ACTION_KEY_RESTART.equals(actionKey)) {
                  mItems.add(new RestartAction(mContext, mWindowManagerFuncs));
@@ -136,7 +141,7 @@ index 9cb2441d566..1c0d09b456e 100644
              } else {
                  Log.e(TAG, "Invalid global action key " + actionKey);
              }
-@@ -414,6 +462,63 @@ class LegacyGlobalActions implements DialogInterface.OnDismissListener, DialogIn
+@@ -414,6 +467,63 @@ class LegacyGlobalActions implements DialogInterface.OnDismissListener, DialogIn
          }
      }
  
