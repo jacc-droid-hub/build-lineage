@@ -54,6 +54,7 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 | `fix-veritykeyid-with-openssl3` | `build/make` |
 | `full-username-in-build-number` | `build/make` |
 | `iptables-wait-for-xtables-lock-by-default` | `external/iptables` |
+| `lineageparts-seekbar-step-buttons` | `packages/apps/LineageParts` |
 | `make-hidl_enum_values-inline` | `system/tools/hidl` |
 | `make-stub-symbols-visible` | `build/soong` |
 | `netd-fall-back-to-iptables-without-bpf` | `system/netd` |

@@ -1,0 +1,273 @@
+# PWD: packages/apps/LineageParts
+#
+# The LiveDisplay sliders (color calibration, color temperature, picture adjustment) and the
+# button backlight and notification light brightness sliders were hard to set to an exact
+# value. Adds - and + buttons on either side of each; a tap moves the slider one step
+# (1 %, 100 K, or one unit) exactly as dragging would.
+#
+diff --git a/res/drawable/ic_seekbar_minus.xml b/res/drawable/ic_seekbar_minus.xml
+new file mode 100644
+index 0000000..0f2e7ba
+--- /dev/null
++++ b/res/drawable/ic_seekbar_minus.xml
+@@ -0,0 +1,27 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++     Copyright (C) 2026 The LineageOS Project
++
++     Licensed under the Apache License, Version 2.0 (the "License");
++     you may not use this file except in compliance with the License.
++     You may obtain a copy of the License at
++
++          http://www.apache.org/licenses/LICENSE-2.0
++
++     Unless required by applicable law or agreed to in writing, software
++     distributed under the License is distributed on an "AS IS" BASIS,
++     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++     See the License for the specific language governing permissions and
++     limitations under the License.
++-->
++
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24.0"
++    android:viewportHeight="24.0"
++    android:tint="?android:attr/colorControlNormal">
++    <path
++        android:fillColor="@android:color/white"
++        android:pathData="M19,13H5v-2h14v2z"/>
++</vector>
+diff --git a/res/values/seekbar_stepper.xml b/res/values/seekbar_stepper.xml
+new file mode 100644
+index 0000000..8096676
+--- /dev/null
++++ b/res/values/seekbar_stepper.xml
+@@ -0,0 +1,22 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++     Copyright (C) 2026 The LineageOS Project
++
++     Licensed under the Apache License, Version 2.0 (the "License");
++     you may not use this file except in compliance with the License.
++     You may obtain a copy of the License at
++
++          http://www.apache.org/licenses/LICENSE-2.0
++
++     Unless required by applicable law or agreed to in writing, software
++     distributed under the License is distributed on an "AS IS" BASIS,
++     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++     See the License for the specific language governing permissions and
++     limitations under the License.
++-->
++<resources>
++    <!-- SeekBarStepper: the - and + buttons beside sliders -->
++    <string name="seekbar_stepper_down">Decrease</string>
++    <string name="seekbar_stepper_up">Increase</string>
++    <item type="id" name="seekbar_stepper_row" />
++</resources>
+diff --git a/src/org/lineageos/lineageparts/input/ButtonBacklightBrightness.java b/src/org/lineageos/lineageparts/input/ButtonBacklightBrightness.java
+index 4fe6077..120e62e 100644
+--- a/src/org/lineageos/lineageparts/input/ButtonBacklightBrightness.java
++++ b/src/org/lineageos/lineageparts/input/ButtonBacklightBrightness.java
+@@ -36,6 +36,7 @@ import android.widget.TextView;
+ 
+ import androidx.preference.PreferenceManager;
+ 
++import org.lineageos.lineageparts.widget.SeekBarStepper;
+ import org.lineageos.lineageparts.utils.DeviceUtils;
+ import org.lineageos.lineageparts.widget.CustomDialogPreference;
+ import org.lineageos.lineageparts.R;
+@@ -135,6 +136,7 @@ public class ButtonBacklightBrightness extends CustomDialogPreference<AlertDialo
+         mTimeoutValue = (TextView) view.findViewById(R.id.timeout_value);
+         mTimeoutBar.setMax(30);
+         mTimeoutBar.setOnSeekBarChangeListener(this);
++        SeekBarStepper.attach(mTimeoutBar, 1);
+         mOriginalTimeout = getTimeout();
+         mTimeoutBar.setProgress(mOriginalTimeout);
+         handleTimeoutUpdate(mTimeoutBar.getProgress());
+@@ -398,6 +400,7 @@ public class ButtonBacklightBrightness extends CustomDialogPreference<AlertDialo
+                 mSeekBar.setMax(255);
+                 mSeekBar.setProgress(brightness);
+                 mSeekBar.setOnSeekBarChangeListener(this);
++                SeekBarStepper.attach(mSeekBar, 1);
+             }
+ 
+             handleBrightnessUpdate(brightness);
+diff --git a/src/org/lineageos/lineageparts/livedisplay/DisplayColor.java b/src/org/lineageos/lineageparts/livedisplay/DisplayColor.java
+index e272653..848a9cc 100644
+--- a/src/org/lineageos/lineageparts/livedisplay/DisplayColor.java
++++ b/src/org/lineageos/lineageparts/livedisplay/DisplayColor.java
+@@ -26,6 +26,7 @@ import android.view.View;
+ import android.widget.SeekBar;
+ import android.widget.TextView;
+ 
++import org.lineageos.lineageparts.widget.SeekBarStepper;
+ import org.lineageos.lineageparts.widget.CustomDialogPreference;
+ import org.lineageos.lineageparts.widget.IntervalSeekBar;
+ import org.lineageos.lineageparts.R;
+@@ -95,6 +96,7 @@ public class DisplayColor extends CustomDialogPreference<AlertDialog> {
+             mSeekBars[i].mSeekBar.setMaximum(1.0f);
+ 
+             mSeekBars[i].mSeekBar.setProgressFloat(mCurrentColors[i]);
++            SeekBarStepper.attach(seekBar, 100); // 1 %
+             int percent = Math.round(100F * mCurrentColors[i]);
+             value.setText(String.format("%d%%", percent));
+         }
+diff --git a/src/org/lineageos/lineageparts/livedisplay/DisplayTemperature.java b/src/org/lineageos/lineageparts/livedisplay/DisplayTemperature.java
+index a60d5e0..c09dbe0 100644
+--- a/src/org/lineageos/lineageparts/livedisplay/DisplayTemperature.java
++++ b/src/org/lineageos/lineageparts/livedisplay/DisplayTemperature.java
+@@ -27,6 +27,7 @@ import android.view.View;
+ import android.widget.SeekBar;
+ import android.widget.TextView;
+ 
++import org.lineageos.lineageparts.widget.SeekBarStepper;
+ import org.lineageos.lineageparts.widget.CustomDialogPreference;
+ import org.lineageos.lineageparts.R;
+ import org.lineageos.internal.util.MathUtils;
+@@ -239,6 +240,7 @@ public class DisplayTemperature extends CustomDialogPreference<AlertDialog> {
+             }
+             mSeekBar.setMax(mBarMax);
+             mSeekBar.setOnSeekBarChangeListener(this);
++            SeekBarStepper.attach(mSeekBar, 1); // 100 K, or one color balance step
+ 
+             // init text value
+             int p = mSeekBar.getProgress();
+diff --git a/src/org/lineageos/lineageparts/livedisplay/PictureAdjustment.java b/src/org/lineageos/lineageparts/livedisplay/PictureAdjustment.java
+index 0e5b9ef..704aab9 100644
+--- a/src/org/lineageos/lineageparts/livedisplay/PictureAdjustment.java
++++ b/src/org/lineageos/lineageparts/livedisplay/PictureAdjustment.java
+@@ -27,6 +27,7 @@ import android.view.View;
+ import android.widget.SeekBar;
+ import android.widget.TextView;
+ 
++import org.lineageos.lineageparts.widget.SeekBarStepper;
+ import org.lineageos.lineageparts.widget.CustomDialogPreference;
+ import org.lineageos.lineageparts.widget.IntervalSeekBar;
+ import org.lineageos.lineageparts.R;
+@@ -106,6 +107,8 @@ public class PictureAdjustment extends CustomDialogPreference<AlertDialog> {
+             TextView value = (TextView) view.findViewById(SEEKBAR_VALUE_ID[i]);
+             final Range<Float> range = mRanges.get(i);
+             mSeekBars[i] = new ColorSeekBar(seekBar, range, value, i);
++            // 1 % for 0..1 ranges, else 1 (the bars have 4 digits)
++            SeekBarStepper.attach(seekBar, range.getUpper() == 1.0f ? 100 : 10000);
+         }
+         updateBars();
+     }
+diff --git a/src/org/lineageos/lineageparts/notificationlight/BrightnessPreference.java b/src/org/lineageos/lineageparts/notificationlight/BrightnessPreference.java
+index db042b4..9da4daf 100644
+--- a/src/org/lineageos/lineageparts/notificationlight/BrightnessPreference.java
++++ b/src/org/lineageos/lineageparts/notificationlight/BrightnessPreference.java
+@@ -41,6 +41,7 @@ import lineageos.providers.LineageSettings;
+ 
+ import org.lineageos.internal.notification.LightsCapabilities;
+ import org.lineageos.internal.notification.LineageNotification;
++import org.lineageos.lineageparts.widget.SeekBarStepper;
+ import org.lineageos.lineageparts.widget.CustomDialogPreference;
+ import org.lineageos.lineageparts.R;
+ 
+@@ -177,6 +178,7 @@ public class BrightnessPreference extends CustomDialogPreference<AlertDialog>
+         mBrightnessBar.setMin(LIGHT_BRIGHTNESS_MINIMUM);
+         mBrightnessBar.setOnSeekBarChangeListener(this);
+         mBrightnessBar.setProgress(mSeekBarBrightness);
++        SeekBarStepper.attach(mBrightnessBar, 1);
+         mBrightnessBar.setThumb(mContext.getResources().getDrawable(
+                 R.drawable.ic_brightness_thumb, mContext.getTheme()));
+     }
+diff --git a/src/org/lineageos/lineageparts/widget/SeekBarStepper.java b/src/org/lineageos/lineageparts/widget/SeekBarStepper.java
+new file mode 100644
+index 0000000..0ecf495
+--- /dev/null
++++ b/src/org/lineageos/lineageparts/widget/SeekBarStepper.java
+@@ -0,0 +1,90 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package org.lineageos.lineageparts.widget;
++
++import android.content.Context;
++import android.content.res.TypedArray;
++import android.view.Gravity;
++import android.view.KeyEvent;
++import android.view.View;
++import android.view.ViewGroup;
++import android.widget.ImageButton;
++import android.widget.LinearLayout;
++import android.widget.SeekBar;
++
++import org.lineageos.lineageparts.R;
++
++/**
++ * Puts - and + buttons on either side of a SeekBar, so a value can be dialed in exactly. Each
++ * tap moves the bar by one step as if the user had dragged it (listeners see fromUser = true).
++ */
++public final class SeekBarStepper {
++
++    private SeekBarStepper() {}
++
++    /**
++     * Wraps the bar in a row with the buttons. The row takes over the bar's id and layout
++     * params, so layout rules that refer to the bar keep working; keep your own reference to
++     * the bar (findViewById on its old id now returns the row).
++     */
++    public static void attach(SeekBar bar, int step) {
++        final ViewGroup parent = (ViewGroup) bar.getParent();
++        if (parent == null || parent.getTag(R.id.seekbar_stepper_row) != null)
++            return;
++        final Context context = bar.getContext();
++        final LinearLayout row = new LinearLayout(context);
++        row.setTag(R.id.seekbar_stepper_row, Boolean.TRUE);
++        row.setOrientation(LinearLayout.HORIZONTAL);
++        row.setGravity(Gravity.CENTER_VERTICAL);
++        row.setId(bar.getId());
++        row.setPadding(0, bar.getPaddingTop(), 0, 0);
++        bar.setId(View.generateViewId());
++        bar.setPadding(bar.getPaddingLeft(), 0, bar.getPaddingRight(), bar.getPaddingBottom());
++
++        final int index = parent.indexOfChild(bar);
++        final ViewGroup.LayoutParams params = bar.getLayoutParams();
++        parent.removeViewAt(index);
++        row.addView(button(context, bar, false));
++        row.addView(bar, new LinearLayout.LayoutParams(0,
++                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
++        row.addView(button(context, bar, true));
++        parent.addView(row, index, params);
++        bar.setKeyProgressIncrement(step);
++    }
++
++    private static ImageButton button(Context context, SeekBar bar, boolean up) {
++        final ImageButton button = new ImageButton(context);
++        button.setImageResource(up ? R.drawable.ic_menu_add : R.drawable.ic_seekbar_minus);
++        button.setContentDescription(context.getString(
++                up ? R.string.seekbar_stepper_up : R.string.seekbar_stepper_down));
++        final TypedArray a = context.obtainStyledAttributes(
++                new int[] { android.R.attr.selectableItemBackgroundBorderless });
++        button.setBackground(a.getDrawable(0));
++        a.recycle();
++        final int pad = Math.round(8 * context.getResources().getDisplayMetrics().density);
++        button.setPadding(pad, pad, pad, pad);
++        button.setOnClickListener(v -> {
++            // The bar's own arrow-key handling: steps by the key increment, flips for RTL and
++            // reports the change as from the user
++            final boolean rtl = bar.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
++            final int key = up != rtl ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT;
++            bar.onKeyDown(key, new KeyEvent(KeyEvent.ACTION_DOWN, key));
++            bar.onKeyUp(key, new KeyEvent(KeyEvent.ACTION_UP, key));
++        });
++        return button;
++    }
++}
