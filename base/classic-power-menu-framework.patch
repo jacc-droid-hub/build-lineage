@@ -3,7 +3,9 @@
 # Option to use the classic Android 8.0 style power menu (the list dialog Android still
 # keeps as LegacyGlobalActions for when SystemUI doesn't answer) instead of SystemUI's.
 # Setting: LineageSettings.System.POWER_MENU_LEGACY; toggle at the top of Lineage's Power menu
-# settings. The classic menu's items come from config_globalActionsList.
+# settings. The classic menu follows Lineage's Power menu items (screenshot, airplane mode,
+# users, bug report, lockdown...), always starts with power off and restart, and lists the
+# advanced restart targets (recovery, bootloader...) when Advanced restart is on.
 #
 diff --git a/services/core/java/com/android/server/policy/GlobalActions.java b/services/core/java/com/android/server/policy/GlobalActions.java
 index e1461356cc4..220405d78bf 100644
@@ -37,3 +39,161 @@ index e1461356cc4..220405d78bf 100644
              mHandler.postDelayed(mShowTimeout, 5000);
              mGlobalActionsProvider.showGlobalActions();
          } else {
+diff --git a/services/core/java/com/android/server/policy/LegacyGlobalActions.java b/services/core/java/com/android/server/policy/LegacyGlobalActions.java
+index 9cb2441d566..be68a3428c1 100644
+--- a/services/core/java/com/android/server/policy/LegacyGlobalActions.java
++++ b/services/core/java/com/android/server/policy/LegacyGlobalActions.java
+@@ -29,6 +29,7 @@ import com.android.internal.R;
+ import com.android.internal.telephony.TelephonyIntents;
+ import com.android.internal.telephony.TelephonyProperties;
+ import com.android.internal.util.EmergencyAffordanceManager;
++import com.android.internal.util.ScreenshotHelper;
+ import com.android.internal.widget.LockPatternUtils;
+ import com.android.server.policy.PowerAction;
+ import com.android.server.policy.RestartAction;
+@@ -48,6 +49,7 @@ import android.net.ConnectivityManager;
+ import android.os.Build;
+ import android.os.Handler;
+ import android.os.Message;
++import android.os.PowerManager;
+ import android.os.RemoteException;
+ import android.os.ServiceManager;
+ import android.os.SystemProperties;
+@@ -72,6 +74,10 @@ import android.widget.AdapterView;
+ import java.util.ArrayList;
+ import java.util.List;
+ 
++import lineageos.providers.LineageSettings;
++
++import org.lineageos.internal.util.PowerMenuUtils;
++
+ /**
+  * Helper to show the global actions dialog.  Each item is an {@link Action} that
+  * may show depending on whether the keyguard is showing, and whether the device
+@@ -95,6 +101,12 @@ class LegacyGlobalActions implements DialogInterface.OnDismissListener, DialogIn
+     private static final String GLOBAL_ACTION_KEY_VOICEASSIST = "voiceassist";
+     private static final String GLOBAL_ACTION_KEY_ASSIST = "assist";
+     private static final String GLOBAL_ACTION_KEY_RESTART = "restart";
++    // Lineage's power menu items (Power menu settings, config_restartActionsList)
++    private static final String GLOBAL_ACTION_KEY_SCREENSHOT = "screenshot";
++    private static final String GLOBAL_ACTION_KEY_RESTART_RECOVERY = "restart_recovery";
++    private static final String GLOBAL_ACTION_KEY_RESTART_BOOTLOADER = "restart_bootloader";
++    private static final String GLOBAL_ACTION_KEY_RESTART_DOWNLOAD = "restart_download";
++    private static final String GLOBAL_ACTION_KEY_RESTART_FASTBOOT = "restart_fastboot";
+ 
+     private final Context mContext;
+     private final WindowManagerFuncs mWindowManagerFuncs;
+@@ -269,8 +281,39 @@ class LegacyGlobalActions implements DialogInterface.OnDismissListener, DialogIn
+         mItems = new ArrayList<Action>();
+         String[] defaultActions = mContext.getResources().getStringArray(
+                 com.android.internal.R.array.config_globalActionsList);
+-
+         ArraySet<String> addedKeys = new ArraySet<String>();
++
++        // Lineage: the items picked in Power menu settings (as SystemUI's menu uses them), with
++        // power off and restart always first, then the advanced restart targets if enabled
++        final String userActions = LineageSettings.Secure.getStringForUser(
++                mContext.getContentResolver(), LineageSettings.Secure.POWER_MENU_ACTIONS,
++                UserHandle.USER_CURRENT);
++        if (userActions != null) {
++            defaultActions = userActions.split("\\|");
++        }
++        mItems.add(new PowerAction(mContext, mWindowManagerFuncs));
++        mItems.add(new RestartAction(mContext, mWindowManagerFuncs));
++        addedKeys.add(GLOBAL_ACTION_KEY_POWER);
++        addedKeys.add(GLOBAL_ACTION_KEY_RESTART);
++        if (PowerMenuUtils.isAdvancedRestartPossible(mContext)) {
++            for (String key : mContext.getResources().getStringArray(
++                    org.lineageos.platform.internal.R.array.config_restartActionsList)) {
++                if (GLOBAL_ACTION_KEY_RESTART_RECOVERY.equals(key)) {
++                    mItems.add(new AdvancedRestartAction(org.lineageos.platform.internal.R.string
++                            .classic_power_menu_restart_recovery, PowerManager.REBOOT_RECOVERY));
++                } else if (GLOBAL_ACTION_KEY_RESTART_BOOTLOADER.equals(key)) {
++                    mItems.add(new AdvancedRestartAction(org.lineageos.platform.internal.R.string
++                            .classic_power_menu_restart_bootloader, PowerManager.REBOOT_BOOTLOADER));
++                } else if (GLOBAL_ACTION_KEY_RESTART_DOWNLOAD.equals(key)) {
++                    mItems.add(new AdvancedRestartAction(org.lineageos.platform.internal.R.string
++                            .classic_power_menu_restart_download, "download"));
++                } else if (GLOBAL_ACTION_KEY_RESTART_FASTBOOT.equals(key)) {
++                    mItems.add(new AdvancedRestartAction(org.lineageos.platform.internal.R.string
++                            .classic_power_menu_restart_fastboot, "fastboot"));
++                }
++            }
++        }
++
+         for (int i = 0; i < defaultActions.length; i++) {
+             String actionKey = defaultActions[i];
+             if (addedKeys.contains(actionKey)) {
+@@ -304,6 +347,8 @@ class LegacyGlobalActions implements DialogInterface.OnDismissListener, DialogIn
+                 mItems.add(getAssistAction());
+             } else if (GLOBAL_ACTION_KEY_RESTART.equals(actionKey)) {
+                 mItems.add(new RestartAction(mContext, mWindowManagerFuncs));
++            } else if (GLOBAL_ACTION_KEY_SCREENSHOT.equals(actionKey)) {
++                mItems.add(new ScreenshotAction());
+             } else {
+                 Log.e(TAG, "Invalid global action key " + actionKey);
+             }
+@@ -414,6 +459,63 @@ class LegacyGlobalActions implements DialogInterface.OnDismissListener, DialogIn
+         }
+     }
+ 
++    /** Restart into recovery, the bootloader and so on (Lineage's advanced restart). */
++    private final class AdvancedRestartAction extends SinglePressAction {
++        private final String mReason;
++
++        AdvancedRestartAction(int messageResId, String reason) {
++            super(com.android.internal.R.drawable.ic_restart, null,
++                    mContext.getString(messageResId));
++            mReason = reason;
++        }
++
++        @Override
++        public void onPress() {
++            mWindowManagerFuncs.reboot(false /* confirm */, mReason);
++        }
++
++        @Override
++        public boolean showDuringKeyguard() {
++            return true;
++        }
++
++        @Override
++        public boolean showBeforeProvisioning() {
++            return true;
++        }
++    }
++
++    /** Screenshot after the dialog has gone; long press for a full screenshot, as in SystemUI. */
++    private final class ScreenshotAction extends SinglePressAction implements LongPressAction {
++        ScreenshotAction() {
++            super(com.android.internal.R.drawable.ic_screenshot,
++                    com.android.internal.R.string.global_action_screenshot);
++        }
++
++        @Override
++        public void onPress() {
++            mHandler.postDelayed(() -> new ScreenshotHelper(mContext).takeScreenshot(
++                    WindowManager.TAKE_SCREENSHOT_FULLSCREEN, true, true, mHandler, null), 500);
++        }
++
++        @Override
++        public boolean onLongPress() {
++            mHandler.postDelayed(() -> new ScreenshotHelper(mContext).takeScreenshot(
++                    WindowManager.TAKE_SCREENSHOT_SELECTED_REGION, true, true, mHandler, null), 500);
++            return true;
++        }
++
++        @Override
++        public boolean showDuringKeyguard() {
++            return true;
++        }
++
++        @Override
++        public boolean showBeforeProvisioning() {
++            return false;
++        }
++    }
++
+     private Action getSettingsAction() {
+         return new SinglePressAction(com.android.internal.R.drawable.ic_settings,
+                 R.string.global_action_settings) {

@@ -3,11 +3,13 @@
 # Option to use the classic Android 8.0 style power menu (the list dialog Android still
 # keeps as LegacyGlobalActions for when SystemUI doesn't answer) instead of SystemUI's.
 # Setting: LineageSettings.System.POWER_MENU_LEGACY; toggle at the top of Lineage's Power menu
-# settings. The classic menu's items come from config_globalActionsList.
+# settings. The classic menu follows Lineage's Power menu items (screenshot, airplane mode,
+# users, bug report, lockdown...), always starts with power off and restart, and lists the
+# advanced restart targets (recovery, bootloader...) when Advanced restart is on.
 #
 diff --git a/res/values/power_menu_legacy.xml b/res/values/power_menu_legacy.xml
 new file mode 100644
-index 0000000..e5c2e5c
+index 0000000..26ad487
 --- /dev/null
 +++ b/res/values/power_menu_legacy.xml
 @@ -0,0 +1,20 @@
@@ -29,7 +31,7 @@ index 0000000..e5c2e5c
 +-->
 +<resources>
 +    <string name="power_menu_legacy_title">Classic power menu</string>
-+    <string name="power_menu_legacy_summary">Use the Android 8.0 style list menu. Its items come from Android, so the options below don\'t apply to it</string>
++    <string name="power_menu_legacy_summary">Use the Android 8.0 style list menu</string>
 +</resources>
 diff --git a/res/xml/power_menu_settings.xml b/res/xml/power_menu_settings.xml
 index e947f31..556629e 100644

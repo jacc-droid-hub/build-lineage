@@ -3,7 +3,9 @@
 # Option to use the classic Android 8.0 style power menu (the list dialog Android still
 # keeps as LegacyGlobalActions for when SystemUI doesn't answer) instead of SystemUI's.
 # Setting: LineageSettings.System.POWER_MENU_LEGACY; toggle at the top of Lineage's Power menu
-# settings. The classic menu's items come from config_globalActionsList.
+# settings. The classic menu follows Lineage's Power menu items (screenshot, airplane mode,
+# users, bug report, lockdown...), always starts with power off and restart, and lists the
+# advanced restart targets (recovery, bootloader...) when Advanced restart is on.
 #
 diff --git a/api/lineage_current.txt b/api/lineage_current.txt
 index 13e70b33..370e7f17 100644
@@ -45,3 +47,47 @@ index cae04ba9..ee5be69f 100644
              VALIDATORS.put(PROXIMITY_ON_WAKE, PROXIMITY_ON_WAKE_VALIDATOR);
              VALIDATORS.put(BERRY_GLOBAL_STYLE, BERRY_GLOBAL_STYLE_VALIDATOR);
              VALIDATORS.put(BERRY_CURRENT_ACCENT, BERRY_CURRENT_ACCENT_VALIDATOR);
+diff --git a/lineage/res/res/values/classic_power_menu_strings.xml b/lineage/res/res/values/classic_power_menu_strings.xml
+new file mode 100644
+index 00000000..a938a509
+--- /dev/null
++++ b/lineage/res/res/values/classic_power_menu_strings.xml
+@@ -0,0 +1,23 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++     Copyright (C) 2026 The LineageOS Project
++
++     Licensed under the Apache License, Version 2.0 (the "License");
++     you may not use this file except in compliance with the License.
++     You may obtain a copy of the License at
++
++          http://www.apache.org/licenses/LICENSE-2.0
++
++     Unless required by applicable law or agreed to in writing, software
++     distributed under the License is distributed on an "AS IS" BASIS,
++     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++     See the License for the specific language governing permissions and
++     limitations under the License.
++-->
++<resources>
++    <!-- Classic power menu: advanced restart targets -->
++    <string name="classic_power_menu_restart_recovery">Restart to recovery</string>
++    <string name="classic_power_menu_restart_bootloader">Restart to bootloader</string>
++    <string name="classic_power_menu_restart_download">Restart to download mode</string>
++    <string name="classic_power_menu_restart_fastboot">Restart to fastboot</string>
++</resources>
+diff --git a/lineage/res/res/values/symbols.xml b/lineage/res/res/values/symbols.xml
+index e42317b0..ef45313d 100644
+--- a/lineage/res/res/values/symbols.xml
++++ b/lineage/res/res/values/symbols.xml
+@@ -172,4 +172,10 @@
+ 
+     <!-- Notch -->
+     <java-symbol type="bool" name="config_haveNotch" />
++
++    <!-- Classic power menu -->
++    <java-symbol type="string" name="classic_power_menu_restart_recovery" />
++    <java-symbol type="string" name="classic_power_menu_restart_bootloader" />
++    <java-symbol type="string" name="classic_power_menu_restart_download" />
++    <java-symbol type="string" name="classic_power_menu_restart_fastboot" />
+ </resources>
