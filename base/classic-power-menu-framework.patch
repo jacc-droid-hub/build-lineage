@@ -1,0 +1,39 @@
+# PWD: frameworks/base
+#
+# Option to use the classic Android 8.0 style power menu (the list dialog Android still
+# keeps as LegacyGlobalActions for when SystemUI doesn't answer) instead of SystemUI's.
+# Setting: LineageSettings.System.POWER_MENU_LEGACY; toggle at the top of Lineage's Power menu
+# settings. The classic menu's items come from config_globalActionsList.
+#
+diff --git a/services/core/java/com/android/server/policy/GlobalActions.java b/services/core/java/com/android/server/policy/GlobalActions.java
+index e1461356cc4..220405d78bf 100644
+--- a/services/core/java/com/android/server/policy/GlobalActions.java
++++ b/services/core/java/com/android/server/policy/GlobalActions.java
+@@ -16,12 +16,15 @@ package com.android.server.policy;
+ 
+ import android.content.Context;
+ import android.os.Handler;
++import android.os.UserHandle;
+ import android.util.Slog;
+ 
+ import com.android.server.LocalServices;
+ import com.android.server.policy.WindowManagerPolicy.WindowManagerFuncs;
+ import com.android.server.policy.GlobalActionsProvider;
+ 
++import lineageos.providers.LineageSettings;
++
+ class GlobalActions implements GlobalActionsProvider.GlobalActionsListener {
+ 
+     private static final String TAG = "GlobalActions";
+@@ -64,7 +67,10 @@ class GlobalActions implements GlobalActionsProvider.GlobalActionsListener {
+         mKeyguardShowing = keyguardShowing;
+         mDeviceProvisioned = deviceProvisioned;
+         mShowing = true;
+-        if (mGlobalActionsAvailable) {
++        // Lineage: the user can pick the classic (Android 8.0) list dialog over SystemUI's
++        final boolean legacy = LineageSettings.System.getIntForUser(mContext.getContentResolver(),
++                LineageSettings.System.POWER_MENU_LEGACY, 0, UserHandle.USER_CURRENT) == 1;
++        if (mGlobalActionsAvailable && !legacy) {
+             mHandler.postDelayed(mShowTimeout, 5000);
+             mGlobalActionsProvider.showGlobalActions();
+         } else {

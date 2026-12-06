@@ -1,0 +1,49 @@
+# PWD: lineage-sdk
+#
+# Double-tap action for a hardware assistant key, like the home key's: Lineage only had press
+# and long press. A single press now waits for the double-tap timeout when a double-tap action
+# is set. Setting: LineageSettings.System.KEY_ASSIST_DOUBLE_TAP_ACTION, under Buttons >
+# Assistant key. (RR has its own assistant double tap.)
+#
+diff --git a/api/lineage_current.txt b/api/lineage_current.txt
+index 13e70b33..370e7f17 100644
+--- a/api/lineage_current.txt
++++ b/api/lineage_current.txt
+@@ -830,6 +830,7 @@ package lineageos.providers {
+     field public static final java.lang.String KEY_APP_SWITCH_ACTION = "key_app_switch_action";
+     field public static final java.lang.String KEY_APP_SWITCH_LONG_PRESS_ACTION = "key_app_switch_long_press_action";
+     field public static final java.lang.String KEY_ASSIST_ACTION = "key_assist_action";
++    field public static final java.lang.String KEY_ASSIST_DOUBLE_TAP_ACTION = "key_assist_double_tap_action";
+     field public static final java.lang.String KEY_ASSIST_LONG_PRESS_ACTION = "key_assist_long_press_action";
+     field public static final java.lang.String KEY_EDGE_LONG_SWIPE_ACTION = "key_edge_long_swipe_action";
+     field public static final java.lang.String KEY_HOME_DOUBLE_TAP_ACTION = "key_home_double_tap_action";
+diff --git a/sdk/src/java/lineageos/providers/LineageSettings.java b/sdk/src/java/lineageos/providers/LineageSettings.java
+index cae04ba9..ee5be69f 100644
+--- a/sdk/src/java/lineageos/providers/LineageSettings.java
++++ b/sdk/src/java/lineageos/providers/LineageSettings.java
+@@ -1155,6 +1155,16 @@ public final class LineageSettings {
+         public static final Validator KEY_ASSIST_LONG_PRESS_ACTION_VALIDATOR =
+                 new InclusiveIntegerRangeValidator(0, 9);
+ 
++        /**
++         * Action to perform when the assistant (search) key is double-tapped. (Default is 0)
++         * (See KEY_HOME_LONG_PRESS_ACTION for valid values)
++         */
++        public static final String KEY_ASSIST_DOUBLE_TAP_ACTION = "key_assist_double_tap_action";
++
++        /** @hide */
++        public static final Validator KEY_ASSIST_DOUBLE_TAP_ACTION_VALIDATOR =
++                new InclusiveIntegerRangeValidator(0, 9);
++
+         /**
+          * Action to perform when the app switch key is pressed. (Default is 2)
+          * (See KEY_HOME_LONG_PRESS_ACTION for valid values)
+@@ -2276,6 +2295,8 @@ public final class LineageSettings {
+             VALIDATORS.put(KEY_ASSIST_ACTION, KEY_ASSIST_ACTION_VALIDATOR);
+             VALIDATORS.put(KEY_ASSIST_LONG_PRESS_ACTION,
+                     KEY_ASSIST_LONG_PRESS_ACTION_VALIDATOR);
++            VALIDATORS.put(KEY_ASSIST_DOUBLE_TAP_ACTION,
++                    KEY_ASSIST_DOUBLE_TAP_ACTION_VALIDATOR);
+             VALIDATORS.put(KEY_APP_SWITCH_ACTION, KEY_APP_SWITCH_ACTION_VALIDATOR);
+             VALIDATORS.put(KEY_APP_SWITCH_LONG_PRESS_ACTION,
+                     KEY_APP_SWITCH_LONG_PRESS_ACTION_VALIDATOR);

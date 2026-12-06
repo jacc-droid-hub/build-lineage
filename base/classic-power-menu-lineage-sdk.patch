@@ -1,0 +1,47 @@
+# PWD: lineage-sdk
+#
+# Option to use the classic Android 8.0 style power menu (the list dialog Android still
+# keeps as LegacyGlobalActions for when SystemUI doesn't answer) instead of SystemUI's.
+# Setting: LineageSettings.System.POWER_MENU_LEGACY; toggle at the top of Lineage's Power menu
+# settings. The classic menu's items come from config_globalActionsList.
+#
+diff --git a/api/lineage_current.txt b/api/lineage_current.txt
+index 13e70b33..370e7f17 100644
+--- a/api/lineage_current.txt
++++ b/api/lineage_current.txt
+@@ -860,6 +861,7 @@ package lineageos.providers {
+     field public static final java.lang.String NOTIFICATION_LIGHT_SCREEN_ON = "notification_light_screen_on_enable";
+     field public static final java.lang.String NOTIFICATION_PLAY_QUEUE = "notification_play_queue";
+     field public static final java.lang.String PEOPLE_LOOKUP_PROVIDER = "people_lookup_provider";
++    field public static final java.lang.String POWER_MENU_LEGACY = "power_menu_legacy";
+     field public static final java.lang.String PROXIMITY_ON_WAKE = "proximity_on_wake";
+     field public static final java.lang.String QS_SHOW_BRIGHTNESS_SLIDER = "qs_show_brightness_slider";
+     field public static final java.lang.String RECENTS_SHOW_SEARCH_BAR = "recents_show_search_bar";
+diff --git a/sdk/src/java/lineageos/providers/LineageSettings.java b/sdk/src/java/lineageos/providers/LineageSettings.java
+index cae04ba9..ee5be69f 100644
+--- a/sdk/src/java/lineageos/providers/LineageSettings.java
++++ b/sdk/src/java/lineageos/providers/LineageSettings.java
+@@ -1359,6 +1369,15 @@ public final class LineageSettings {
+         public static final Validator ENABLE_MWI_NOTIFICATION_VALIDATOR =
+                 sBooleanValidator;
+ 
++        /**
++         * Whether the power menu is the classic Android 8.0 style list dialog instead of
++         * SystemUI's. 0 = SystemUI (default), 1 = classic.
++         */
++        public static final String POWER_MENU_LEGACY = "power_menu_legacy";
++
++        /** @hide */
++        public static final Validator POWER_MENU_LEGACY_VALIDATOR = sBooleanValidator;
++
+         /**
+          * Check the proximity sensor during wakeup
+          * 0 = 0ff, 1 = on
+@@ -2301,6 +2322,7 @@ public final class LineageSettings {
+             VALIDATORS.put(BATTERY_LIGHT_MEDIUM_COLOR, BATTERY_LIGHT_MEDIUM_COLOR_VALIDATOR);
+             VALIDATORS.put(BATTERY_LIGHT_FULL_COLOR, BATTERY_LIGHT_FULL_COLOR_VALIDATOR);
+             VALIDATORS.put(ENABLE_MWI_NOTIFICATION, ENABLE_MWI_NOTIFICATION_VALIDATOR);
++            VALIDATORS.put(POWER_MENU_LEGACY, POWER_MENU_LEGACY_VALIDATOR);
+             VALIDATORS.put(PROXIMITY_ON_WAKE, PROXIMITY_ON_WAKE_VALIDATOR);
+             VALIDATORS.put(BERRY_GLOBAL_STYLE, BERRY_GLOBAL_STYLE_VALIDATOR);
+             VALIDATORS.put(BERRY_CURRENT_ACCENT, BERRY_CURRENT_ACCENT_VALIDATOR);

@@ -38,6 +38,9 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 | `add-network-stack-permission` | `packages/modules/NetworkStack` |
 | `allow-fsck-exfat-read-only-check` | `system/sepolicy` |
 | `allow-whitelisting-of-default-apps` | `packages/apps/Settings` |
+| `classic-power-menu-framework` | `frameworks/base` |
+| `classic-power-menu-lineage-sdk` | `lineage-sdk` |
+| `classic-power-menu-lineageparts` | `packages/apps/LineageParts` |
 | `disable-provision-toggles` | `packages/apps/Settings` |
 | `dont-assume-default-apps-are-whitelisted` | `frameworks/base` |
 | `dont-export-libm-libc-symbols` | `bionic` |
@@ -83,6 +86,9 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 | Patch | Repo |
 |---|---|
 | `allow-newer-kernel-clang` | `vendor/lineage` |
+| `assist-key-double-tap-framework` | `frameworks/base` |
+| `assist-key-double-tap-lineage-sdk` | `lineage-sdk` |
+| `assist-key-double-tap-lineageparts` | `packages/apps/LineageParts` |
 | `configurable_fp_base` | `frameworks/base` |
 | `configurable_fp_lineage-sdk` | `lineage-sdk` |
 | `configurable_fp_Settings` | `packages/apps/Settings` |

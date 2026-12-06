@@ -1,0 +1,78 @@
+# PWD: packages/apps/LineageParts
+#
+# Double-tap action for a hardware assistant key, like the home key's: Lineage only had press
+# and long press. A single press now waits for the double-tap timeout when a double-tap action
+# is set. Setting: LineageSettings.System.KEY_ASSIST_DOUBLE_TAP_ACTION, under Buttons >
+# Assistant key. (RR has its own assistant double tap.)
+#
+diff --git a/res/xml/button_settings.xml b/res/xml/button_settings.xml
+index c57985c..a2313ba 100644
+--- a/res/xml/button_settings.xml
++++ b/res/xml/button_settings.xml
+@@ -210,6 +210,14 @@
+             android:entryValues="@array/hardware_keys_action_values"
+             android:persistent="false" />
+ 
++        <ListPreference
++            android:key="hardware_keys_assist_double_tap"
++            android:dialogTitle="@string/hardware_keys_double_tap_title"
++            android:title="@string/hardware_keys_double_tap_title"
++            android:entries="@array/hardware_keys_action_entries"
++            android:entryValues="@array/hardware_keys_action_values"
++            android:persistent="false" />
++
+     </PreferenceCategory>
+ 
+     <PreferenceCategory
+diff --git a/src/org/lineageos/lineageparts/input/ButtonSettings.java b/src/org/lineageos/lineageparts/input/ButtonSettings.java
+index 423dc60..b571dcc 100644
+--- a/src/org/lineageos/lineageparts/input/ButtonSettings.java
++++ b/src/org/lineageos/lineageparts/input/ButtonSettings.java
+@@ -76,6 +76,7 @@ public class ButtonSettings extends SettingsPreferenceFragment
+     private static final String KEY_MENU_WAKE_SCREEN = "menu_wake_screen";
+     private static final String KEY_ASSIST_PRESS = "hardware_keys_assist_press";
+     private static final String KEY_ASSIST_LONG_PRESS = "hardware_keys_assist_long_press";
++    private static final String KEY_ASSIST_DOUBLE_TAP = "hardware_keys_assist_double_tap";
+     private static final String KEY_ASSIST_WAKE_SCREEN = "assist_wake_screen";
+     private static final String KEY_APP_SWITCH_PRESS = "hardware_keys_app_switch_press";
+     private static final String KEY_APP_SWITCH_LONG_PRESS = "hardware_keys_app_switch_long_press";
+@@ -120,6 +121,7 @@ public class ButtonSettings extends SettingsPreferenceFragment
+     private ListPreference mMenuLongPressAction;
+     private ListPreference mAssistPressAction;
+     private ListPreference mAssistLongPressAction;
++    private ListPreference mAssistDoubleTapAction;
+     private ListPreference mAppSwitchPressAction;
+     private ListPreference mAppSwitchLongPressAction;
+     private SwitchPreference mCameraWakeScreen;
+@@ -326,6 +328,10 @@ public class ButtonSettings extends SettingsPreferenceFragment
+                     LineageSettings.System.KEY_ASSIST_LONG_PRESS_ACTION, Action.VOICE_SEARCH);
+             mAssistLongPressAction = initList(KEY_ASSIST_LONG_PRESS, longPressAction);
+ 
++            Action doubleTapAction = Action.fromSettings(resolver,
++                    LineageSettings.System.KEY_ASSIST_DOUBLE_TAP_ACTION, Action.NOTHING);
++            mAssistDoubleTapAction = initList(KEY_ASSIST_DOUBLE_TAP, doubleTapAction);
++
+             hasAnyBindableKey = true;
+         } else {
+             prefScreen.removePreference(assistCategory);
+@@ -452,6 +458,9 @@ public class ButtonSettings extends SettingsPreferenceFragment
+ 
+                 mAssistLongPressAction.setEntries(actionEntriesGo);
+                 mAssistLongPressAction.setEntryValues(actionValuesGo);
++
++                mAssistDoubleTapAction.setEntries(actionEntriesGo);
++                mAssistDoubleTapAction.setEntryValues(actionValuesGo);
+             }
+ 
+             if (hasAppSwitchKey) {
+@@ -556,6 +565,10 @@ public class ButtonSettings extends SettingsPreferenceFragment
+             handleListChange(mAssistLongPressAction, newValue,
+                     LineageSettings.System.KEY_ASSIST_LONG_PRESS_ACTION);
+             return true;
++        } else if (preference == mAssistDoubleTapAction) {
++            handleListChange(mAssistDoubleTapAction, newValue,
++                    LineageSettings.System.KEY_ASSIST_DOUBLE_TAP_ACTION);
++            return true;
+         } else if (preference == mAppSwitchPressAction) {
+             handleListChange(mAppSwitchPressAction, newValue,
+                     LineageSettings.System.KEY_APP_SWITCH_ACTION);

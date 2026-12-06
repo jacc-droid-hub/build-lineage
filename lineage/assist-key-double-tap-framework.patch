@@ -1,0 +1,71 @@
+# PWD: frameworks/base
+#
+# Double-tap action for a hardware assistant key, like the home key's: Lineage only had press
+# and long press. A single press now waits for the double-tap timeout when a double-tap action
+# is set. Setting: LineageSettings.System.KEY_ASSIST_DOUBLE_TAP_ACTION, under Buttons >
+# Assistant key. (RR has its own assistant double tap.)
+#
+diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+index 32e5ed09274..bb4a53b1a64 100644
+--- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
++++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+@@ -583,6 +583,19 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+     private Action mMenuLongPressAction;
+     private Action mAssistPressAction;
+     private Action mAssistLongPressAction;
++    private Action mAssistDoubleTapAction;
++    private boolean mAssistDoubleTapPending;
++    private KeyEvent mAssistDoubleTapEvent;
++    private final Runnable mAssistDoubleTapTimeoutRunnable = new Runnable() {
++        @Override
++        public void run() {
++            // No second tap: it was a single press
++            if (mAssistDoubleTapPending) {
++                mAssistDoubleTapPending = false;
++                performKeyAction(mAssistPressAction, mAssistDoubleTapEvent);
++            }
++        }
++    };
+     private Action mAppSwitchPressAction;
+     private Action mAppSwitchLongPressAction;
+     private Action mEdgeLongSwipeAction;
+@@ -2326,6 +2339,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+         }
+         mAssistPressAction = Action.SEARCH;
+         mAssistLongPressAction = Action.VOICE_SEARCH;
++        mAssistDoubleTapAction = Action.NOTHING;
+         mAppSwitchPressAction = Action.APP_SWITCH;
+         mAppSwitchLongPressAction = Action.fromIntSafe(res.getInteger(
+                 org.lineageos.platform.internal.R.integer.config_longPressOnAppSwitchBehavior));
+@@ -2366,6 +2380,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+             mAssistLongPressAction = Action.fromSettings(resolver,
+                     LineageSettings.System.KEY_ASSIST_LONG_PRESS_ACTION,
+                     mAssistLongPressAction);
++            mAssistDoubleTapAction = Action.fromSettings(resolver,
++                    LineageSettings.System.KEY_ASSIST_DOUBLE_TAP_ACTION,
++                    mAssistDoubleTapAction);
+         }
+         if (hasAppSwitch) {
+             mAppSwitchPressAction = Action.fromSettings(resolver,
+@@ -4741,7 +4758,20 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                         cancelPreloadRecentApps();
+                     }
+                     if (!canceled) {
+-                        performKeyAction(mAssistPressAction, event);
++                        if (mAssistDoubleTapAction == Action.NOTHING) {
++                            performKeyAction(mAssistPressAction, event);
++                        } else if (mAssistDoubleTapPending) {
++                            // Second tap in time: the double tap action
++                            mAssistDoubleTapPending = false;
++                            mHandler.removeCallbacks(mAssistDoubleTapTimeoutRunnable);
++                            performKeyAction(mAssistDoubleTapAction, event);
++                        } else {
++                            // Wait to see if a second tap follows
++                            mAssistDoubleTapPending = true;
++                            mAssistDoubleTapEvent = event;
++                            mHandler.postDelayed(mAssistDoubleTapTimeoutRunnable,
++                                    ViewConfiguration.getDoubleTapTimeout());
++                        }
+                     }
+                 }
+                 result &= ~ACTION_PASS_TO_USER;
