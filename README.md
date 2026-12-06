@@ -85,6 +85,8 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 
 | Patch | Repo |
 |---|---|
+| `advanced-restart-on-lockscreen-lineage-sdk` | `lineage-sdk` |
+| `advanced-restart-on-lockscreen-Settings` | `packages/apps/Settings` |
 | `allow-newer-kernel-clang` | `vendor/lineage` |
 | `assist-key-double-tap-framework` | `frameworks/base` |
 | `assist-key-double-tap-lineage-sdk` | `lineage-sdk` |

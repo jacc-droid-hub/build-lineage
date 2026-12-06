@@ -1,0 +1,39 @@
+# PWD: lineage-sdk
+#
+# Developer options: "Advanced restart on lock screen" (under Advanced restart) also shows the
+# restart into recovery / bootloader options while the device is locked. Setting:
+# LineageSettings.Secure.ADVANCED_REBOOT_ON_LOCKSCREEN, checked in PowerMenuUtils, so SystemUI's
+# and the classic power menu both follow it. (RR's own menu already shows them when locked.)
+#
+diff --git a/sdk/src/java/lineageos/providers/LineageSettings.java b/sdk/src/java/lineageos/providers/LineageSettings.java
+index 359eddb5..3d3bd07b 100644
+--- a/sdk/src/java/lineageos/providers/LineageSettings.java
++++ b/sdk/src/java/lineageos/providers/LineageSettings.java
+@@ -2997,6 +3032,12 @@ public final class LineageSettings {
+          */
+         public static final String ADVANCED_REBOOT = "advanced_reboot";
+ 
++        /**
++         * Whether the advanced restart options also show while the device is locked
++         * @hide
++         */
++        public static final String ADVANCED_REBOOT_ON_LOCKSCREEN = "advanced_reboot_on_lockscreen";
++
+         /**
+          * Whether detail view for the location tile is enabled
+          * @hide
+diff --git a/sdk/src/java/org/lineageos/internal/util/PowerMenuUtils.java b/sdk/src/java/org/lineageos/internal/util/PowerMenuUtils.java
+index de2ea147..c64be4a1 100644
+--- a/sdk/src/java/org/lineageos/internal/util/PowerMenuUtils.java
++++ b/sdk/src/java/org/lineageos/internal/util/PowerMenuUtils.java
+@@ -25,7 +25,9 @@ import lineageos.providers.LineageSettings;
+ public final class PowerMenuUtils {
+     public static boolean isAdvancedRestartPossible(final Context context) {
+         KeyguardManager km = (KeyguardManager) context.getSystemService(Context.KEYGUARD_SERVICE);
+-        boolean keyguardLocked = km.inKeyguardRestrictedInputMode() && km.isKeyguardSecure();
++        boolean keyguardLocked = km.inKeyguardRestrictedInputMode() && km.isKeyguardSecure()
++                && LineageSettings.Secure.getInt(context.getContentResolver(),
++                        LineageSettings.Secure.ADVANCED_REBOOT_ON_LOCKSCREEN, 0) == 0;
+         boolean advancedRestartEnabled = LineageSettings.Secure.getInt(context.getContentResolver(),
+                 LineageSettings.Secure.ADVANCED_REBOOT, 0) == 1;
+         boolean isPrimaryUser = UserHandle.getCallingUserId() == UserHandle.USER_OWNER;
