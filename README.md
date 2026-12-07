@@ -74,6 +74,7 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 | `settings-show-injected-tiles-after-setup` | `packages/apps/Settings` |
 | `settings-connectivity-check-switch` | `packages/apps/Settings` |
 | `settings-stock-size-unlock-pattern` | `packages/apps/Settings` |
+| `settings-usb-mass-storage-option` | `packages/apps/Settings` |
 | `setupwizard-enable-wifi-only-once` | `packages/apps/SetupWizard` |
 | `setupdesign-fillcontentlayout-max-size-setter` | `external/setupdesign` |
 | `show-adb-root-option` | `packages/apps/Settings` |
