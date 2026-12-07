@@ -1,0 +1,90 @@
+# PWD: packages/apps/Settings
+#
+# Stock-size unlock pattern in Settings' choose/confirm pattern screens: with XperiaParts'
+# option on (Settings.Secure xperiaparts_pattern_stock_size) and a density below the device's
+# stock one (ro.vendor.xperiaparts.stock_density), scale the pattern container's size limits by
+# stock / current density, like the lock screen. Needs
+# setupdesign-fillcontentlayout-max-size-setter.
+#
+diff --git a/src/com/android/settings/password/ChooseLockPattern.java b/src/com/android/settings/password/ChooseLockPattern.java
+index 6e15176838..3b9c3b4093 100644
+--- a/src/com/android/settings/password/ChooseLockPattern.java
++++ b/src/com/android/settings/password/ChooseLockPattern.java
+@@ -534,6 +534,7 @@ public class ChooseLockPattern extends SettingsActivity {
+             mDefaultHeaderColorList = mHeaderText.getTextColors();
+             mMessageText = view.findViewById(R.id.sud_layout_description);
+             mLockPatternView = (LockPatternView) view.findViewById(R.id.lockPattern);
++            PatternSize.apply(mLockPatternView);
+             mLockPatternView.setOnPatternListener(mChooseNewLockPatternListener);
+             mLockPatternView.setTactileFeedbackEnabled(
+                     mChooseLockSettingsHelper.utils().isTactileFeedbackEnabled());
+diff --git a/src/com/android/settings/password/ConfirmLockPattern.java b/src/com/android/settings/password/ConfirmLockPattern.java
+index 6eab8093db..d9a934a9fd 100644
+--- a/src/com/android/settings/password/ConfirmLockPattern.java
++++ b/src/com/android/settings/password/ConfirmLockPattern.java
+@@ -117,6 +117,7 @@ public class ConfirmLockPattern extends ConfirmDeviceCredentialBaseActivity {
+                     false);
+             mHeaderTextView = (TextView) view.findViewById(R.id.headerText);
+             mLockPatternView = (LockPatternView) view.findViewById(R.id.lockPattern);
++            PatternSize.apply(mLockPatternView);
+             mDetailsTextView = (TextView) view.findViewById(R.id.sud_layout_description);
+             mErrorTextView = (TextView) view.findViewById(R.id.errorText);
+             mLeftSpacerLandscape = view.findViewById(R.id.leftSpacer);
+diff --git a/src/com/android/settings/password/PatternSize.java b/src/com/android/settings/password/PatternSize.java
+new file mode 100644
+index 0000000000..36b7075d27
+--- /dev/null
++++ b/src/com/android/settings/password/PatternSize.java
+@@ -0,0 +1,52 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.settings.password;
++
++import android.os.SystemProperties;
++import android.os.UserHandle;
++import android.provider.Settings;
++import android.view.View;
++
++import com.google.android.setupdesign.view.FillContentLayout;
++
++/**
++ * "Stock-size unlock pattern" (XperiaParts, Settings.Secure xperiaparts_pattern_stock_size) in
++ * Settings' choose/confirm pattern screens: at a density below the device's stock one
++ * (ro.vendor.xperiaparts.stock_density), scale the pattern container's size limits by
++ * stock/current so the dots sit as far apart as at stock density, like the lock screen.
++ */
++final class PatternSize {
++
++    private PatternSize() {}
++
++    static void apply(View lockPatternView) {
++        if (lockPatternView == null || !(lockPatternView.getParent() instanceof FillContentLayout))
++            return;
++        final FillContentLayout container = (FillContentLayout) lockPatternView.getParent();
++        final int stock = SystemProperties.getInt("ro.vendor.xperiaparts.stock_density", 0);
++        final int current = container.getResources().getDisplayMetrics().densityDpi;
++        if (stock <= current || current <= 0 || Settings.Secure.getIntForUser(
++                container.getContext().getContentResolver(), "xperiaparts_pattern_stock_size", 0,
++                UserHandle.USER_CURRENT) != 1)
++            return;
++        final float scale = (float) stock / current;
++        final int width = container.getMaxWidth();
++        final int height = container.getMaxHeight();
++        container.setMaxSize(width > 0 ? Math.round(width * scale) : width,
++                height > 0 ? Math.round(height * scale) : height);
++    }
++}

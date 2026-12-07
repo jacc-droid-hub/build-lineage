@@ -69,7 +69,9 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 | `remove_log_check` | `system/core` |
 | `settings-show-imei-without-meid` | `packages/apps/Settings` |
 | `settings-show-injected-tiles-after-setup` | `packages/apps/Settings` |
+| `settings-stock-size-unlock-pattern` | `packages/apps/Settings` |
 | `setupwizard-enable-wifi-only-once` | `packages/apps/SetupWizard` |
+| `setupdesign-fillcontentlayout-max-size-setter` | `external/setupdesign` |
 | `show-adb-root-option` | `packages/apps/Settings` |
 | `suppress-bool-operation-warning` | `system/tools/hidl` |
 | `systemui-skip-wallpaper-reveal-unless-display-sized` | `frameworks/base` |

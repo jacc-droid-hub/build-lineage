@@ -1,0 +1,32 @@
+# PWD: external/setupdesign
+#
+# FillContentLayout: getters and a setter for its child size limits, so an app can change them
+# at runtime (used by Settings' stock-size unlock pattern).
+#
+diff --git a/main/src/com/google/android/setupdesign/view/FillContentLayout.java b/main/src/com/google/android/setupdesign/view/FillContentLayout.java
+index 49e195f..ca176c4 100644
+--- a/main/src/com/google/android/setupdesign/view/FillContentLayout.java
++++ b/main/src/com/google/android/setupdesign/view/FillContentLayout.java
+@@ -57,6 +57,22 @@ public class FillContentLayout extends FrameLayout {
+     init(context, attrs, defStyleAttr);
+   }
+ 
++  /** The size limits applied to the children (-1 for none). */
++  public int getMaxWidth() {
++    return maxWidth;
++  }
++
++  public int getMaxHeight() {
++    return maxHeight;
++  }
++
++  /** Changes the size limits applied to the children (-1 for none). */
++  public void setMaxSize(int maxWidth, int maxHeight) {
++    this.maxWidth = maxWidth;
++    this.maxHeight = maxHeight;
++    requestLayout();
++  }
++
+   private void init(Context context, AttributeSet attrs, int defStyleAttr) {
+     TypedArray a =
+         context.obtainStyledAttributes(attrs, R.styleable.SudFillContentLayout, defStyleAttr, 0);
