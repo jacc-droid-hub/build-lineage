@@ -58,6 +58,7 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 | `full-username-in-build-number` | `build/make` |
 | `iptables-wait-for-xtables-lock-by-default` | `external/iptables` |
 | `lineageparts-seekbar-step-buttons` | `packages/apps/LineageParts` |
+| `livedisplay-sdm-saturation-threshold` | `hardware/lineage/livedisplay` |
 | `make-hidl_enum_values-inline` | `system/tools/hidl` |
 | `make-stub-symbols-visible` | `build/soong` |
 | `netd-fall-back-to-iptables-without-bpf` | `system/netd` |
@@ -97,6 +98,7 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 | `fix_charge_sound_uri` | `frameworks/base` |
 | `fix-custom-apn-script` | `vendor/lineage` |
 | `microg-classic-signature-spoofing` | `frameworks/base` |
+| `power-menu-emergency-and-lockdown-lineageparts` | `packages/apps/LineageParts` |
 | `remove-updater` | `vendor/lineage` |
 | `settings-refresh-rate-ui-1-port-from-18.1` | `packages/apps/Settings` |
 | `settings-refresh-rate-ui-2-fixes` | `packages/apps/Settings` |

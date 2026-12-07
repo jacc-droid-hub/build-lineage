@@ -3,7 +3,7 @@
 # The LiveDisplay sliders (color calibration, color temperature, picture adjustment) and the
 # button backlight and notification light brightness sliders were hard to set to an exact
 # value. Adds - and + buttons on either side of each; a tap moves the slider one step
-# (1 %, 100 K, or one unit) exactly as dragging would.
+# (1 %, 100 K, or one unit) exactly as dragging would; holding repeats, speeding up.
 #
 diff --git a/res/drawable/ic_seekbar_minus.xml b/res/drawable/ic_seekbar_minus.xml
 new file mode 100644
@@ -177,10 +177,10 @@ index db042b4..9da4daf 100644
      }
 diff --git a/src/org/lineageos/lineageparts/widget/SeekBarStepper.java b/src/org/lineageos/lineageparts/widget/SeekBarStepper.java
 new file mode 100644
-index 0000000..0ecf495
+index 0000000..7423a90
 --- /dev/null
 +++ b/src/org/lineageos/lineageparts/widget/SeekBarStepper.java
-@@ -0,0 +1,90 @@
+@@ -0,0 +1,124 @@
 +/*
 + * Copyright (C) 2026 The LineageOS Project
 + *
@@ -203,6 +203,7 @@ index 0000000..0ecf495
 +import android.content.res.TypedArray;
 +import android.view.Gravity;
 +import android.view.KeyEvent;
++import android.view.MotionEvent;
 +import android.view.View;
 +import android.view.ViewGroup;
 +import android.widget.ImageButton;
@@ -260,13 +261,46 @@ index 0000000..0ecf495
 +        a.recycle();
 +        final int pad = Math.round(8 * context.getResources().getDisplayMetrics().density);
 +        button.setPadding(pad, pad, pad, pad);
-+        button.setOnClickListener(v -> {
++        final Runnable step = () -> {
 +            // The bar's own arrow-key handling: steps by the key increment, flips for RTL and
 +            // reports the change as from the user
 +            final boolean rtl = bar.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
 +            final int key = up != rtl ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT;
 +            bar.onKeyDown(key, new KeyEvent(KeyEvent.ACTION_DOWN, key));
 +            bar.onKeyUp(key, new KeyEvent(KeyEvent.ACTION_UP, key));
++        };
++        // Holding repeats: one step, a pause, then faster and faster steps until released
++        final Runnable[] repeat = new Runnable[1];
++        final int[] count = new int[1];
++        repeat[0] = () -> {
++            step.run();
++            count[0]++;
++            button.postDelayed(repeat[0], count[0] < 10 ? 100 : 40);
++        };
++        button.setOnTouchListener((v, event) -> {
++            switch (event.getActionMasked()) {
++                case MotionEvent.ACTION_DOWN:
++                    v.setPressed(true);
++                    step.run();
++                    count[0] = 0;
++                    v.postDelayed(repeat[0], 400);
++                    return true;
++                case MotionEvent.ACTION_UP:
++                case MotionEvent.ACTION_CANCEL:
++                    v.removeCallbacks(repeat[0]);
++                    // Still marked pressed, so the click listener doesn't step a second time
++                    if (event.getActionMasked() == MotionEvent.ACTION_UP)
++                        v.performClick();
++                    v.setPressed(false);
++                    return true;
++                default:
++                    return true;
++            }
++        });
++        // Clicks only come from accessibility services and keyboards here (touch steps above)
++        button.setOnClickListener(v -> {
++            if (!v.isPressed())
++                step.run();
 +        });
 +        return button;
 +    }

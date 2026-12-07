@@ -40,7 +40,7 @@ index e1461356cc4..220405d78bf 100644
              mGlobalActionsProvider.showGlobalActions();
          } else {
 diff --git a/services/core/java/com/android/server/policy/LegacyGlobalActions.java b/services/core/java/com/android/server/policy/LegacyGlobalActions.java
-index 9cb2441d566..7a68e790a40 100644
+index 9cb2441d566..c4e3f9d922a 100644
 --- a/services/core/java/com/android/server/policy/LegacyGlobalActions.java
 +++ b/services/core/java/com/android/server/policy/LegacyGlobalActions.java
 @@ -29,6 +29,7 @@ import com.android.internal.R;
@@ -83,7 +83,17 @@ index 9cb2441d566..7a68e790a40 100644
  
      private final Context mContext;
      private final WindowManagerFuncs mWindowManagerFuncs;
-@@ -269,8 +281,47 @@ class LegacyGlobalActions implements DialogInterface.OnDismissListener, DialogIn
+@@ -104,6 +116,9 @@ class LegacyGlobalActions implements DialogInterface.OnDismissListener, DialogIn
+ 
+     private ArrayList<Action> mItems;
+     private ActionsDialog mDialog;
++    // Lineage: showing the restart submenu (advanced restart), and opening it right now
++    private boolean mRestartMenu;
++    private boolean mOpeningRestartMenu;
+ 
+     private Action mSilentModeAction;
+     private ToggleAction mAirplaneModeOn;
+@@ -269,8 +284,57 @@ class LegacyGlobalActions implements DialogInterface.OnDismissListener, DialogIn
          mItems = new ArrayList<Action>();
          String[] defaultActions = mContext.getResources().getStringArray(
                  com.android.internal.R.array.config_globalActionsList);
@@ -98,19 +108,29 @@ index 9cb2441d566..7a68e790a40 100644
 +        if (userActions != null) {
 +            defaultActions = userActions.split("\\|");
 +        }
-+        mItems.add(new PowerAction(mContext, mWindowManagerFuncs));
-+        mItems.add(new RestartAction(mContext, mWindowManagerFuncs));
-+        addedKeys.add(GLOBAL_ACTION_KEY_POWER);
-+        addedKeys.add(GLOBAL_ACTION_KEY_RESTART);
 +        // Lineage's Advanced restart, or RR's own switch for it (RR shows it while locked too;
 +        // unset, it follows RR's config_powermenuadvanceddefault, absent on Lineage)
 +        final int rrAdvancedDefaultId = mContext.getResources().getIdentifier(
 +                "config_powermenuadvanceddefault", "bool", "android");
 +        final boolean rrAdvancedDefault = rrAdvancedDefaultId != 0
 +                && mContext.getResources().getBoolean(rrAdvancedDefaultId);
-+        if (PowerMenuUtils.isAdvancedRestartPossible(mContext)
++        final boolean advanced = PowerMenuUtils.isAdvancedRestartPossible(mContext)
 +                || Settings.Secure.getInt(mContext.getContentResolver(),
-+                        "advanced_reboot_in_power_menu", rrAdvancedDefault ? 1 : 0) == 1) {
++                        "advanced_reboot_in_power_menu", rrAdvancedDefault ? 1 : 0) == 1;
++        if (!advanced) {
++            mRestartMenu = false;
++        }
++        if (!mRestartMenu) {
++            // Main menu: Restart opens the restart submenu when advanced restart is on
++            mItems.add(new PowerAction(mContext, mWindowManagerFuncs));
++            mItems.add(advanced ? new RestartMenuAction()
++                    : new RestartAction(mContext, mWindowManagerFuncs));
++            addedKeys.add(GLOBAL_ACTION_KEY_POWER);
++            addedKeys.add(GLOBAL_ACTION_KEY_RESTART);
++        } else {
++            // The restart submenu (as on Nougat): restart, then the advanced targets
++            defaultActions = new String[0];
++            mItems.add(new RestartAction(mContext, mWindowManagerFuncs));
 +            for (String key : mContext.getResources().getStringArray(
 +                    org.lineageos.platform.internal.R.array.config_restartActionsList)) {
 +                if (GLOBAL_ACTION_KEY_RESTART_RECOVERY.equals(key)) {
@@ -132,7 +152,21 @@ index 9cb2441d566..7a68e790a40 100644
          for (int i = 0; i < defaultActions.length; i++) {
              String actionKey = defaultActions[i];
              if (addedKeys.contains(actionKey)) {
-@@ -304,6 +355,8 @@ class LegacyGlobalActions implements DialogInterface.OnDismissListener, DialogIn
+@@ -297,13 +361,21 @@ class LegacyGlobalActions implements DialogInterface.OnDismissListener, DialogIn
+             } else if (GLOBAL_ACTION_KEY_SETTINGS.equals(actionKey)) {
+                 mItems.add(getSettingsAction());
+             } else if (GLOBAL_ACTION_KEY_LOCKDOWN.equals(actionKey)) {
+-                mItems.add(getLockdownAction());
++                // As SystemUI's menu: only when turned on and there's a secure lock screen
++                if (Settings.Secure.getIntForUser(mContext.getContentResolver(),
++                        Settings.Secure.LOCKDOWN_IN_POWER_MENU, 0, ActivityManager.getCurrentUser())
++                        == 1 && new LockPatternUtils(mContext).isSecure(
++                                ActivityManager.getCurrentUser())) {
++                    mItems.add(getLockdownAction());
++                }
+             } else if (GLOBAL_ACTION_KEY_VOICEASSIST.equals(actionKey)) {
+                 mItems.add(getVoiceAssistAction());
+             } else if (GLOBAL_ACTION_KEY_ASSIST.equals(actionKey)) {
                  mItems.add(getAssistAction());
              } else if (GLOBAL_ACTION_KEY_RESTART.equals(actionKey)) {
                  mItems.add(new RestartAction(mContext, mWindowManagerFuncs));
@@ -141,10 +175,49 @@ index 9cb2441d566..7a68e790a40 100644
              } else {
                  Log.e(TAG, "Invalid global action key " + actionKey);
              }
-@@ -414,6 +467,63 @@ class LegacyGlobalActions implements DialogInterface.OnDismissListener, DialogIn
+@@ -414,6 +486,102 @@ class LegacyGlobalActions implements DialogInterface.OnDismissListener, DialogIn
          }
      }
  
++    /** Restart in the main menu when advanced restart is on: opens the restart submenu. */
++    private final class RestartMenuAction extends SinglePressAction implements LongPressAction {
++        RestartMenuAction() {
++            super(com.android.internal.R.drawable.ic_restart,
++                    com.android.internal.R.string.global_action_restart);
++        }
++
++        @Override
++        public void onPress() {
++            mRestartMenu = true;
++            mOpeningRestartMenu = true;
++            if (mDialog != null) {
++                mDialog.dismiss();
++            }
++            mHandler.sendEmptyMessageDelayed(MESSAGE_SHOW, DIALOG_DISMISS_DELAY);
++        }
++
++        @Override
++        public boolean onLongPress() {
++            // Same as Restart's: safe mode
++            UserManager um = mContext.getSystemService(UserManager.class);
++            if (!um.hasUserRestriction(UserManager.DISALLOW_SAFE_BOOT)) {
++                mWindowManagerFuncs.rebootSafeMode(true);
++                return true;
++            }
++            return false;
++        }
++
++        @Override
++        public boolean showDuringKeyguard() {
++            return true;
++        }
++
++        @Override
++        public boolean showBeforeProvisioning() {
++            return true;
++        }
++    }
++
 +    /** Restart into recovery, the bootloader and so on (Lineage's advanced restart). */
 +    private final class AdvancedRestartAction extends SinglePressAction {
 +        private final String mReason;
@@ -205,3 +278,20 @@ index 9cb2441d566..7a68e790a40 100644
      private Action getSettingsAction() {
          return new SinglePressAction(com.android.internal.R.drawable.ic_settings,
                  R.string.global_action_settings) {
+@@ -603,8 +771,14 @@ class LegacyGlobalActions implements DialogInterface.OnDismissListener, DialogIn
+     /** {@inheritDoc} */
+     @Override
+     public void onDismiss(DialogInterface dialog) {
+-        if (mOnDismiss != null) {
+-            mOnDismiss.run();
++        if (mOpeningRestartMenu) {
++            // The main menu closing to open the restart submenu: not a real dismissal
++            mOpeningRestartMenu = false;
++        } else {
++            mRestartMenu = false;
++            if (mOnDismiss != null) {
++                mOnDismiss.run();
++            }
+         }
+         if (mShowSilentToggle) {
+             try {

@@ -1,0 +1,29 @@
+# PWD: hardware/lineage/livedisplay
+#
+# LiveDisplay's saturation slider only did anything near the ends: the display's PA block
+# ignores positive saturation, and for negative jumps straight to grey around -0.5, while the
+# saturation threshold is 0 (all the slider ever sends). Use a 0.01 threshold whenever
+# saturation isn't 0, which makes the whole range work gradually.
+#
+diff --git a/sdm/PictureAdjustment.cpp b/sdm/PictureAdjustment.cpp
+index 3758b52..9658752 100644
+--- a/sdm/PictureAdjustment.cpp
++++ b/sdm/PictureAdjustment.cpp
+@@ -167,9 +167,16 @@ Return<void> PictureAdjustment::getDefaultPictureAdjustment(
+ 
+ Return<bool> PictureAdjustment::setPictureAdjustment(
+         const ::vendor::lineage::livedisplay::V2_0::HSIC& hsic) {
++    // With the saturation threshold at 0 (what LiveDisplay's slider always sends), the display's
++    // PA block ignores positive saturation and does nothing for negative until about -0.5, where
++    // it jumps to grey: a tiny threshold makes the whole range work gradually.
++    float threshold = hsic.saturationThreshold;
++    if (hsic.saturation != 0.f && threshold < 0.01f) {
++        threshold = 0.01f;
++    }
+     HsicConfig config = {0,
+                          {static_cast<int32_t>(hsic.hue), hsic.saturation, hsic.intensity,
+-                          hsic.contrast, hsic.saturationThreshold}};
++                          hsic.contrast, threshold}};
+ 
+     return controller_->setGlobalPaConfig(&config) == OK;
+ }
