@@ -73,6 +73,7 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 | `show-adb-root-option` | `packages/apps/Settings` |
 | `suppress-bool-operation-warning` | `system/tools/hidl` |
 | `systemui-skip-wallpaper-reveal-unless-display-sized` | `frameworks/base` |
+| `systemui-stock-size-unlock-pattern` | `frameworks/base` |
 | `update-abi-dumps` | `prebuilts/abi-dumps/vndk` |
 | `update-clang` | `build/soong` |
 | `update-cpp-define-generator` | `art` |

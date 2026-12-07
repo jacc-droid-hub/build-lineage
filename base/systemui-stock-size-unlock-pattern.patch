@@ -1,0 +1,64 @@
+# PWD: frameworks/base
+#
+# Stock-size unlock pattern: at a density below the device's stock one the lock screen
+# pattern area shrinks and the dots crowd together. With Settings.Secure
+# xperiaparts_pattern_stock_size (XperiaParts) on, scale the area's size limits by
+# stock / current density (ro.vendor.xperiaparts.stock_density).
+#
+diff --git a/packages/SystemUI/src/com/android/keyguard/KeyguardPatternView.java b/packages/SystemUI/src/com/android/keyguard/KeyguardPatternView.java
+index 01f45049d2b..332eddfc5fd 100644
+--- a/packages/SystemUI/src/com/android/keyguard/KeyguardPatternView.java
++++ b/packages/SystemUI/src/com/android/keyguard/KeyguardPatternView.java
+@@ -24,6 +24,9 @@ import android.graphics.Rect;
+ import android.os.AsyncTask;
+ import android.os.CountDownTimer;
+ import android.os.SystemClock;
++import android.os.SystemProperties;
++import android.os.UserHandle;
++import android.provider.Settings;
+ import android.text.TextUtils;
+ import android.util.AttributeSet;
+ import android.util.Log;
+@@ -190,6 +193,42 @@ public class KeyguardPatternView extends LinearLayout implements KeyguardSecurit
+     protected void onAttachedToWindow() {
+         super.onAttachedToWindow();
+         mSecurityMessageDisplay = KeyguardMessageArea.findSecurityMessageDisplay(this);
++        applyPatternSize();
++    }
++
++    // Base size limits of the pattern area (keyguard_security_width/height), before scaling
++    private int mBaseMaxWidth = -1;
++    private int mBaseMaxHeight = -1;
++
++    /**
++     * "Stock-size unlock pattern" (XperiaParts, Settings.Secure xperiaparts_pattern_stock_size):
++     * at a density below the device's stock one (ro.vendor.xperiaparts.stock_density) the
++     * pattern area shrinks and the dots crowd together; scale its size limits by stock/current
++     * so the dots sit as far apart as at stock density.
++     */
++    private void applyPatternSize() {
++        if (!(getLayoutParams() instanceof KeyguardSecurityViewFlipper.LayoutParams)) return;
++        final KeyguardSecurityViewFlipper.LayoutParams lp =
++                (KeyguardSecurityViewFlipper.LayoutParams) getLayoutParams();
++        if (mBaseMaxWidth < 0) {
++            mBaseMaxWidth = lp.maxWidth;
++            mBaseMaxHeight = lp.maxHeight;
++        }
++        float scale = 1f;
++        final int stock = SystemProperties.getInt("ro.vendor.xperiaparts.stock_density", 0);
++        final int current = getResources().getDisplayMetrics().densityDpi;
++        if (stock > current && current > 0 && Settings.Secure.getIntForUser(
++                mContext.getContentResolver(), "xperiaparts_pattern_stock_size", 0,
++                UserHandle.USER_CURRENT) == 1) {
++            scale = (float) stock / current;
++        }
++        final int width = Math.round(mBaseMaxWidth * scale);
++        final int height = Math.round(mBaseMaxHeight * scale);
++        if (lp.maxWidth != width || lp.maxHeight != height) {
++            lp.maxWidth = width;
++            lp.maxHeight = height;
++            setLayoutParams(lp);
++        }
+     }
+ 
+     @Override
