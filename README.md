@@ -63,6 +63,7 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 | `make-stub-symbols-visible` | `build/soong` |
 | `netd-fall-back-to-iptables-without-bpf` | `system/netd` |
 | `networkstack-non-google-connectivity-check` | `packages/modules/NetworkStack` |
+| `ntp-ask-router-first-then-pool` | `frameworks/base` |
 | `provision-carriers` | `frameworks/opt/telephony` |
 | `remove-fallthrough-warning` | `bionic` |
 | `recovery-always-adb-and-ask` | `bootable/recovery` |

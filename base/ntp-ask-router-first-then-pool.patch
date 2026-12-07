@@ -1,0 +1,89 @@
+# PWD: frameworks/base
+#
+# Network time: on Wi-Fi/Ethernet ask the router (the network's IPv4 default gateway) over NTP
+# first, with a 1 s timeout, and only then the configured server; and that server is now
+# pool.ntp.org instead of Google's time.android.com.
+#
+diff --git a/core/java/android/util/NtpTrustedTime.java b/core/java/android/util/NtpTrustedTime.java
+index d69e5abde83..35c316c5567 100644
+--- a/core/java/android/util/NtpTrustedTime.java
++++ b/core/java/android/util/NtpTrustedTime.java
+@@ -23,8 +23,10 @@ import android.content.ContentResolver;
+ import android.content.Context;
+ import android.content.res.Resources;
+ import android.net.ConnectivityManager;
++import android.net.LinkProperties;
+ import android.net.Network;
+ import android.net.NetworkInfo;
++import android.net.RouteInfo;
+ import android.net.SntpClient;
+ import android.os.SystemClock;
+ import android.provider.Settings;
+@@ -32,6 +34,8 @@ import android.text.TextUtils;
+ 
+ import com.android.internal.annotations.GuardedBy;
+ 
++import java.net.Inet4Address;
++import java.net.InetAddress;
+ import java.util.Objects;
+ import java.util.function.Supplier;
+ 
+@@ -162,6 +166,21 @@ public class NtpTrustedTime implements TrustedTime {
+ 
+             if (LOGD) Log.d(TAG, "forceRefresh() from cache miss");
+             final SntpClient client = new SntpClient();
++
++            // Ask the local router first (Wi-Fi/Ethernet: most routers answer NTP), then the
++            // configured server
++            if (ni.getType() != ConnectivityManager.TYPE_MOBILE) {
++                final InetAddress gateway = defaultGateway(connectivityManager, network);
++                if (gateway != null && client.requestTime(gateway, NTP_PORT,
++                        ROUTER_TIMEOUT_MS, network)) {
++                    if (LOGD) Log.d(TAG, "forceRefresh: time from the router " + gateway);
++                    long ntpCertainty = client.getRoundTripTime() / 2;
++                    mTimeResult = new TimeResult(
++                            client.getNtpTime(), client.getNtpTimeReference(), ntpCertainty);
++                    return true;
++                }
++            }
++
+             final String serverName = connectionInfo.getServer();
+             final int timeoutMillis = connectionInfo.getTimeoutMillis();
+             if (client.requestTime(serverName, timeoutMillis, network)) {
+@@ -175,6 +194,23 @@ public class NtpTrustedTime implements TrustedTime {
+         }
+     }
+ 
++    private static final int NTP_PORT = 123;
++    // Short: a router that doesn't run an NTP server shouldn't delay the fallback much
++    private static final int ROUTER_TIMEOUT_MS = 1000;
++
++    /** The IPv4 default gateway of the network (the router), or null. */
++    private static InetAddress defaultGateway(ConnectivityManager cm, Network network) {
++        final LinkProperties lp = cm.getLinkProperties(network);
++        if (lp == null) return null;
++        for (RouteInfo route : lp.getRoutes()) {
++            if (route.isDefaultRoute() && route.hasGateway()
++                    && route.getGateway() instanceof Inet4Address) {
++                return route.getGateway();
++            }
++        }
++        return null;
++    }
++
+     /**
+      * Only kept for UnsupportedAppUsage.
+      *
+diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
+index 39ab5ff58ab..c4063ae2478 100644
+--- a/core/res/res/values/config.xml
++++ b/core/res/res/values/config.xml
+@@ -2241,7 +2243,7 @@
+     <bool name="config_actionMenuItemAllCaps">true</bool>
+ 
+     <!-- Remote server that can provide NTP responses. -->
+-    <string translatable="false" name="config_ntpServer">time.android.com</string>
++    <string translatable="false" name="config_ntpServer">pool.ntp.org</string>
+     <!-- Normal polling frequency in milliseconds -->
+     <integer name="config_ntpPollingInterval">86400000</integer>
+     <!-- Try-again polling interval in milliseconds, in case the network request failed -->
