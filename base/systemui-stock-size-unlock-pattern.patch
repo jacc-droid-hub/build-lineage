@@ -6,7 +6,7 @@
 # stock / current density (ro.vendor.xperiaparts.stock_density).
 #
 diff --git a/packages/SystemUI/src/com/android/keyguard/KeyguardPatternView.java b/packages/SystemUI/src/com/android/keyguard/KeyguardPatternView.java
-index 01f45049d2b..de18286e13c 100644
+index 01f45049d2b..27f089882be 100644
 --- a/packages/SystemUI/src/com/android/keyguard/KeyguardPatternView.java
 +++ b/packages/SystemUI/src/com/android/keyguard/KeyguardPatternView.java
 @@ -24,6 +24,9 @@ import android.graphics.Rect;
@@ -19,31 +19,23 @@ index 01f45049d2b..de18286e13c 100644
  import android.text.TextUtils;
  import android.util.AttributeSet;
  import android.util.Log;
-@@ -190,6 +193,42 @@ public class KeyguardPatternView extends LinearLayout implements KeyguardSecurit
+@@ -190,6 +193,49 @@ public class KeyguardPatternView extends LinearLayout implements KeyguardSecurit
      protected void onAttachedToWindow() {
          super.onAttachedToWindow();
          mSecurityMessageDisplay = KeyguardMessageArea.findSecurityMessageDisplay(this);
 +        applyPatternSize();
 +    }
 +
-+    // Base size limits of the pattern area (keyguard_security_width/height), before scaling
-+    private int mBaseMaxWidth = -1;
-+    private int mBaseMaxHeight = -1;
-+
 +    /**
 +     * "Stock-size unlock pattern" (XperiaParts, Settings.Secure xperiaparts_pattern_stock_size):
 +     * at a density below the device's stock one (ro.vendor.xperiaparts.stock_density) the
-+     * pattern area shrinks and the dots crowd together; scale its size limits by stock/current
-+     * so the dots sit as far apart as at stock density.
++     * pattern area shrinks and the dots crowd together; scale the security views' size limits by
++     * stock/current so the dots sit as far apart as at stock density. The flipper sizes to the
++     * smallest limit of all its views, so every view in it is scaled (each keeps its original
++     * limits in a tag, so turning the option off restores them).
 +     */
 +    private void applyPatternSize() {
-+        if (!(getLayoutParams() instanceof KeyguardSecurityViewFlipper.LayoutParams)) return;
-+        final KeyguardSecurityViewFlipper.LayoutParams lp =
-+                (KeyguardSecurityViewFlipper.LayoutParams) getLayoutParams();
-+        if (mBaseMaxWidth < 0) {
-+            mBaseMaxWidth = lp.maxWidth;
-+            mBaseMaxHeight = lp.maxHeight;
-+        }
++        if (!(getParent() instanceof KeyguardSecurityViewFlipper)) return;
 +        float scale = 1f;
 +        final int stock = SystemProperties.getInt("ro.vendor.xperiaparts.stock_density", 0);
 +        final int current = getResources().getDisplayMetrics().densityDpi;
@@ -52,17 +44,32 @@ index 01f45049d2b..de18286e13c 100644
 +                UserHandle.USER_CURRENT) == 1) {
 +            scale = (float) stock / current;
 +        }
-+        final int width = Math.round(mBaseMaxWidth * scale);
-+        final int height = Math.round(mBaseMaxHeight * scale);
-+        if (lp.maxWidth != width || lp.maxHeight != height) {
-+            lp.maxWidth = width;
-+            lp.maxHeight = height;
-+            setLayoutParams(lp);
++        final ViewGroup flipper = (ViewGroup) getParent();
++        boolean changed = false;
++        for (int i = 0; i < flipper.getChildCount(); i++) {
++            final View child = flipper.getChildAt(i);
++            if (!(child.getLayoutParams() instanceof KeyguardSecurityViewFlipper.LayoutParams))
++                continue;
++            final KeyguardSecurityViewFlipper.LayoutParams lp =
++                    (KeyguardSecurityViewFlipper.LayoutParams) child.getLayoutParams();
++            int[] base = (int[]) child.getTag(R.id.keyguard_pattern_view);
++            if (base == null) {
++                base = new int[] { lp.maxWidth, lp.maxHeight };
++                child.setTag(R.id.keyguard_pattern_view, base);
++            }
++            final int width = Math.round(base[0] * scale);
++            final int height = Math.round(base[1] * scale);
++            if (lp.maxWidth != width || lp.maxHeight != height) {
++                lp.maxWidth = width;
++                lp.maxHeight = height;
++                changed = true;
++            }
 +        }
++        if (changed) flipper.requestLayout();
      }
  
      @Override
-@@ -425,6 +464,8 @@ public class KeyguardPatternView extends LinearLayout implements KeyguardSecurit
+@@ -425,6 +471,8 @@ public class KeyguardPatternView extends LinearLayout implements KeyguardSecurit
  
      @Override
      public void onResume(int reason) {
