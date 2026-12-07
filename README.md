@@ -69,6 +69,7 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 | `recovery-always-adb-and-ask` | `bootable/recovery` |
 | `recovery-device-usb-ids` | `bootable/recovery` |
 | `recovery-lineage16-style-menus` | `bootable/recovery` |
+| `recovery-touch-protocol-a-lift` | `bootable/recovery` |
 | `remove_log_check` | `system/core` |
 | `services-drop-provider-only-services` | `frameworks/base` |
 | `settings-show-imei-without-meid` | `packages/apps/Settings` |
