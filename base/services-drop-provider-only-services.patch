@@ -1,0 +1,100 @@
+# PWD: frameworks/base
+#
+# Leave out the system services that only ever run with a provider app (in practice Google's):
+# app prediction, content capture, content suggestions and system captions are no longer built
+# into services.jar, and SystemServer no longer starts them or the attention service (content
+# capture could otherwise be switched on by DeviceConfig flags pushed by Google's services).
+#
+diff --git a/services/Android.bp b/services/Android.bp
+index 3b03d4aa1e7..5d7358b4ec4 100644
+--- a/services/Android.bp
++++ b/services/Android.bp
+@@ -16,14 +16,13 @@ java_library {
+     // The convention is to name each service module 'services.$(module_name)'
+     static_libs: [
+         "services.core",
++        // Not built: app prediction, content capture, content suggestions and system captions
++        // (they only ever start with a provider app, in practice Google's; see SystemServer)
+         "services.accessibility",
+-        "services.appprediction",
+         "services.appwidget",
+         "services.autofill",
+         "services.backup",
+         "services.companion",
+-        "services.contentcapture",
+-        "services.contentsuggestions",
+         "services.coverage",
+         "services.devicepolicy",
+         "services.midi",
+@@ -31,7 +30,6 @@ java_library {
+         "services.print",
+         "services.restrictions",
+         "services.startop",
+-        "services.systemcaptions",
+         "services.usage",
+         "services.usb",
+         "services.voiceinteraction",
+diff --git a/services/java/com/android/server/SystemServer.java b/services/java/com/android/server/SystemServer.java
+index 844b79280b1..fef5b212a95 100644
+--- a/services/java/com/android/server/SystemServer.java
++++ b/services/java/com/android/server/SystemServer.java
+@@ -1270,23 +1270,9 @@ public final class SystemServer {
+ 
+             startSystemCaptionsManagerService(context);
+ 
+-            // App prediction manager service
+-            if (deviceHasConfigString(context, R.string.config_defaultAppPredictionService)) {
+-                traceBeginAndSlog("StartAppPredictionService");
+-                mSystemServiceManager.startService(APP_PREDICTION_MANAGER_SERVICE_CLASS);
+-                traceEnd();
+-            } else {
+-                Slog.d(TAG, "AppPredictionService not defined by OEM");
+-            }
+-
+-            // Content suggestions manager service
+-            if (deviceHasConfigString(context, R.string.config_defaultContentSuggestionsService)) {
+-                traceBeginAndSlog("StartContentSuggestionsService");
+-                mSystemServiceManager.startService(CONTENT_SUGGESTIONS_SERVICE_CLASS);
+-                traceEnd();
+-            } else {
+-                Slog.d(TAG, "ContentSuggestionsService not defined by OEM");
+-            }
++            // App prediction and content suggestions: not built (they only run with a provider
++            // app, in practice Google's)
++            Slog.d(TAG, "AppPredictionService and ContentSuggestionsService not built");
+ 
+             traceBeginAndSlog("InitNetworkStackClient");
+             try {
+@@ -2310,7 +2296,8 @@ public final class SystemServer {
+     }
+ 
+     private void startSystemCaptionsManagerService(@NonNull Context context) {
+-        if (!deviceHasConfigString(context, R.string.config_defaultSystemCaptionsManagerService)) {
++        // Not built (only runs with a provider app)
++        if (true) {
+             Slog.d(TAG, "SystemCaptionsManagerService disabled because resource is not overlaid");
+             return;
+         }
+@@ -2321,6 +2308,12 @@ public final class SystemServer {
+     }
+ 
+     private void startContentCaptureService(@NonNull Context context) {
++        // Not built: it only runs with a provider app (Google's), and DeviceConfig flags pushed
++        // by Google's services could otherwise turn it on
++        if (true) {
++            Slog.d(TAG, "ContentCaptureService not built");
++            return;
++        }
+         // First check if it was explicitly enabled by DeviceConfig
+         boolean explicitlyEnabled = false;
+         String settings = DeviceConfig.getProperty(DeviceConfig.NAMESPACE_CONTENT_CAPTURE,
+@@ -2356,7 +2349,8 @@ public final class SystemServer {
+     }
+ 
+     private void startAttentionService(@NonNull Context context) {
+-        if (!AttentionManagerService.isServiceConfigured(context)) {
++        // Disabled: only runs with a provider app (Google's)
++        if (true || !AttentionManagerService.isServiceConfigured(context)) {
+             Slog.d(TAG, "AttentionService is not configured on this device");
+             return;
+         }

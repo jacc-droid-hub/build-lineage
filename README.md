@@ -62,13 +62,16 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 | `make-hidl_enum_values-inline` | `system/tools/hidl` |
 | `make-stub-symbols-visible` | `build/soong` |
 | `netd-fall-back-to-iptables-without-bpf` | `system/netd` |
+| `networkstack-non-google-connectivity-check` | `packages/modules/NetworkStack` |
 | `provision-carriers` | `frameworks/opt/telephony` |
 | `remove-fallthrough-warning` | `bionic` |
 | `recovery-always-adb-and-ask` | `bootable/recovery` |
 | `recovery-lineage16-style-menus` | `bootable/recovery` |
 | `remove_log_check` | `system/core` |
+| `services-drop-provider-only-services` | `frameworks/base` |
 | `settings-show-imei-without-meid` | `packages/apps/Settings` |
 | `settings-show-injected-tiles-after-setup` | `packages/apps/Settings` |
+| `settings-connectivity-check-switch` | `packages/apps/Settings` |
 | `settings-stock-size-unlock-pattern` | `packages/apps/Settings` |
 | `setupwizard-enable-wifi-only-once` | `packages/apps/SetupWizard` |
 | `setupdesign-fillcontentlayout-max-size-setter` | `external/setupdesign` |
