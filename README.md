@@ -67,6 +67,7 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 | `provision-carriers` | `frameworks/opt/telephony` |
 | `remove-fallthrough-warning` | `bionic` |
 | `recovery-always-adb-and-ask` | `bootable/recovery` |
+| `recovery-device-usb-ids` | `bootable/recovery` |
 | `recovery-lineage16-style-menus` | `bootable/recovery` |
 | `remove_log_check` | `system/core` |
 | `services-drop-provider-only-services` | `frameworks/base` |

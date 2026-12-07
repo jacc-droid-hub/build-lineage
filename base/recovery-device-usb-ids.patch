@@ -1,0 +1,40 @@
+# PWD: bootable/recovery
+#
+# Recovery's adb and sideload USB IDs from device properties (ro.vendor.recovery.usb.vid,
+# ro.vendor.recovery.usb.adb.pid), falling back to Google's 18D1:D001, so a device can show up
+# as itself (Sony 0FCE) instead of a Google device. fastbootd keeps Google's 18D1:4EE0, which
+# generic fastboot drivers match.
+#
+diff --git a/etc/init.rc b/etc/init.rc
+index 2b89cc09..c22b186c 100644
+--- a/etc/init.rc
++++ b/etc/init.rc
+@@ -184,20 +184,26 @@ on property:sys.usb.config=none && property:sys.usb.configfs=1
+     setprop sys.usb.state ${sys.usb.config}
+ 
+ on property:sys.usb.config=sideload && property:sys.usb.ffs.ready=1 && property:sys.usb.configfs=1
+-    write /config/usb_gadget/g1/idProduct 0xD001
++    # The device's own IDs if it sets them (Sony: 0x0FCE and its adb PID), else Google's
++    write /config/usb_gadget/g1/idVendor ${ro.vendor.recovery.usb.vid:-0x18D1}
++    write /config/usb_gadget/g1/idProduct ${ro.vendor.recovery.usb.adb.pid:-0xD001}
+     write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration "adb"
+     symlink /config/usb_gadget/g1/functions/ffs.adb /config/usb_gadget/g1/configs/b.1/f1
+     write /config/usb_gadget/g1/UDC ${sys.usb.controller}
+     setprop sys.usb.state ${sys.usb.config}
+ 
+ on property:sys.usb.config=adb && property:sys.usb.ffs.ready=1 && property:sys.usb.configfs=1
+-    write /config/usb_gadget/g1/idProduct 0xD001
++    # The device's own IDs if it sets them (Sony: 0x0FCE and its adb PID), else Google's
++    write /config/usb_gadget/g1/idVendor ${ro.vendor.recovery.usb.vid:-0x18D1}
++    write /config/usb_gadget/g1/idProduct ${ro.vendor.recovery.usb.adb.pid:-0xD001}
+     write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration "adb"
+     symlink /config/usb_gadget/g1/functions/ffs.adb /config/usb_gadget/g1/configs/b.1/f1
+     write /config/usb_gadget/g1/UDC ${sys.usb.controller}
+     setprop sys.usb.state ${sys.usb.config}
+ 
+ on property:sys.usb.config=fastboot && property:sys.usb.ffs.ready=1 && property:sys.usb.configfs=1
++    # fastbootd keeps Google's IDs, which generic fastboot drivers match
++    write /config/usb_gadget/g1/idVendor 0x18D1
+     write /config/usb_gadget/g1/idProduct 0x4EE0
+     write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration "fastboot"
+     symlink /config/usb_gadget/g1/functions/ffs.fastboot /config/usb_gadget/g1/configs/b.1/f1
