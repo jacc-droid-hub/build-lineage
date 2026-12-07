@@ -6,7 +6,7 @@
 # stock / current density (ro.vendor.xperiaparts.stock_density).
 #
 diff --git a/packages/SystemUI/src/com/android/keyguard/KeyguardPatternView.java b/packages/SystemUI/src/com/android/keyguard/KeyguardPatternView.java
-index 01f45049d2b..332eddfc5fd 100644
+index 01f45049d2b..de18286e13c 100644
 --- a/packages/SystemUI/src/com/android/keyguard/KeyguardPatternView.java
 +++ b/packages/SystemUI/src/com/android/keyguard/KeyguardPatternView.java
 @@ -24,6 +24,9 @@ import android.graphics.Rect;
@@ -59,6 +59,15 @@ index 01f45049d2b..332eddfc5fd 100644
 +            lp.maxHeight = height;
 +            setLayoutParams(lp);
 +        }
+     }
+ 
+     @Override
+@@ -425,6 +464,8 @@ public class KeyguardPatternView extends LinearLayout implements KeyguardSecurit
+ 
+     @Override
+     public void onResume(int reason) {
++        // The view stays attached; pick up a changed pattern size whenever the bouncer shows
++        applyPatternSize();
      }
  
      @Override
