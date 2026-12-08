@@ -12,7 +12,7 @@
 # where `<rel path>` is the relative path from the android root dir,
 # i.e. what would be `$ANDROID_BUILD_TOP`, to the path where the patch should be applied.
 #
-# The source tree is the directory above this one (<tree>/fun-guy-patches/applyPatches.sh),
+# The source tree is the directory above this one (<tree>/build-lineage/applyPatches.sh),
 # else two levels up, else $ANDROID_BUILD_TOP, else the current directory.
 
 set -euo pipefail

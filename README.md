@@ -1,158 +1,164 @@
-# fun-guy-patches
+# build-lineage
 
-Source patches for LineageOS 17.1 and RR-Q (Android 10) builds of the Sony devices in
-jacc-droid-hub (pdx206, lilac, pioneer, xz2c, ...). One branch serves both ROMs.
+Local manifests, source patches and build steps for LineageOS 17.1 and ResurrectionRemix
+Revived (RR-Q), both Android 10, on Sony Xperia phones.
 
-Sync it to `fun-guy-patches/` in the root of the tree with the same `roomservice.xml` line
-on both LineageOS 17.1 and RR-Q:
+## Devices
 
-```xml
-<project name="jacc-droid-hub/fun-guy-patches" path="fun-guy-patches" remote="github" revision="lineage-17.1" />
-```
+| Codename | Phone | Platform | Status |
+|---|---|---|---|
+| lilac | Xperia XZ1 Compact | yoshino (msm8998) | tested |
+| pioneer | Xperia XA2 | nile (sdm630) | tested |
+| discovery | Xperia XA2 Ultra | nile (sdm630) | untested |
+| voyager | Xperia XA2 Plus | nile (sdm630) | untested |
+| kirin | Xperia 10 | nile (sdm630) | untested |
+| mermaid | Xperia 10 Plus | nile (sdm636) | untested |
+| apollo | Xperia XZ2 Compact | tama (sdm845) | tested |
+| akari | Xperia XZ2 | tama (sdm845) | untested |
+| akatsuki | Xperia XZ3 | tama (sdm845) | untested |
+| aurora | Xperia XZ2 Premium | tama (sdm845) | untested |
+| pdx206 | Xperia 5 II | edo (sm8250) | tested |
+| pdx203 | Xperia 1 II | edo (sm8250) | untested |
+| pdx204 | Xperia PRO | edo (sm8250) | untested |
 
-Apply after `repo sync`:
+"Untested" means it builds, but nobody has run it on the phone yet.
+
+## What's in here
+
+| Path | What |
+|---|---|
+| `local_manifests/lineage-17.1/` | local manifests for a LineageOS 17.1 tree |
+| `local_manifests/rr-q/` | local manifests for an RR-Q tree |
+| `applyPatches.sh`, `base/`, `lineage/`, `rr/`, `hardware/` | source patches, see [PATCHES.md](PATCHES.md) |
+
+Both manifest sets hold the same files except for microG:
+
+| File | What |
+|---|---|
+| `roomservice.xml` | the device, kernel and vendor repos, XperiaParts, Cromite, and this repo |
+| `clang-update-17.1.xml` | newer clang (r383902b1, r416183b1) next to the stock one, for the kernels |
+| `legacyrecents.xml` | `vendor/extra`: SystemUI with the vertical legacy recents |
+| `removal_manifest.xml` | drops the macOS prebuilts |
+| `microg.xml` (17.1) / `microg-pin.xml` (RR-Q) | microG `vendor/partner_gms` pinned to `0594cee`; newer revisions don't boot on Android 10 |
+
+## First-time setup
+
+1. Set up the build machine following the LineageOS wiki, up to "Initialize the LineageOS
+   source repository": https://wiki.lineageos.org/devices/pioneer/build/
+
+2. Make a folder for the tree and initialize it. For LineageOS 17.1:
+
+    ```bash
+    mkdir -p ~/android/lineage-17 && cd ~/android/lineage-17
+    ```
+
+    ```bash
+    repo init -u https://github.com/LineageOS/android.git -b lineage-17.1 --git-lfs
+    ```
+
+    For RR-Q instead:
+
+    ```bash
+    mkdir -p ~/android/rr-q && cd ~/android/rr-q
+    ```
+
+    ```bash
+    repo init -u https://github.com/ResurrectionRemix-Revived/manifest.git -b Q --git-lfs
+    ```
+
+3. Copy in the local manifests for that tree. Use `lineage-17.1` or `rr-q` to match step 2:
+
+    ```bash
+    git clone -b lineage-17.1 https://github.com/jacc-droid-hub/build-lineage.git /tmp/build-lineage && mkdir -p .repo/local_manifests && cp /tmp/build-lineage/local_manifests/lineage-17.1/*.xml .repo/local_manifests/ && rm -rf /tmp/build-lineage
+    ```
+
+    To save space, you can delete the lines for phones you won't build from
+    `.repo/local_manifests/roomservice.xml`. Keep the kernel and the `*-common` repos of each
+    platform you do build.
+
+4. Sync:
+
+    ```bash
+    repo sync -c --force-sync --optimized-fetch --no-tags --no-clone-bundle --prune -j32
+    ```
+
+5. Tell git about Change-Id trailers (once per machine):
+
+    ```bash
+    git config --global --get-regexp 'trailer\.' | grep -qF 'Change-Id' || git config --global trailer.changeid.key "Change-Id"
+    ```
+
+6. Apply the patches. `--dry-run` checks them first and changes nothing:
+
+    ```bash
+    bash build-lineage/applyPatches.sh --dry-run
+    ```
+
+    ```bash
+    bash build-lineage/applyPatches.sh
+    ```
+
+## Building
+
+From the root of the tree:
 
 ```bash
-bash fun-guy-patches/applyPatches.sh --dry-run   # check only, changes nothing
-bash fun-guy-patches/applyPatches.sh             # apply
-bash fun-guy-patches/applyPatches.sh --clean     # git reset --hard + clean every repo a patch touches
+source build/envsetup.sh
 ```
 
-The script applies these folders in order, each in alphabetical order. Patches that are
-already applied are skipped, so it's safe to run again.
+Pick the phone by codename from the table above. On LineageOS:
 
-| Folder | Applied to |
-|---|---|
-| `base/` | every Android 10 tree |
-| `lineage/` | LineageOS 17.1 only (tree has `vendor/lineage`) |
-| `rr/` | RR-Q only (tree has `vendor/rr`) |
-| `hardware/` | every build: each patch only touches its own platform's code (sm8250, sdm845) or does nothing elsewhere |
+```bash
+lunch lineage_pdx206-userdebug
+```
 
-Every patch starts with `# PWD: <repo>` and a short description of what it fixes.
+On RR-Q:
 
-## `base/`
+```bash
+lunch rr_pdx206-userdebug
+```
 
-| Patch | Repo |
-|---|---|
-| `add-missing-nothrow` | `bionic` |
-| `add-network-stack-permission` | `packages/modules/NetworkStack` |
-| `allow-fsck-exfat-read-only-check` | `system/sepolicy` |
-| `allow-whitelisting-of-default-apps` | `packages/apps/Settings` |
-| `classic-power-menu-framework` | `frameworks/base` |
-| `classic-power-menu-lineage-sdk` | `lineage-sdk` |
-| `classic-power-menu-lineageparts` | `packages/apps/LineageParts` |
-| `disable-provision-toggles` | `packages/apps/Settings` |
-| `dont-assume-default-apps-are-whitelisted` | `frameworks/base` |
-| `dont-export-libm-libc-symbols` | `bionic` |
-| `fix_audit2allow` | `external/selinux` |
-| `fix-class-templates` | `libnativehelper` |
-| `fix-fallthrough-in-keymaster` | `system/keymaster` |
-| `fix-llvm-unwind-warning-and-findUnwindSections` | `external/libunwind_llvm` |
-| `fix-messaging-doze` | `packages/apps/Messaging` |
-| `fix-native-vulkan` | `frameworks/native` |
-| `fix-netd-bpf-tcp-flag-size` | `system/netd` |
-| `fix-RVO-in-bandwidthcontroller` | `system/netd` |
-| `fix-self-assign-in-libnetdbpf` | `system/netd` |
-| `fix-setLocked-signature` | `system/libhidl` |
-| `fix-veritykeyid-with-openssl3` | `build/make` |
-| `full-username-in-build-number` | `build/make` |
-| `iptables-wait-for-xtables-lock-by-default` | `external/iptables` |
-| `lineageparts-seekbar-step-buttons` | `packages/apps/LineageParts` |
-| `livedisplay-sdm-saturation-threshold` | `hardware/lineage/livedisplay` |
-| `make-hidl_enum_values-inline` | `system/tools/hidl` |
-| `make-stub-symbols-visible` | `build/soong` |
-| `netd-fall-back-to-iptables-without-bpf` | `system/netd` |
-| `networkstack-non-google-connectivity-check` | `packages/modules/NetworkStack` |
-| `ntp-ask-router-first-then-pool` | `frameworks/base` |
-| `provision-carriers` | `frameworks/opt/telephony` |
-| `remove-fallthrough-warning` | `bionic` |
-| `recovery-always-adb-and-ask` | `bootable/recovery` |
-| `recovery-device-usb-ids` | `bootable/recovery` |
-| `recovery-lineage16-style-menus` | `bootable/recovery` |
-| `recovery-touch-protocol-a-lift` | `bootable/recovery` |
-| `remove_log_check` | `system/core` |
-| `services-drop-provider-only-services` | `frameworks/base` |
-| `settings-show-imei-without-meid` | `packages/apps/Settings` |
-| `settings-show-injected-tiles-after-setup` | `packages/apps/Settings` |
-| `settings-connectivity-check-switch` | `packages/apps/Settings` |
-| `settings-stock-size-unlock-pattern` | `packages/apps/Settings` |
-| `settings-usb-mass-storage-option` | `packages/apps/Settings` |
-| `setupwizard-enable-wifi-only-once` | `packages/apps/SetupWizard` |
-| `setupdesign-fillcontentlayout-max-size-setter` | `external/setupdesign` |
-| `show-adb-root-option` | `packages/apps/Settings` |
-| `suppress-bool-operation-warning` | `system/tools/hidl` |
-| `systemui-skip-wallpaper-reveal-unless-display-sized` | `frameworks/base` |
-| `systemui-stock-size-unlock-pattern` | `frameworks/base` |
-| `update-abi-dumps` | `prebuilts/abi-dumps/vndk` |
-| `update-clang` | `build/soong` |
-| `update-cpp-define-generator` | `art` |
-| `use-uxtw-instead-of-lsl-for-asm` | `art` |
-| `vold-skip-exfat-fsck-when-clean` | `system/vold` |
-| `vpn-allow-local-network-access-netd` | `system/netd` |
-| `vpn-allow-local-network-access-settings` | `packages/apps/Settings` |
-| `workaround_egl_lib_symbols` | `frameworks/native` |
+For a microG build (microG apps plus the Cromite WebView), also run this before building:
 
-## `lineage/`
+```bash
+export WITH_GMS=true
+```
 
-| Patch | Repo |
-|---|---|
-| `advanced-restart-on-lockscreen-lineage-sdk` | `lineage-sdk` |
-| `advanced-restart-on-lockscreen-Settings` | `packages/apps/Settings` |
-| `allow-newer-kernel-clang` | `vendor/lineage` |
-| `assist-key-double-tap-framework` | `frameworks/base` |
-| `assist-key-double-tap-lineage-sdk` | `lineage-sdk` |
-| `assist-key-double-tap-lineageparts` | `packages/apps/LineageParts` |
-| `configurable_fp_base` | `frameworks/base` |
-| `configurable_fp_lineage-sdk` | `lineage-sdk` |
-| `configurable_fp_Settings` | `packages/apps/Settings` |
-| `fix_charge_sound_uri` | `frameworks/base` |
-| `fix-custom-apn-script` | `vendor/lineage` |
-| `microg-classic-signature-spoofing` | `frameworks/base` |
-| `power-menu-emergency-and-lockdown-lineageparts` | `packages/apps/LineageParts` |
-| `remove-updater` | `vendor/lineage` |
-| `settings-refresh-rate-ui-1-port-from-18.1` | `packages/apps/Settings` |
-| `settings-refresh-rate-ui-2-fixes` | `packages/apps/Settings` |
-| `settings-slider-for-animation-scales` | `packages/apps/Settings` |
-| `surfaceflinger-show-refresh-rate-query` | `frameworks/native` |
-| `update-kernel-clang-for-host-cc` | `vendor/lineage` |
+The Cromite APK (~300 MB) is too big for git, so download it once per tree first. Without it,
+the build keeps the stock WebView:
 
-## `rr/`
+```bash
+(cd vendor/cromite && ./update.sh)
+```
 
-| Patch | Repo |
-|---|---|
-| `allow-newer-kernel-clang` | `vendor/rr` |
-| `configurable_fp_base` | `frameworks/base` |
-| `configurable_fp_lineage-sdk` | `lineage-sdk` |
-| `configurable_fp_Settings` | `packages/apps/Settings` |
-| `firewall-lan-base` | `frameworks/base` |
-| `firewall-lan-LineageParts` | `packages/apps/LineageParts` |
-| `firewall-lan-netd` | `system/netd` |
-| `firewall-lan-Settings` | `packages/apps/Settings` |
-| `fix-custom-apn-script` | `vendor/rr` |
-| `fix-qstilehost-isstock-npe` | `frameworks/base` |
-| `fix-customtile-npe` | `frameworks/base` |
-| `microg-fake-signinginfo` | `frameworks/base` |
-| `remove-updater` | `vendor/rr` |
-| `systemui-wallpaper-reveal-use-stop-duration` | `frameworks/base` |
-| `update-kernel-clang-for-host-cc` | `vendor/rr` |
+Then build:
 
-## `hardware/`
+```bash
+m bacon -j32
+```
 
-| Patch | Repo |
-|---|---|
-| `edo-resend-screen-brightness-at-boot` | `frameworks/base` |
-| `sdm845-display-fix-newer-clang-compile-error` | `hardware/qcom-caf/sdm845/display` |
-| `sm8250-display-colormetadata-size-for-sony-blobs` | `hardware/qcom-caf/sm8250/display` |
-| `sm8250-display-fix-newer-clang-compile-error` | `hardware/qcom-caf/sm8250/display` |
+Build with `m bacon`, not individual image targets, which can run the machine out of memory.
+The flashable zip ends up in `out/target/product/<codename>/`.
 
-## `manifests/`
+Each phone takes a lot of space in `out/`. If the disk is tight, build one phone at a time and
+delete its `out/target/product/<codename>` folder when you're done with it.
 
-Local manifests to copy into `.repo/local_manifests/` (not applied by `applyPatches.sh`):
+## Updating
 
-| File | Tree | What |
-|---|---|---|
-| `lineage-microg.xml` | LineageOS 17.1 | microG `vendor/partner_gms`, pinned to `0594cee` (newer upstream doesn't boot on Q) |
-| `rr-microg-pin.xml` | RR-Q | replaces RR's `snippets/revived.xml` microG entry with the same pin |
+Undo the patches first, so `repo sync` can update the patched repos cleanly, then sync and
+patch again:
 
-After switching an existing checkout to the pin, move away the untracked APKs the newer
-revision downloaded (the pinned commit has them in git), then `repo sync vendor/partner_gms`.
+```bash
+bash build-lineage/applyPatches.sh --clean
+```
+
+```bash
+repo sync -c --force-sync --optimized-fetch --no-tags --no-clone-bundle --prune -j32
+```
+
+```bash
+bash build-lineage/applyPatches.sh
+```
+
+`--clean` runs `git reset --hard` and `git clean` in every repo a patch touches. Commit or save
+any of your own changes in those repos first.

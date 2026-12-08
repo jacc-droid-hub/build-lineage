@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+  <project name="jacc-droid-hub/android_kernel_sony_msm8998" path="kernel/sony/msm8998" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_device_sony_yoshino-common" path="device/sony/yoshino-common" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_device_sony_lilac" path="device/sony/lilac" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_vendor_sony_lilac" path="vendor/sony/lilac" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_kernel_sony_sdm660" path="kernel/sony/sdm660" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_device_sony_nile-common" path="device/sony/nile-common" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_vendor_sony_nile-common" path="vendor/sony/nile-common" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_device_sony_pioneer" path="device/sony/pioneer" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_device_sony_discovery" path="device/sony/discovery" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_vendor_sony_pioneer" path="vendor/sony/pioneer" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_vendor_sony_discovery" path="vendor/sony/discovery" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_device_sony_voyager" path="device/sony/voyager" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_vendor_sony_voyager" path="vendor/sony/voyager" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_device_sony_kirin" path="device/sony/kirin" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_vendor_sony_kirin" path="vendor/sony/kirin" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_device_sony_mermaid" path="device/sony/mermaid" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_vendor_sony_mermaid" path="vendor/sony/mermaid" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_kernel_sony_sdm845" path="kernel/sony/sdm845" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_device_sony_tama-common" path="device/sony/tama-common" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_vendor_sony_tama-common" path="vendor/sony/tama-common" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_device_sony_apollo" path="device/sony/apollo" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_device_sony_akari" path="device/sony/akari" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_device_sony_akatsuki" path="device/sony/akatsuki" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_vendor_sony_apollo" path="vendor/sony/apollo" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_vendor_sony_akari" path="vendor/sony/akari" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_vendor_sony_akatsuki" path="vendor/sony/akatsuki" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_device_sony_aurora" path="device/sony/aurora" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_vendor_sony_aurora" path="vendor/sony/aurora" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_kernel_sony_sm8250" path="kernel/sony/sm8250" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_device_sony_edo-common" path="device/sony/edo-common" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_vendor_sony_edo-common" path="vendor/sony/edo-common" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_device_sony_pdx206" path="device/sony/pdx206" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_vendor_sony_pdx206" path="vendor/sony/pdx206" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_device_sony_pdx203" path="device/sony/pdx203" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_vendor_sony_pdx203" path="vendor/sony/pdx203" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_device_sony_pdx204" path="device/sony/pdx204" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_vendor_sony_pdx204" path="vendor/sony/pdx204" remote="github" revision="lineage-17.1" />
+  <project path="hardware/sony/macaddrsetup" remote="github" name="LineageOS/android_hardware_sony_macaddrsetup" />
+  <project path="hardware/sony/simdetect" remote="github" name="LineageOS/android_hardware_sony_simdetect" />
+  <project path="hardware/sony/SonyOpenTelephony" remote="github" name="LineageOS/android_hardware_sony_SonyOpenTelephony" />
+  <project name="jacc-droid-hub/android_hardware_sony_XperiaParts" path="hardware/sony/XperiaParts" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_vendor_cromite" path="vendor/cromite" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/build-lineage" path="build-lineage" remote="github" revision="lineage-17.1" />
+</manifest>

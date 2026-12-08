@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+  <project name="kumikooumae/android_vendor_extra" path="vendor/extra" remote="github" revision="refs/heads/master" />
+</manifest>
