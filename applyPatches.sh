@@ -7,6 +7,8 @@
 #   rr/         RR-Q only (used when the tree has vendor/rr)
 #   hardware/   platform-specific fixes; safe on every build, since each one only touches its
 #               own platform's code or does nothing elsewhere
+#   rr-asb/     RR-Q only: Android security bulletin fixes RR-Q is missing (LineageOS 17.1
+#               already has them), applied last
 #
 # Each patch must start with `# PWD: <rel path>`
 # where `<rel path>` is the relative path from the android root dir,
@@ -147,7 +149,7 @@ function applyPatch {
 }
 
 all_patches=()
-for folder in base "$rom_dir" hardware; do
+for folder in base "$rom_dir" hardware "$rom_dir-asb"; do
     for p in "$PATCH_ROOT/$folder/"*.patch; do
         [ -e "$p" ] && all_patches+=("$p")
     done

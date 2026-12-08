@@ -30,6 +30,7 @@ Revived (RR-Q), both Android 10, on Sony Xperia phones.
 | `local_manifests/lineage-17.1/` | local manifests for a LineageOS 17.1 tree |
 | `local_manifests/rr-q/` | local manifests for an RR-Q tree |
 | `applyPatches.sh`, `base/`, `lineage/`, `rr/`, `hardware/` | source patches, see [PATCHES.md](PATCHES.md) |
+| `rr-asb/` | security bulletin fixes (2023-12 to 2025-05) that RR-Q is missing; applied automatically on RR-Q trees, see [PATCHES.md](PATCHES.md#rr-asb) |
 
 Both manifest sets hold the same files except for microG:
 

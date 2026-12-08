@@ -20,6 +20,7 @@ already applied are skipped, so it's safe to run again.
 | `lineage/` | LineageOS 17.1 only (tree has `vendor/lineage`) |
 | `rr/` | RR-Q only (tree has `vendor/rr`) |
 | `hardware/` | every build: each patch only touches its own platform's code (sm8250, sdm845) or does nothing elsewhere |
+| `rr-asb/` | RR-Q only, applied last: Android security bulletin fixes RR-Q is missing |
 
 Every patch starts with `# PWD: <repo>` and a short description of what it fixes.
 
@@ -137,3 +138,25 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 | `sdm845-display-fix-newer-clang-compile-error` | `hardware/qcom-caf/sdm845/display` |
 | `sm8250-display-colormetadata-size-for-sony-blobs` | `hardware/qcom-caf/sm8250/display` |
 | `sm8250-display-fix-newer-clang-compile-error` | `hardware/qcom-caf/sm8250/display` |
+
+## `rr-asb/`
+
+Fixes from the 2023-03 to 2025-05 Android security bulletin backports that RR-Q (as of its
+2026-09 sync) doesn't have. LineageOS 17.1 already has all of them, so the script only uses this
+folder on RR-Q trees. These are the upstream commits (original authors and messages kept below
+the `# PWD:` line). Three were adapted to RR's code: only where the hunks land changed, and their
+commit messages say so. Names are `<repo>-<order>-<bulletin month>-<subject>`; each repo's
+patches apply in that order.
+
+| Repo | Fixes |
+|---|---|
+| `frameworks/base` | 01 AccountManagerService session timeout (2024-03, adapted); 02 app pinning on a locked task; 03 non-system uids using "android" as calling package; 04 core uids registering receivers as "android"; 05 callingPackage null check; 06 assistant force stop; 07 normalize home intent; 08 biometric-protected packages list (adapted) |
+| `frameworks/opt/net/wifi` | 01 size check for IP config |
+| `packages/apps/Settings` | 01 biometric authentication for package modification (adapted; needs `frameworks/base` 08); 02 NLS component name check |
+| `packages/services/Telecomm` | 01 account icon profile boundary (2023-12); 02 cross-account user icon validation (2025-03, needs 01) |
+| `system/bt` and `vendor/qcom/opensource/commonsys/system/bt` | the same three in each copy: 01 SMP authentication bypass; 02 OOB read in `bta_av_setconfig_rej`; 03 OOB read in `add_attr` |
+
+Unless marked otherwise, all are from the 2025-05 bulletin. The "Bump Security String" commits
+are left out: RR-Q's security patch level stays at what RR sets (2024-07-05). It also carries some
+later fixes, so change `PLATFORM_SECURITY_PATCH` in `build/make/core/version_defaults.mk`
+yourself if you want the string to move.

@@ -1,0 +1,51 @@
+# PWD: frameworks/base
+From 01a43e0968f5e0741b3828fa18d3a29bea77d593 Mon Sep 17 00:00:00 2001
+From: Shraddha Basantwani <basantwani@google.com>
+Date: Sun, 11 May 2025 09:46:24 -0600
+Subject: [PATCH 7/7] Add a list of Biometric protected packages
+
+Protected packages require biometric authentication for modification
+(Disable, force-stop or uninstalling updates).
+
+Bug: 352504490, 344865740
+Test: atest AppButtonsPreferenceControllerTest PackageInfoPresenterTest
+Flag: EXEMPT High Security Bug
+DISABLE_TOPIC_PROTECTOR
+
+(cherry picked from https://googleplex-android-review.googlesource.com/q/commit:10e65babc1ca2101508c251e3e39de4cda62f011)
+(cherry picked from https://googleplex-android-review.googlesource.com/q/commit:01e65bb74d13dded8cf5d4acfe2e162b15cb4119)
+Merged-In: I0c494e307b02229d751de118abcc89e4e61a6861
+Change-Id: I0c494e307b02229d751de118abcc89e4e61a6861
+
+[Adapted for RR-Q (ResurrectionRemix-Revived Q): same changes, hunks re-anchored where context differed.]
+---
+ core/res/res/values/config.xml  | 3 +++
+ core/res/res/values/symbols.xml | 3 +++
+ 2 files changed, 6 insertions(+)
+
+diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
+index e6da63af95cb71fa0fd4490915cb1ebab6598b20..5b1181111f5b63972590519a93587320fff642d9 100644
+--- a/core/res/res/values/config.xml
++++ b/core/res/res/values/config.xml
+@@ -4316,4 +4316,7 @@
+     <!-- Enable sms authorization framework-->
+     <bool name="config_sms_authorization_enabled">false</bool>
+ 
++    <!-- List of protected packages that require biometric authentication for modification
++         (Disable, force-stop or uninstalling updates). -->
++    <string-array name="config_biometric_protected_package_names" translatable="false" />
+ </resources>
+diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
+index f4ef79b642547b6af1702ccdf1683732ccfab689..5c457de571e6d7eb08975a09f6a62e65c35e151b 100644
+--- a/core/res/res/values/symbols.xml
++++ b/core/res/res/values/symbols.xml
+@@ -3888,4 +3888,7 @@
+   <java-symbol type="integer" name="config_sms_authorization_timeout_ms" />
+   <java-symbol type="bool" name="config_sms_authorization_enabled" />
+ 
++  <!-- List of protected packages that require biometric authentication for modification -->
++  <java-symbol type="array" name="config_biometric_protected_package_names" />
++
+ </resources>
+-- 
+2.43.0
