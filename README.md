@@ -118,18 +118,24 @@ On RR-Q:
 lunch rr_pdx206-userdebug
 ```
 
-For a microG build (microG apps plus the Cromite WebView), also run this before building:
+For a microG build (microG apps plus the Cromite WebView), also run this before building.
+On LineageOS:
 
 ```bash
 export WITH_GMS=true
 ```
 
-The Cromite APK (~300 MB) is too big for git, so download it once per tree first. Without it,
-the build keeps the stock WebView:
+On RR-Q, use RR's own switch instead (`GAPPS=true` is for GApps, and leaving it unset makes a
+vanilla build):
 
 ```bash
-(cd vendor/cromite && ./update.sh)
+export GAPPS=false
 ```
+
+The Cromite APK (~300 MB) is too big for git. `source build/envsetup.sh` downloads it the first
+time and checks it against the pinned SHA-256, the way microG's `vendor/partner_gms` fetches its
+APKs. If that download fails (no network, say), the build keeps the stock WebView; run
+`vendor/cromite/update.sh` to try again.
 
 Then build:
 
