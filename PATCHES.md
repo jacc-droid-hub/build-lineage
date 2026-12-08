@@ -24,6 +24,8 @@ already applied are skipped, so it's safe to run again.
 
 Every patch starts with `# PWD: <repo>` and a short description of what it fixes.
 
+Many of these come from [Flamefire's lilac patches](https://github.com/Flamefire/android_device_sony_lilac/tree/lineage-17.1/patches); see [Credits](#credits).
+
 ## `base/`
 
 | Patch | Repo |
@@ -141,7 +143,7 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 
 ## `rr-asb/`
 
-Fixes from the 2023-03 to 2025-05 Android security bulletin backports that RR-Q (as of its
+From Flamefire's `asb-YYYY-MM/` backport folders in [android_device_sony_lilac](https://github.com/Flamefire/android_device_sony_lilac/tree/lineage-17.1/patches). Fixes from the 2023-03 to 2025-05 Android security bulletin backports that RR-Q (as of its
 2026-09 sync) doesn't have. LineageOS 17.1 already has all of them, so the script only uses this
 folder on RR-Q trees. These are the upstream commits (original authors and messages kept below
 the `# PWD:` line). Three were adapted to RR's code: only where the hunks land changed, and their
@@ -160,3 +162,16 @@ Unless marked otherwise, all are from the 2025-05 bulletin. The "Bump Security S
 are left out: RR-Q's security patch level stays at what RR sets (2024-07-05). It also carries some
 later fixes, so change `PLATFORM_SECURITY_PATCH` in `build/make/core/version_defaults.mk`
 yourself if you want the string to move.
+
+## Credits
+
+From Alexander Grund's (Flamefire) [android_device_sony_lilac `patches/`](https://github.com/Flamefire/android_device_sony_lilac/tree/lineage-17.1/patches), in some cases
+updated or adapted since:
+
+- `base/`: add-missing-nothrow, add-network-stack-permission, allow-whitelisting-of-default-apps, disable-provision-toggles, dont-assume-default-apps-are-whitelisted, dont-export-libm-libc-symbols, fix_audit2allow, fix-class-templates, fix-fallthrough-in-keymaster, fix-llvm-unwind-warning-and-findUnwindSections, fix-messaging-doze, fix-native-vulkan, fix-RVO-in-bandwidthcontroller, fix-self-assign-in-libnetdbpf, fix-setLocked-signature, make-hidl_enum_values-inline, make-stub-symbols-visible, provision-carriers, remove-fallthrough-warning, remove_log_check, show-adb-root-option, suppress-bool-operation-warning, update-abi-dumps, update-clang, update-cpp-define-generator, use-uxtw-instead-of-lsl-for-asm, workaround_egl_lib_symbols
+- `lineage/` and `rr/`: allow-newer-kernel-clang, fix_charge_sound_uri (17.1), fix-custom-apn-script, remove-updater, update-kernel-clang-for-host-cc
+- `rr-asb/`: all of them, from his `asb-2023-12` .. `asb-2025-05` folders (three re-anchored for RR-Q)
+- `applyPatches.sh`: based on his script of the same name (the `# PWD:` format, skip detection)
+
+The rest are our own, or upstream commits ported from later LineageOS branches (their
+descriptions say which).

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
 # Apply the patches in this directory to a LineageOS 17.1 or RR-Q (Android 10) source tree.
+# Based on Flamefire's applyPatches.sh: https://github.com/Flamefire/android_device_sony_lilac/tree/lineage-17.1/patches
 # Folders, applied in this order, patches inside each in alphabetical order:
 #   base/       every Android 10 tree
 #   lineage/    LineageOS 17.1 only (used when the tree has vendor/lineage)
