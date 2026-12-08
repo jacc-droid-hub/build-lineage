@@ -53,8 +53,8 @@ index 858a01c541..a6f9e7b57f 100644
 +    // USB mass storage for the SD card, done by XperiaParts (same system uid, so its private
 +    // service can be started from here); sys.xperiaparts.ums is 1/2 while the card is shared
 +    private static final String KEY_MASS_STORAGE = "xperiaparts_mass_storage";
-+    private static final String UMS_PACKAGE = "com.yoshino.parts";
-+    private static final String UMS_SERVICE = "com.yoshino.parts.UsbMassStorage";
++    private static final String UMS_PACKAGE = "com.jaccdroid.xperiaparts";
++    private static final String UMS_SERVICE = "com.jaccdroid.xperiaparts.UsbMassStorage";
 +    private final Handler mHandler = new Handler();
 +
 +    private static boolean isMassStorageActive() {
@@ -83,8 +83,8 @@ index 858a01c541..a6f9e7b57f 100644
 +    }
 +
 +    private void massStorage(boolean start) {
-+        final Intent intent = new Intent(start ? "com.yoshino.parts.action.UMS_START"
-+                : "com.yoshino.parts.action.UMS_STOP").setClassName(UMS_PACKAGE, UMS_SERVICE);
++        final Intent intent = new Intent(start ? "com.jaccdroid.xperiaparts.action.UMS_START"
++                : "com.jaccdroid.xperiaparts.action.UMS_STOP").setClassName(UMS_PACKAGE, UMS_SERVICE);
 +        if (start)
 +            mContext.startForegroundService(intent);
 +        else
