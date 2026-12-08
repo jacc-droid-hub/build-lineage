@@ -83,6 +83,12 @@ Both manifest sets hold the same files except for microG:
     repo sync -c --force-sync --optimized-fetch --no-tags --no-clone-bundle --prune -j32
     ```
 
+    This is much faster than a plain `repo sync`, but its 32 parallel fetches can hit GitHub's
+    and Google's rate limits, so a first sync often stops with errors partway through. That's
+    expected: run the same command again (a second or third pass usually finishes it; already
+    fetched repos are kept). On a slow connection, drop `-j32` so repo uses its default number
+    of jobs.
+
 5. Tell git about Change-Id trailers (once per machine):
 
     ```bash
@@ -162,6 +168,8 @@ bash build-lineage/applyPatches.sh --clean
 ```bash
 repo sync -c --force-sync --optimized-fetch --no-tags --no-clone-bundle --prune -j32
 ```
+
+If the sync stops with errors (rate limits), run it again; see step 4 of first-time setup.
 
 ```bash
 bash build-lineage/applyPatches.sh
