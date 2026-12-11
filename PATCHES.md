@@ -26,6 +26,15 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 
 Many of these come from [Flamefire's lilac patches](https://github.com/Flamefire/android_device_sony_lilac/tree/lineage-17.1/patches); see [Credits](#credits).
 
+`vendor-apn-list` (in `lineage/` and `rr/`) is generated: it swaps the ROM's APN list for the one
+newer LineageOS builds from [vendor/apn](https://github.com/LineageOS/android_vendor_apn). To
+refresh it from a newer vendor/apn:
+
+```bash
+git clone https://github.com/LineageOS/android_vendor_apn
+bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/android/rr-q
+```
+
 ## `base/`
 
 | Patch | Repo |
@@ -111,6 +120,7 @@ Many of these come from [Flamefire's lilac patches](https://github.com/Flamefire
 | `settings-slider-for-animation-scales` | `packages/apps/Settings` |
 | `surfaceflinger-show-refresh-rate-query` | `frameworks/native` |
 | `update-kernel-clang-for-host-cc` | `vendor/lineage` |
+| `vendor-apn-list` | `vendor/lineage` |
 
 ## `rr/`
 
@@ -131,6 +141,7 @@ Many of these come from [Flamefire's lilac patches](https://github.com/Flamefire
 | `remove-updater` | `vendor/rr` |
 | `systemui-wallpaper-reveal-use-stop-duration` | `frameworks/base` |
 | `update-kernel-clang-for-host-cc` | `vendor/rr` |
+| `vendor-apn-list` | `vendor/rr` |
 
 ## `hardware/`
 
