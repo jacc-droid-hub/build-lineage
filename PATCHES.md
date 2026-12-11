@@ -37,7 +37,6 @@ Many of these come from [Flamefire's lilac patches](https://github.com/Flamefire
 | `classic-power-menu-framework` | `frameworks/base` |
 | `classic-power-menu-lineage-sdk` | `lineage-sdk` |
 | `classic-power-menu-lineageparts` | `packages/apps/LineageParts` |
-| `disable-provision-toggles` | `packages/apps/Settings` |
 | `dont-assume-default-apps-are-whitelisted` | `frameworks/base` |
 | `dont-export-libm-libc-symbols` | `bionic` |
 | `fix_audit2allow` | `external/selinux` |
@@ -60,7 +59,6 @@ Many of these come from [Flamefire's lilac patches](https://github.com/Flamefire
 | `netd-fall-back-to-iptables-without-bpf` | `system/netd` |
 | `networkstack-non-google-connectivity-check` | `packages/modules/NetworkStack` |
 | `ntp-ask-router-first-then-pool` | `frameworks/base` |
-| `provision-carriers` | `frameworks/opt/telephony` |
 | `remove-fallthrough-warning` | `bionic` |
 | `recovery-always-adb-and-ask` | `bootable/recovery` |
 | `recovery-device-usb-ids` | `bootable/recovery` |
@@ -168,7 +166,7 @@ yourself if you want the string to move.
 From Alexander Grund's (Flamefire) [android_device_sony_lilac `patches/`](https://github.com/Flamefire/android_device_sony_lilac/tree/lineage-17.1/patches), in some cases
 updated or adapted since:
 
-- `base/`: add-missing-nothrow, add-network-stack-permission, allow-whitelisting-of-default-apps, disable-provision-toggles, dont-assume-default-apps-are-whitelisted, dont-export-libm-libc-symbols, fix_audit2allow, fix-class-templates, fix-fallthrough-in-keymaster, fix-llvm-unwind-warning-and-findUnwindSections, fix-messaging-doze, fix-native-vulkan, fix-RVO-in-bandwidthcontroller, fix-self-assign-in-libnetdbpf, fix-setLocked-signature, make-hidl_enum_values-inline, make-stub-symbols-visible, provision-carriers, remove-fallthrough-warning, remove_log_check, show-adb-root-option, suppress-bool-operation-warning, update-abi-dumps, update-clang, update-cpp-define-generator, use-uxtw-instead-of-lsl-for-asm, workaround_egl_lib_symbols
+- `base/`: add-missing-nothrow, add-network-stack-permission, allow-whitelisting-of-default-apps, dont-assume-default-apps-are-whitelisted, dont-export-libm-libc-symbols, fix_audit2allow, fix-class-templates, fix-fallthrough-in-keymaster, fix-llvm-unwind-warning-and-findUnwindSections, fix-messaging-doze, fix-native-vulkan, fix-RVO-in-bandwidthcontroller, fix-self-assign-in-libnetdbpf, fix-setLocked-signature, make-hidl_enum_values-inline, make-stub-symbols-visible, remove-fallthrough-warning, remove_log_check, show-adb-root-option, suppress-bool-operation-warning, update-abi-dumps, update-clang, update-cpp-define-generator, use-uxtw-instead-of-lsl-for-asm, workaround_egl_lib_symbols
 - `lineage/` and `rr/`: allow-newer-kernel-clang, fix_charge_sound_uri (17.1), fix-custom-apn-script, remove-updater, update-kernel-clang-for-host-cc
 - `rr-asb/`: all of them, from his `asb-2023-12` .. `asb-2025-05` folders (three re-anchored for RR-Q)
 - `applyPatches.sh`: based on his script of the same name (the `# PWD:` format, skip detection)
