@@ -27,8 +27,10 @@ Every patch starts with `# PWD: <repo>` and a short description of what it fixes
 Many of these come from [Flamefire's lilac patches](https://github.com/Flamefire/android_device_sony_lilac/tree/lineage-17.1/patches); see [Credits](#credits).
 
 `vendor-apn-list` (in `lineage/` and `rr/`) is generated: it swaps the ROM's APN list for the one
-newer LineageOS builds from [vendor/apn](https://github.com/LineageOS/android_vendor_apn). To
-refresh it from a newer vendor/apn:
+newer LineageOS builds from [vendor/apn](https://github.com/LineageOS/android_vendor_apn).
+Networks that list has nothing for keep the ROM's old entries, then `extra-apns.xml` (the Sony
+XZ1C's old custom list, formerly yoshino-common's `CUSTOM_APNS_FILE`) fills in any network still
+missing. To refresh it from a newer vendor/apn:
 
 ```bash
 git clone https://github.com/LineageOS/android_vendor_apn
