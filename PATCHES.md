@@ -88,6 +88,7 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `suppress-bool-operation-warning` | `system/tools/hidl` |
 | `systemui-skip-wallpaper-reveal-unless-display-sized` | `frameworks/base` |
 | `systemui-stock-size-unlock-pattern` | `frameworks/base` |
+| `telephonyprovider-reload-changed-apn-list` | `packages/providers/TelephonyProvider` |
 | `update-abi-dumps` | `prebuilts/abi-dumps/vndk` |
 | `update-clang` | `build/soong` |
 | `update-cpp-define-generator` | `art` |

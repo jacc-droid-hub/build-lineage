@@ -1,0 +1,20 @@
+# PWD: packages/providers/TelephonyProvider
+#
+# Reload the APN list when it changed, not only when the build id did: every LineageOS 17.1 / RR-Q
+# build has the same build id, so an updated list (vendor-apn-list) would otherwise only reach
+# phones after a manual "Reset to default" in the APN settings.
+#
+diff --git a/src/com/android/providers/telephony/TelephonyProvider.java b/src/com/android/providers/telephony/TelephonyProvider.java
+index 23718f4..d2b2289 100644
+--- a/src/com/android/providers/telephony/TelephonyProvider.java
++++ b/src/com/android/providers/telephony/TelephonyProvider.java
+@@ -2518,7 +2518,8 @@ public class TelephonyProvider extends ContentProvider
+             if (VDBG) log("onCreate: newBuildId is empty");
+         }
+ 
+-        if (isNewBuild) {
++        // LineageOS builds all share one build id, so also reload when the APN list itself changed
++        if (isNewBuild || needApnDbUpdate()) {
+             if (!apnSourceServiceExists(getContext())) {
+                 // Call getReadableDatabase() to make sure onUpgrade is called
+                 if (VDBG) log("onCreate: calling getReadableDatabase to trigger onUpgrade");
