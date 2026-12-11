@@ -1,0 +1,34 @@
+# PWD: frameworks/opt/net/ims
+#
+# Video calling (ViLTE) starts off: a SIM whose setting was never changed counts as off instead
+# of on, and "Reset Wi-Fi, mobile & Bluetooth" sets it back to off. The switch under Mobile
+# network still turns it on, and SIMs already set keep their choice.
+#
+diff --git a/src/java/com/android/ims/ImsManager.java b/src/java/com/android/ims/ImsManager.java
+index 7c24c7d..d8a4448 100644
+--- a/src/java/com/android/ims/ImsManager.java
++++ b/src/java/com/android/ims/ImsManager.java
+@@ -798,9 +798,8 @@ public class ImsManager {
+                 getSubId(), SubscriptionManager.VT_IMS_ENABLED,
+                 SUB_PROPERTY_NOT_INITIALIZED, mContext);
+ 
+-        // If it's never set, by default we return true.
+-        return (setting == SUB_PROPERTY_NOT_INITIALIZED
+-                || setting == ProvisioningManager.PROVISIONING_VALUE_ENABLED);
++        // If it's never set, video calling is off until the user turns it on.
++        return setting == ProvisioningManager.PROVISIONING_VALUE_ENABLED;
+     }
+ 
+     /**
+@@ -2704,9 +2703,9 @@ public class ImsManager {
+                             CarrierConfigManager.KEY_CARRIER_DEFAULT_WFC_IMS_ROAMING_ENABLED_BOOL)));
+ 
+ 
+-            // Set VT to default
++            // Set VT to default (off)
+             SubscriptionManager.setSubscriptionProperty(subId,
+-                    SubscriptionManager.VT_IMS_ENABLED, booleanToPropertyString(true));
++                    SubscriptionManager.VT_IMS_ENABLED, booleanToPropertyString(false));
+         } else {
+             loge("factoryReset: invalid sub id, can not reset siminfo db settings; subId=" + subId);
+         }

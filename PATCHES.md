@@ -37,6 +37,7 @@ Many of these come from [Flamefire's lilac patches](https://github.com/Flamefire
 | `classic-power-menu-framework` | `frameworks/base` |
 | `classic-power-menu-lineage-sdk` | `lineage-sdk` |
 | `classic-power-menu-lineageparts` | `packages/apps/LineageParts` |
+| `default-video-calling-off` | `frameworks/opt/net/ims` |
 | `dont-assume-default-apps-are-whitelisted` | `frameworks/base` |
 | `dont-export-libm-libc-symbols` | `bionic` |
 | `fix_audit2allow` | `external/selinux` |
