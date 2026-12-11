@@ -55,6 +55,7 @@ Many of these come from [Flamefire's lilac patches](https://github.com/Flamefire
 | `iptables-wait-for-xtables-lock-by-default` | `external/iptables` |
 | `lineageparts-seekbar-step-buttons` | `packages/apps/LineageParts` |
 | `livedisplay-sdm-saturation-threshold` | `hardware/lineage/livedisplay` |
+| `low-battery-shutdown-countdown` | `frameworks/base` |
 | `make-hidl_enum_values-inline` | `system/tools/hidl` |
 | `make-stub-symbols-visible` | `build/soong` |
 | `netd-fall-back-to-iptables-without-bpf` | `system/netd` |

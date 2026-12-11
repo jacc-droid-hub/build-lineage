@@ -1,0 +1,229 @@
+# PWD: frameworks/base
+#
+# Low battery: at 0% show a 30-second countdown before shutting down, so there is time to connect
+# a charger (which cancels it). "Keep running" asks for a second confirmation and then lets the
+# phone run until the power cuts out; it asks again the next time the battery runs out after
+# charging.
+#
+diff --git a/core/res/res/values/low_battery_shutdown.xml b/core/res/res/values/low_battery_shutdown.xml
+new file mode 100644
+index 00000000000..921fcbdb599
+--- /dev/null
++++ b/core/res/res/values/low_battery_shutdown.xml
+@@ -0,0 +1,22 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Countdown before the low battery shutdown, with a way to keep running -->
++<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
++    <string name="low_battery_shutdown_title">Battery empty</string>
++    <plurals name="low_battery_shutdown_countdown">
++        <item quantity="one">The phone will shut down in <xliff:g id="seconds">%d</xliff:g> second. Connect a charger to keep using it.</item>
++        <item quantity="other">The phone will shut down in <xliff:g id="seconds">%d</xliff:g> seconds. Connect a charger to keep using it.</item>
++    </plurals>
++    <string name="low_battery_shutdown_now">Shut down now</string>
++    <string name="low_battery_keep_running">Keep running</string>
++    <string name="low_battery_keep_running_title">Keep running on an empty battery?</string>
++    <string name="low_battery_keep_running_warning">The phone will keep going until the battery is completely drained and the power cuts out. Anything not saved can be lost, and draining the battery this far wears it out faster.\n\nIt will ask again the next time the battery runs out after charging.</string>
++    <string name="low_battery_keep_running_confirm">Yes, I know what I\'m doing</string>
++
++    <java-symbol type="string" name="low_battery_shutdown_title" />
++    <java-symbol type="plurals" name="low_battery_shutdown_countdown" />
++    <java-symbol type="string" name="low_battery_shutdown_now" />
++    <java-symbol type="string" name="low_battery_keep_running" />
++    <java-symbol type="string" name="low_battery_keep_running_title" />
++    <java-symbol type="string" name="low_battery_keep_running_warning" />
++    <java-symbol type="string" name="low_battery_keep_running_confirm" />
++</resources>
+diff --git a/services/core/java/com/android/server/BatteryService.java b/services/core/java/com/android/server/BatteryService.java
+index d2e355dca26..9d11ea03d69 100644
+--- a/services/core/java/com/android/server/BatteryService.java
++++ b/services/core/java/com/android/server/BatteryService.java
+@@ -20,6 +20,8 @@ import static com.android.internal.logging.nano.MetricsProto.MetricsEvent;
+ 
+ import android.app.ActivityManager;
+ import android.app.ActivityManagerInternal;
++import android.app.ActivityThread;
++import android.app.AlertDialog;
+ import android.content.ContentResolver;
+ import android.content.Context;
+ import android.content.Intent;
+@@ -65,7 +67,9 @@ import android.util.EventLog;
+ import android.util.MutableInt;
+ import android.util.Slog;
+ import android.util.proto.ProtoOutputStream;
++import android.view.WindowManager;
+ 
++import com.android.internal.R;
+ import com.android.internal.annotations.VisibleForTesting;
+ import com.android.internal.app.IBatteryStats;
+ import com.android.internal.logging.MetricsLogger;
+@@ -187,6 +191,20 @@ public final class BatteryService extends SystemService {
+ 
+     private boolean mUpdatesStopped;
+ 
++    // At 0% the phone waits this long for a charger before shutting down
++    private static final int LOW_BATTERY_COUNTDOWN_SECONDS = 30;
++
++    // Guarded by mLock: a countdown is running, or the user chose to keep running until a
++    // charger is connected
++    private boolean mLowBatteryCountdown;
++    private boolean mLowBatteryKeepRunning;
++
++    // UI thread only
++    private AlertDialog mLowBatteryDialog;
++    private AlertDialog mLowBatteryConfirmDialog;
++    private int mLowBatterySecondsLeft;
++    private PowerManager.WakeLock mLowBatteryWakeLock;
++
+     private Led mLed;
+ 
+     private boolean mSentLowBatteryBroadcast = false;
+@@ -400,13 +418,142 @@ public final class BatteryService extends SystemService {
+     private void shutdownIfNoPowerLocked() {
+         // shut down gracefully if our battery is critically low and we are not powered.
+         // wait until the system has booted before attempting to display the shutdown dialog.
+-        if (shouldShutdownLocked()) {
+-            Intent intent = new Intent(Intent.ACTION_REQUEST_SHUTDOWN);
+-            intent.putExtra(Intent.EXTRA_KEY_CONFIRM, false);
+-            intent.putExtra(Intent.EXTRA_REASON,
+-                    PowerManager.SHUTDOWN_LOW_BATTERY);
+-            intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+-            mHandler.post(() -> startShutdownActivity(intent));
++        if (!shouldShutdownLocked()) {
++            // A charger stops the countdown and clears "keep running" for the next time
++            if (mHealthInfo.batteryStatus == BatteryManager.BATTERY_STATUS_CHARGING) {
++                mLowBatteryKeepRunning = false;
++            }
++            if (mLowBatteryCountdown) {
++                mLowBatteryCountdown = false;
++                UiThread.getHandler().post(this::dismissLowBatteryDialogs);
++            }
++            return;
++        }
++        if (mLowBatteryCountdown || mLowBatteryKeepRunning
++                || !mActivityManagerInternal.isSystemReady()) {
++            return;
++        }
++        // Give the user time to connect a charger first
++        mLowBatteryCountdown = true;
++        UiThread.getHandler().post(this::showLowBatteryDialog);
++    }
++
++    private void shutdownForLowBattery() {
++        Intent intent = new Intent(Intent.ACTION_REQUEST_SHUTDOWN);
++        intent.putExtra(Intent.EXTRA_KEY_CONFIRM, false);
++        intent.putExtra(Intent.EXTRA_REASON,
++                PowerManager.SHUTDOWN_LOW_BATTERY);
++        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
++        mHandler.post(() -> startShutdownActivity(intent));
++    }
++
++    private final Runnable mLowBatteryTick = new Runnable() {
++        @Override
++        public void run() {
++            if (mLowBatteryDialog == null) {
++                return;
++            }
++            if (--mLowBatterySecondsLeft > 0) {
++                updateLowBatteryMessage();
++                UiThread.getHandler().postDelayed(this, 1000);
++                return;
++            }
++            dismissLowBatteryDialogs();
++            synchronized (mLock) {
++                // Only shut down if still on battery
++                if (!mLowBatteryCountdown) {
++                    return;
++                }
++                mLowBatteryCountdown = false;
++                if (shouldShutdownLocked()) {
++                    shutdownForLowBattery();
++                }
++            }
++        }
++    };
++
++    private void showLowBatteryDialog() {
++        if (mLowBatteryDialog != null) {
++            return;
++        }
++        final Context context = ActivityThread.currentActivityThread().getSystemUiContext();
++        mLowBatterySecondsLeft = LOW_BATTERY_COUNTDOWN_SECONDS;
++        // Keep counting with the screen off
++        if (mLowBatteryWakeLock == null) {
++            mLowBatteryWakeLock = mContext.getSystemService(PowerManager.class).newWakeLock(
++                    PowerManager.PARTIAL_WAKE_LOCK, "BatteryService:LowBatteryCountdown");
++            mLowBatteryWakeLock.setReferenceCounted(false);
++        }
++        mLowBatteryWakeLock.acquire((LOW_BATTERY_COUNTDOWN_SECONDS + 5) * 1000L);
++        mLowBatteryDialog = new AlertDialog.Builder(context)
++                .setTitle(R.string.low_battery_shutdown_title)
++                .setMessage("")
++                .setPositiveButton(R.string.low_battery_shutdown_now, (dialog, which) -> {
++                    dismissLowBatteryDialogs();
++                    synchronized (mLock) {
++                        mLowBatteryCountdown = false;
++                        shutdownForLowBattery();
++                    }
++                })
++                .setNegativeButton(R.string.low_battery_keep_running,
++                        (dialog, which) -> showLowBatteryConfirmDialog(context))
++                .setCancelable(false)
++                .create();
++        prepareSystemDialog(mLowBatteryDialog);
++        updateLowBatteryMessage();
++        mLowBatteryDialog.show();
++        UiThread.getHandler().postDelayed(mLowBatteryTick, 1000);
++    }
++
++    // "Keep running" needs a second, explicit confirmation; the countdown carries on meanwhile
++    private void showLowBatteryConfirmDialog(Context context) {
++        mLowBatteryConfirmDialog = new AlertDialog.Builder(context)
++                .setTitle(R.string.low_battery_keep_running_title)
++                .setMessage(R.string.low_battery_keep_running_warning)
++                .setPositiveButton(R.string.low_battery_keep_running_confirm, (dialog, which) -> {
++                    dismissLowBatteryDialogs();
++                    synchronized (mLock) {
++                        mLowBatteryCountdown = false;
++                        mLowBatteryKeepRunning = true;
++                    }
++                })
++                .setNegativeButton(android.R.string.cancel, (dialog, which) -> {
++                    mLowBatteryConfirmDialog = null;
++                    if (mLowBatteryDialog != null) {
++                        mLowBatteryDialog.show();
++                    }
++                })
++                .setCancelable(false)
++                .create();
++        prepareSystemDialog(mLowBatteryConfirmDialog);
++        mLowBatteryConfirmDialog.show();
++    }
++
++    private static void prepareSystemDialog(AlertDialog dialog) {
++        // Above the lock screen, for whichever user is in front
++        dialog.getWindow().setType(WindowManager.LayoutParams.TYPE_KEYGUARD_DIALOG);
++        dialog.getWindow().getAttributes().privateFlags |=
++                WindowManager.LayoutParams.PRIVATE_FLAG_SHOW_FOR_ALL_USERS;
++    }
++
++    private void updateLowBatteryMessage() {
++        mLowBatteryDialog.setMessage(mLowBatteryDialog.getContext().getResources()
++                .getQuantityString(R.plurals.low_battery_shutdown_countdown,
++                        mLowBatterySecondsLeft, mLowBatterySecondsLeft));
++    }
++
++    private void dismissLowBatteryDialogs() {
++        UiThread.getHandler().removeCallbacks(mLowBatteryTick);
++        if (mLowBatteryWakeLock != null) {
++            mLowBatteryWakeLock.release();
++        }
++        if (mLowBatteryConfirmDialog != null) {
++            mLowBatteryConfirmDialog.dismiss();
++            mLowBatteryConfirmDialog = null;
++        }
++        if (mLowBatteryDialog != null) {
++            mLowBatteryDialog.dismiss();
++            mLowBatteryDialog = null;
+         }
+     }
+ 
