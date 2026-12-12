@@ -5,6 +5,7 @@
   <project name="jacc-droid-hub/android_device_sony_yoshino-common" path="device/sony/yoshino-common" remote="github" revision="lineage-17.1" />
   <project name="jacc-droid-hub/android_device_sony_lilac" path="device/sony/lilac" remote="github" revision="lineage-17.1" />
   <project name="jacc-droid-hub/android_vendor_sony_lilac" path="vendor/sony/lilac" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_vendor_sony_yoshino-common" path="vendor/sony/yoshino-common" remote="github" revision="lineage-17.1" />
   <project name="jacc-droid-hub/android_kernel_sony_sdm660" path="kernel/sony/sdm660" remote="github" revision="lineage-17.1" />
   <project name="jacc-droid-hub/android_device_sony_nile-common" path="device/sony/nile-common" remote="github" revision="lineage-17.1" />
   <project name="jacc-droid-hub/android_vendor_sony_nile-common" path="vendor/sony/nile-common" remote="github" revision="lineage-17.1" />
