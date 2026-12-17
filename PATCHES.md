@@ -130,6 +130,7 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | Patch | Repo |
 |---|---|
 | `allow-newer-kernel-clang` | `vendor/rr` |
+| `classic-power-menu-rr-reboot` | `frameworks/base` |
 | `configurable_fp_base` | `frameworks/base` |
 | `configurable_fp_lineage-sdk` | `lineage-sdk` |
 | `configurable_fp_Settings` | `packages/apps/Settings` |

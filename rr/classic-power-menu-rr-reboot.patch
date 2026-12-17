@@ -1,0 +1,35 @@
+# PWD: frameworks/base
+#
+# RR follow-up to base/classic-power-menu-framework.patch: RR's WindowManagerFuncs has no
+# reboot(confirm, reason) (a LineageOS addition), so the classic menu's advanced restart
+# (recovery, bootloader...) calls ShutdownThread.reboot with the system UI context, exactly
+# like RR's own power menu (StatusBarManagerService.advancedReboot).
+#
+diff --git a/services/core/java/com/android/server/policy/LegacyGlobalActions.java b/services/core/java/com/android/server/policy/LegacyGlobalActions.java
+index de0d552..11460f1 100644
+--- a/services/core/java/com/android/server/policy/LegacyGlobalActions.java
++++ b/services/core/java/com/android/server/policy/LegacyGlobalActions.java
+@@ -33,9 +33,11 @@ import com.android.internal.util.ScreenshotHelper;
+ import com.android.internal.widget.LockPatternUtils;
+ import com.android.server.policy.PowerAction;
+ import com.android.server.policy.RestartAction;
++import com.android.server.power.ShutdownThread;
+ import com.android.server.policy.WindowManagerPolicy.WindowManagerFuncs;
+ 
+ import android.app.ActivityManager;
++import android.app.ActivityThread;
+ import android.content.BroadcastReceiver;
+ import android.content.Context;
+ import android.content.DialogInterface;
+@@ -538,7 +540,10 @@ class LegacyGlobalActions implements DialogInterface.OnDismissListener, DialogIn
+ 
+         @Override
+         public void onPress() {
+-            mWindowManagerFuncs.reboot(false /* confirm */, mReason);
++            // RR has no WindowManagerFuncs.reboot(confirm, reason); reboot the way its own
++            // power menu does (StatusBarManagerService.advancedReboot), with a UI context.
++            ShutdownThread.reboot(ActivityThread.currentActivityThread().getSystemUiContext(),
++                    mReason, false /* confirm */);
+         }
+ 
+         @Override
