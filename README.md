@@ -36,7 +36,7 @@ Both manifest sets hold the same files except for microG:
 
 | File | What |
 |---|---|
-| `roomservice.xml` | the device, kernel and vendor repos, XperiaParts, Cromite, and this repo |
+| `roomservice.xml` | the device, kernel and vendor repos, XperiaModules (XperiaParts and the shared Sony code), Cromite, and this repo |
 | `clang-update-17.1.xml` | newer clang (r383902b1, r416183b1) next to the stock one, for the kernels |
 | `legacyrecents.xml` | `vendor/extra`: SystemUI with the vertical legacy recents |
 | `removal_manifest.xml` | drops the macOS prebuilts |
