@@ -1,0 +1,86 @@
+# PWD: frameworks/opt/telephony
+#
+# Don't prompt "SIM card removed/added, restart" for airplane mode: when the SIM is powered down
+# in airplane mode (persist.vendor.radio.apm_sim_not_pwdn=0), nile's qcrild reports the card as
+# absent a few ms before the radio-off state change. UiccSlot then sometimes still sees the radio
+# on and shows the hot-swap restart dialog, or records the radio as on and prompts "card added"
+# when airplane mode ends. When the card goes absent with the radio on, watch for the radio going
+# off: hold the removal prompt for 100 ms and drop it if the radio goes off (even briefly), the
+# card comes back or the radio isn't on when it fires, and record the radio as off so the card
+# returning later isn't a hot swap either.
+#
+diff --git a/src/java/com/android/internal/telephony/uicc/UiccSlot.java b/src/java/com/android/internal/telephony/uicc/UiccSlot.java
+index f113cd6a9..19e1efcba 100644
+--- a/src/java/com/android/internal/telephony/uicc/UiccSlot.java
++++ b/src/java/com/android/internal/telephony/uicc/UiccSlot.java
+@@ -68,6 +68,12 @@ public class UiccSlot extends Handler {
+ 
+     private static final int EVENT_CARD_REMOVED = 13;
+     private static final int EVENT_CARD_ADDED = 14;
++    private static final int EVENT_RADIO_OFF_OR_UNAVAILABLE = 15;
++
++    // Some RILs report the card as absent a few ms before the radio-off state change when the SIM
++    // is powered down for airplane mode. Wait this long before prompting for restart, and don't
++    // prompt if the radio goes off (even briefly) in the meantime.
++    private static final int CARD_REMOVED_RECHECK_DELAY_MS = 100;
+ 
+     public UiccSlot(Context c, boolean isActive) {
+         if (DBG) log("Creating");
+@@ -181,11 +187,20 @@ public class UiccSlot extends Handler {
+     private void updateCardStateAbsent() {
+         int radioState =
+                 (mCi == null) ? TelephonyManager.RADIO_POWER_UNAVAILABLE : mCi.getRadioState();
++        // The card may have gone absent because the radio is being turned off and the radio
++        // state change just hasn't arrived yet. Track it, so neither this removal nor the card
++        // coming back when the radio is turned on again count as a hot swap.
++        if (radioState == TelephonyManager.RADIO_POWER_ON) {
++            mCi.unregisterForOffOrNotAvailable(this);
++            mCi.registerForOffOrNotAvailable(this, EVENT_RADIO_OFF_OR_UNAVAILABLE, null);
++        }
+         // No notifications while radio is off or we just powering up
+         if (radioState == TelephonyManager.RADIO_POWER_ON
+                 && mLastRadioState == TelephonyManager.RADIO_POWER_ON) {
+             if (DBG) log("update: notify card removed");
+-            sendMessage(obtainMessage(EVENT_CARD_REMOVED, null));
++            removeMessages(EVENT_CARD_REMOVED);
++            sendMessageDelayed(obtainMessage(EVENT_CARD_REMOVED, null),
++                    CARD_REMOVED_RECHECK_DELAY_MS);
+         }
+ 
+         UiccController.updateInternalIccState(
+@@ -363,7 +378,35 @@ public class UiccSlot extends Handler {
+     @Override
+     public void handleMessage(Message msg) {
+         switch (msg.what) {
++            case EVENT_RADIO_OFF_OR_UNAVAILABLE:
++                synchronized (mLock) {
++                    if (mCi == null) break;
++                    mCi.unregisterForOffOrNotAvailable(this);
++                    // The radio went off, even if it may already be back on.
++                    mLastRadioState = TelephonyManager.RADIO_POWER_OFF;
++                    if (hasMessages(EVENT_CARD_REMOVED)) {
++                        // The card went absent because the radio is being turned off
++                        // (airplane mode): not a removal.
++                        removeMessages(EVENT_CARD_REMOVED);
++                        log("radio turned off right after card absent, not prompting");
++                    }
++                }
++                break;
+             case EVENT_CARD_REMOVED:
++                synchronized (mLock) {
++                    int radioState = (mCi == null)
++                            ? TelephonyManager.RADIO_POWER_UNAVAILABLE : mCi.getRadioState();
++                    if (radioState != TelephonyManager.RADIO_POWER_ON) {
++                        // The radio was being turned off (airplane mode): not a removal.
++                        log("card removed while radio turned off, not prompting");
++                        mLastRadioState = radioState;
++                        break;
++                    }
++                    if (mCardState != null && mCardState != CardState.CARDSTATE_ABSENT) {
++                        log("card back before removal prompt, not prompting");
++                        break;
++                    }
++                }
+                 onIccSwap(false);
+                 break;
+             case EVENT_CARD_ADDED:

@@ -1,0 +1,2090 @@
+# PWD: frameworks/opt/telephony
+#
+# Sony SomcHook client: push the data APN profile to the modem through Sony's
+# vendor.somc.hardware.radio@1.0::ISomcHook (QCRIL_EVT_SOMC_PROFILE_CHANGE), as Sony's stock
+# framework does. Ported from antoniu200's LineageOS 19.1 (frameworks_opt_telephony 3c7d2a768c,
+# 38397946cf). The generated HIDL classes live in com.android.internal.telephony.somchook because
+# boot jars only allow whitelisted packages. A missing hook is skipped and never resets IRadio;
+# carrier config "s_enable_apn_switch" = false sends an empty profile.
+#
+diff --git a/src/java/com/android/internal/telephony/CommandsInterface.java b/src/java/com/android/internal/telephony/CommandsInterface.java
+index 7f6195192..b4d62451f 100644
+--- a/src/java/com/android/internal/telephony/CommandsInterface.java
++++ b/src/java/com/android/internal/telephony/CommandsInterface.java
+@@ -1518,6 +1518,11 @@ public interface CommandsInterface {
+     @UnsupportedAppUsage
+     void invokeOemRilRequestRaw(byte[] data, Message response);
+ 
++    /**
++     * Sends a raw request to Sony's ISomcHook, if the device has one.
++     */
++    default void invokeSomcRilRequestRaw(byte[] data, Message response) {}
++
+     /**
+      * Sends carrier specific information to the vendor ril that can be used to
+      * encrypt the IMSI and IMPI.
+diff --git a/src/java/com/android/internal/telephony/Phone.java b/src/java/com/android/internal/telephony/Phone.java
+index eddf121ae..1331b6731 100644
+--- a/src/java/com/android/internal/telephony/Phone.java
++++ b/src/java/com/android/internal/telephony/Phone.java
+@@ -2262,6 +2262,10 @@ public abstract class Phone extends Handler implements PhoneInternalInterface {
+         mCi.invokeOemRilRequestStrings(strings, response);
+     }
+ 
++    public void invokeSomcRilRequestRaw(byte[] data, Message response) {
++        mCi.invokeSomcRilRequestRaw(data, response);
++    }
++
+     /**
+      * Read one of the NV items defined in {@link RadioNVItems} / {@code ril_nv_items.h}.
+      * Used for device configuration by some CDMA operators.
+diff --git a/src/java/com/android/internal/telephony/RIL.java b/src/java/com/android/internal/telephony/RIL.java
+index 83398b62c..d3b11fb7e 100644
+--- a/src/java/com/android/internal/telephony/RIL.java
++++ b/src/java/com/android/internal/telephony/RIL.java
+@@ -113,6 +113,8 @@ import com.android.internal.telephony.metrics.TelephonyMetrics;
+ import com.android.internal.telephony.nano.TelephonyProto.SmsSession;
+ import com.android.internal.telephony.uicc.IccUtils;
+ 
++import com.android.internal.telephony.somchook.ISomcHook;
++
+ import java.io.ByteArrayInputStream;
+ import java.io.DataInputStream;
+ import java.io.FileDescriptor;
+@@ -242,6 +244,9 @@ public class RIL extends BaseCommands implements CommandsInterface {
+     OemHookResponse mOemHookResponse;
+     OemHookIndication mOemHookIndication;
+     volatile IOemHook mOemHookProxy = null;
++    SomcHookResponse mSomcHookResponse;
++    SomcHookIndication mSomcHookIndication;
++    volatile ISomcHook mSomcHookProxy = null;
+     final AtomicLong mRadioProxyCookie = new AtomicLong(0);
+     final RadioProxyDeathRecipient mRadioProxyDeathRecipient;
+     final RilHandler mRilHandler;
+@@ -256,6 +261,12 @@ public class RIL extends BaseCommands implements CommandsInterface {
+ 
+     static final String[] HIDL_SERVICE_NAME = {"slot1", "slot2", "slot3"};
+ 
++    // Sony vendor.somc.hardware.radio@1.0::ISomcHook instances, one per slot
++    static final String[] SOMC_HOOK_SERVICE_NAME = {"somchook", "somchook2", "somchook3"};
++
++    // RILJ-local request id for SomcHook raw requests (not sent to the RIL)
++    static final int RIL_REQUEST_SOMC_HOOK_RAW = 0x90000;
++
+     static final int IRADIO_GET_SERVICE_DELAY_MILLIS = 4 * 1000;
+ 
+     static final String EMPTY_ALPHA_LONG = "";
+@@ -398,6 +409,7 @@ public class RIL extends BaseCommands implements CommandsInterface {
+     protected void resetProxyAndRequestList() {
+         mRadioProxy = null;
+         mOemHookProxy = null;
++        mSomcHookProxy = null;
+ 
+         // increment the cookie so that death notification can be ignored
+         mRadioProxyCookie.incrementAndGet();
+@@ -410,6 +422,7 @@ public class RIL extends BaseCommands implements CommandsInterface {
+ 
+         getRadioProxy(null);
+         getOemHookProxy(null);
++        getSomcHookProxy(null);
+     }
+ 
+     /** Returns a {@link IRadio} instance or null if the service is not available. */
+@@ -557,6 +570,40 @@ public class RIL extends BaseCommands implements CommandsInterface {
+         return mOemHookProxy;
+     }
+ 
++    /**
++     * Returns Sony's ISomcHook for this slot, or null when the device does not declare it.
++     * Unlike IRadio, a missing or failing hook never resets the radio proxy.
++     */
++    private ISomcHook getSomcHookProxy(Message result) {
++        if (!mIsMobileNetworkSupported) {
++            return null;
++        }
++
++        if (mSomcHookProxy != null) {
++            return mSomcHookProxy;
++        }
++
++        try {
++            mSomcHookProxy = ISomcHook.getService(SOMC_HOOK_SERVICE_NAME[mPhoneId], false);
++            if (mSomcHookProxy != null) {
++                mSomcHookProxy.setResponseFunctions(mSomcHookResponse, mSomcHookIndication);
++            }
++        } catch (NoSuchElementException e) {
++            mSomcHookProxy = null;
++        } catch (RemoteException | RuntimeException e) {
++            mSomcHookProxy = null;
++            riljLoge("getSomcHookProxy: " + e);
++        }
++
++        if (mSomcHookProxy == null && result != null) {
++            AsyncResult.forMessage(result, null,
++                    CommandException.fromRilErrno(RADIO_NOT_AVAILABLE));
++            result.sendToTarget();
++        }
++
++        return mSomcHookProxy;
++    }
++
+     //***** Constructors
+ 
+     @UnsupportedAppUsage
+@@ -596,6 +643,8 @@ public class RIL extends BaseCommands implements CommandsInterface {
+         mRadioIndication = new RadioIndication(this);
+         mOemHookResponse = new OemHookResponse(this);
+         mOemHookIndication = new OemHookIndication(this);
++        mSomcHookResponse = new SomcHookResponse(this);
++        mSomcHookIndication = new SomcHookIndication(this);
+         mRilHandler = new RilHandler();
+         mRadioProxyDeathRecipient = new RadioProxyDeathRecipient();
+ 
+@@ -2348,6 +2397,28 @@ public class RIL extends BaseCommands implements CommandsInterface {
+         }
+     }
+ 
++    @Override
++    public void invokeSomcRilRequestRaw(byte[] data, Message response) {
++        ISomcHook somcHookProxy = getSomcHookProxy(response);
++        if (somcHookProxy == null) {
++            return;
++        }
++
++        RILRequest rr = obtainRequest(RIL_REQUEST_SOMC_HOOK_RAW, response,
++                mRILDefaultWorkSource);
++
++        if (RILJ_LOGD) {
++            riljLog(rr.serialString() + "> " + requestToString(rr.mRequest)
++                    + "[" + IccUtils.bytesToHexString(data) + "]");
++        }
++
++        try {
++            somcHookProxy.sendSomcRequestRaw(rr.mSerial, primitiveArrayToArrayList(data));
++        } catch (RemoteException | RuntimeException e) {
++            handleRadioProxyExceptionForRR(rr, "invokeSomcRilRequestRaw", e);
++        }
++    }
++
+     @UnsupportedAppUsage
+     @Override
+     public void invokeOemRilRequestRaw(byte[] data, Message response) {
+@@ -5584,6 +5655,8 @@ public class RIL extends BaseCommands implements CommandsInterface {
+                 return "RIL_REQUEST_ENABLE_MODEM";
+             case RIL_REQUEST_GET_MODEM_STATUS:
+                 return "RIL_REQUEST_GET_MODEM_STATUS";
++            case RIL_REQUEST_SOMC_HOOK_RAW:
++                return "SOMC_HOOK_RAW";
+             default: return "<unknown request>";
+         }
+     }
+diff --git a/src/java/com/android/internal/telephony/SomcHookIndication.java b/src/java/com/android/internal/telephony/SomcHookIndication.java
+new file mode 100644
+index 000000000..cd6aba385
+--- /dev/null
++++ b/src/java/com/android/internal/telephony/SomcHookIndication.java
+@@ -0,0 +1,28 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.internal.telephony;
++
++import java.util.ArrayList;
++
++import com.android.internal.telephony.somchook.ISomcHookIndication;
++
++/**
++ * Unsolicited indications from Sony's vendor.somc.hardware.radio@1.0::ISomcHook.
++ * Ported from antoniu200's LineageOS 19.1 SomcHook client.
++ */
++public class SomcHookIndication extends ISomcHookIndication.Stub {
++    RIL mRil;
++
++    public SomcHookIndication(RIL ril) {
++        mRil = ril;
++    }
++
++    @Override
++    public void somcHookRaw(int indicationType, ArrayList<Byte> data) {
++        mRil.processIndication(indicationType);
++    }
++}
+diff --git a/src/java/com/android/internal/telephony/SomcHookResponse.java b/src/java/com/android/internal/telephony/SomcHookResponse.java
+new file mode 100644
+index 000000000..3948ac3f1
+--- /dev/null
++++ b/src/java/com/android/internal/telephony/SomcHookResponse.java
+@@ -0,0 +1,39 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.internal.telephony;
++
++import android.hardware.radio.V1_0.RadioResponseInfo;
++
++import java.util.ArrayList;
++
++import com.android.internal.telephony.somchook.ISomcHookResponse;
++
++/**
++ * Responses from Sony's vendor.somc.hardware.radio@1.0::ISomcHook.
++ * Ported from antoniu200's LineageOS 19.1 SomcHook client.
++ */
++public class SomcHookResponse extends ISomcHookResponse.Stub {
++    RIL mRil;
++
++    public SomcHookResponse(RIL ril) {
++        mRil = ril;
++    }
++
++    @Override
++    public void sendSomcRequestRawResponse(RadioResponseInfo responseInfo, ArrayList<Byte> data) {
++        RILRequest rr = mRil.processResponse(responseInfo);
++
++        if (rr != null) {
++            byte[] ret = null;
++            if (responseInfo.error == 0) {
++                ret = RIL.arrayListToPrimitiveArray(data);
++                RadioResponse.sendMessageResponse(rr.mResult, ret);
++            }
++            mRil.processResponseDone(rr, responseInfo, ret);
++        }
++    }
++}
+diff --git a/src/java/com/android/internal/telephony/dataconnection/DcNetworkAgent.java b/src/java/com/android/internal/telephony/dataconnection/DcNetworkAgent.java
+index d9edd288b..b91e5e86a 100644
+--- a/src/java/com/android/internal/telephony/dataconnection/DcNetworkAgent.java
++++ b/src/java/com/android/internal/telephony/dataconnection/DcNetworkAgent.java
+@@ -146,6 +146,11 @@ public class DcNetworkAgent extends NetworkAgent {
+             return;
+         }
+ 
++        DcTracker dct = mPhone.getDcTracker(mTransportType);
++        if (dct != null) {
++            dct.updateApnProfileForSinglePdn();
++        }
++
+         logd("unwanted called. Now tear down the data connection "
+                 + mDataConnection.getName());
+         mDataConnection.tearDownAll(Phone.REASON_RELEASED_BY_CONNECTIVITY_SERVICE,
+diff --git a/src/java/com/android/internal/telephony/dataconnection/DcTracker.java b/src/java/com/android/internal/telephony/dataconnection/DcTracker.java
+index 6a30c476a..9efe60bf8 100644
+--- a/src/java/com/android/internal/telephony/dataconnection/DcTracker.java
++++ b/src/java/com/android/internal/telephony/dataconnection/DcTracker.java
+@@ -119,6 +119,8 @@ import java.io.FileDescriptor;
+ import java.io.PrintWriter;
+ import java.lang.annotation.Retention;
+ import java.lang.annotation.RetentionPolicy;
++import java.nio.ByteBuffer;
++import java.nio.ByteOrder;
+ import java.util.ArrayList;
+ import java.util.Arrays;
+ import java.util.Comparator;
+@@ -140,6 +142,10 @@ public class DcTracker extends Handler {
+     private static final boolean VDBG = false; // STOPSHIP if true
+     private static final boolean VDBG_STALL = false; // STOPSHIP if true
+     private static final boolean RADIO_TESTS = false;
++    // Sony SomcHook: QCRIL event that hands the modem the data APN profile
++    private static final int QCRIL_EVT_SOMC_PROFILE_CHANGE = 0x90011;
++    // Carrier config switch for the SomcHook APN push (Sony's key name; on unless set false)
++    private static final String KEY_SOMC_ENABLE_APN_SWITCH_BOOL = "s_enable_apn_switch";
+ 
+     /**
+      * These constants exist here because ConnectivityManager.TYPE_xxx constants are deprecated and
+@@ -2034,6 +2040,16 @@ public class DcTracker extends Handler {
+                     return false;
+                 }
+ 
++                if (apnContext.getState() != DctConstants.State.RETRYING) {
++                    // SomcHook: hand the modem the incoming APN before single-PDN arbitration.
++                    for (ApnContext apnCtx : mApnContexts.values()) {
++                        if (!apnCtx.isDisconnected()) {
++                            updateApnProfile(apnContext.getNextApnSetting());
++                            break;
++                        }
++                    }
++                }
++
+                 if (!apnContext.getApnType().equals(PhoneConstants.APN_TYPE_IMS)) {
+                     // Only lower priority calls left.  Disconnect them all in this single PDP case
+                     // so that we can bring up the requested higher priority call (once we receive
+@@ -2074,6 +2090,10 @@ public class DcTracker extends Handler {
+         apnContext.setState(DctConstants.State.CONNECTING);
+         mPhone.notifyDataConnection(apnContext.getApnType());
+ 
++        if (isRequireUpdateApnProfile(apnContext)) {
++            updateApnProfile(apnSetting);
++        }
++
+         Message msg = obtainMessage();
+         msg.what = DctConstants.EVENT_DATA_SETUP_COMPLETE;
+         msg.obj = new Pair<ApnContext, Integer>(apnContext, generation);
+@@ -2176,6 +2196,7 @@ public class DcTracker extends Handler {
+         createAllApnList();
+         setDataProfilesAsNeeded();
+         setInitialAttachApn();
++        updateApnProfile();
+         cleanUpConnectionsOnUpdatedApns(!isDisconnected, Phone.REASON_APN_CHANGED);
+ 
+         // FIXME: See bug 17426028 maybe no conditional is needed.
+@@ -2333,6 +2354,7 @@ public class DcTracker extends Handler {
+         createAllApnList();
+         setDataProfilesAsNeeded();
+         setInitialAttachApn();
++        updateApnProfile();
+         mPhone.notifyDataConnection();
+         setupDataOnAllConnectableApns(Phone.REASON_SIM_LOADED, RetryFailures.ALWAYS);
+     }
+@@ -2581,6 +2603,9 @@ public class DcTracker extends Handler {
+ 
+         apnContext.setEnabled(false);
+         if (cleanup) {
++            if (isOnlySingleDcAllowed(getDataRat())) {
++                updateApnProfile();
++            }
+             cleanUpConnectionInternal(true, releaseType, apnContext);
+         }
+ 
+@@ -5113,6 +5138,137 @@ public class DcTracker extends Handler {
+                 .build();
+     }
+ 
++    // ---- Sony SomcHook APN profile push (ported from antoniu200's LineageOS 19.1) ----
++    // Sony's Pie modems expect the framework to push the data APN profile through
++    // vendor.somc.hardware.radio@1.0::ISomcHook. Devices without the hook ignore it.
++
++    private static class ProfileItemInfo {
++        final int bufferSize;
++        String item;
++
++        ProfileItemInfo(int bufferSize) {
++            this.bufferSize = bufferSize;
++        }
++    }
++
++    private boolean isSomcApnSwitchEnabled() {
++        CarrierConfigManager configManager = (CarrierConfigManager) mPhone.getContext()
++                .getSystemService(Context.CARRIER_CONFIG_SERVICE);
++        if (configManager != null) {
++            PersistableBundle b = configManager.getConfigForSubId(mPhone.getSubId());
++            if (b != null) {
++                return b.getBoolean(KEY_SOMC_ENABLE_APN_SWITCH_BOOL, true);
++            }
++        }
++        return true;
++    }
++
++    private ApnSetting getFirstWaitingApn(String apnType) {
++        ArrayList<ApnSetting> waitingApns = buildWaitingApns(apnType, getDataRat());
++        if (waitingApns == null || waitingApns.isEmpty()) {
++            return null;
++        }
++        return waitingApns.get(0);
++    }
++
++    protected void updateApnProfile() {
++        if (mTransportType != AccessNetworkConstants.TRANSPORT_TYPE_WWAN) {
++            return;
++        }
++        updateApnProfile(getFirstWaitingApn(PhoneConstants.APN_TYPE_DEFAULT));
++    }
++
++    private void updateApnProfile(ApnSetting apnSetting) {
++        if (mTransportType != AccessNetworkConstants.TRANSPORT_TYPE_WWAN) {
++            return;
++        }
++
++        IccRecords r = mIccRecords.get();
++        if (r == null || !r.getRecordsLoaded()) {
++            log("updateApnProfile: records not loaded yet");
++            return;
++        }
++
++        if (!isOnlySingleDcAllowed(getDataRat()) && apnSetting != null
++                && !apnSetting.canHandleType(ApnSetting.TYPE_DEFAULT)) {
++            log("updateApnProfile: " + apnSetting.getApnName() + " can not handle default");
++            return;
++        }
++
++        ProfileItemInfo protocol = new ProfileItemInfo(6);
++        ProfileItemInfo roamingProtocol = new ProfileItemInfo(6);
++        ProfileItemInfo apn = new ProfileItemInfo(100);
++        ProfileItemInfo authType = new ProfileItemInfo(1);
++        ProfileItemInfo user = new ProfileItemInfo(128);
++        ProfileItemInfo password = new ProfileItemInfo(128);
++        ProfileItemInfo[] infoArray = {protocol, roamingProtocol, apn, authType, user, password};
++
++        if (apnSetting != null && isSomcApnSwitchEnabled()) {
++            int apnAuthType = apnSetting.getAuthType();
++            if (apnAuthType == -1) {
++                // Unspecified: same rule the modem stack uses elsewhere
++                apnAuthType = TextUtils.isEmpty(apnSetting.getUser())
++                        ? ApnSetting.AUTH_TYPE_NONE : ApnSetting.AUTH_TYPE_PAP_OR_CHAP;
++            }
++            apn.item = apnSetting.getApnName();
++            protocol.item = ApnSetting.getProtocolStringFromInt(apnSetting.getProtocol());
++            roamingProtocol.item =
++                    ApnSetting.getProtocolStringFromInt(apnSetting.getRoamingProtocol());
++            authType.item = Integer.toString(apnAuthType);
++            user.item = apnSetting.getUser();
++            password.item = apnSetting.getPassword();
++        }
++
++        log("updateApnProfile: apn=" + (apnSetting == null ? null : apnSetting.getApnName())
++                + " protocol=" + protocol.item + " roamingProtocol=" + roamingProtocol.item
++                + " authType=" + authType.item);
++
++        int dataLength = 0;
++        for (ProfileItemInfo info : infoArray) {
++            dataLength += info.bufferSize;
++        }
++
++        byte[] data = new byte[dataLength];
++        Arrays.fill(data, (byte) 0);
++        int offset = 0;
++        for (ProfileItemInfo info : infoArray) {
++            if (info.item != null) {
++                byte[] b = info.item.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
++                System.arraycopy(b, 0, data, offset, Math.min(b.length, info.bufferSize));
++            }
++            offset += info.bufferSize;
++        }
++
++        ByteBuffer reqBuffer = ByteBuffer.allocate(4 + 4 + dataLength);
++        reqBuffer.order(ByteOrder.nativeOrder());
++        reqBuffer.putInt(QCRIL_EVT_SOMC_PROFILE_CHANGE);
++        reqBuffer.putInt(dataLength);
++        reqBuffer.put(data);
++
++        mPhone.invokeSomcRilRequestRaw(reqBuffer.array(), null);
++    }
++
++    protected void updateApnProfileForSinglePdn() {
++        if (isOnlySingleDcAllowed(getDataRat())) {
++            log("updateApnProfileForSinglePdn");
++            updateApnProfile();
++        }
++    }
++
++    private boolean isRequireUpdateApnProfile(ApnContext apnContext) {
++        if (apnContext == null) {
++            return true;
++        }
++        for (ApnContext apnCtx : mApnContexts.values()) {
++            if (!apnCtx.getApnType().equalsIgnoreCase(apnContext.getApnType())
++                    && (apnCtx.getState() == DctConstants.State.CONNECTED
++                            || apnCtx.getState() == DctConstants.State.CONNECTING)) {
++                return false;
++            }
++        }
++        return true;
++    }
++
+     private void onDataServiceBindingChanged(boolean bound) {
+         if (bound) {
+             mDcc.start();
+diff --git a/src/java/com/android/internal/telephony/somchook/ISomcHook.java b/src/java/com/android/internal/telephony/somchook/ISomcHook.java
+new file mode 100644
+index 000000000..ce63a4925
+--- /dev/null
++++ b/src/java/com/android/internal/telephony/somchook/ISomcHook.java
+@@ -0,0 +1,548 @@
++package com.android.internal.telephony.somchook;
++
++import android.hidl.base.V1_0.DebugInfo;
++import android.hidl.base.V1_0.IBase;
++import android.os.HidlSupport;
++import android.os.HwBinder;
++import android.os.HwBlob;
++import android.os.HwParcel;
++import android.os.IHwBinder;
++import android.os.IHwInterface;
++import android.os.NativeHandle;
++import android.os.RemoteException;
++import java.util.ArrayList;
++import java.util.Arrays;
++import java.util.Iterator;
++import java.util.Objects;
++
++public interface ISomcHook extends IBase {
++    public static final String kInterfaceName = "vendor.somc.hardware.radio@1.0::ISomcHook";
++
++    @Override // android.hidl.base.V1_0.IBase
++    IHwBinder asBinder();
++
++    @Override // android.hidl.base.V1_0.IBase
++    DebugInfo getDebugInfo() throws RemoteException;
++
++    @Override // android.hidl.base.V1_0.IBase
++    ArrayList<byte[]> getHashChain() throws RemoteException;
++
++    @Override // android.hidl.base.V1_0.IBase
++    ArrayList<String> interfaceChain() throws RemoteException;
++
++    @Override // android.hidl.base.V1_0.IBase
++    String interfaceDescriptor() throws RemoteException;
++
++    @Override // android.hidl.base.V1_0.IBase
++    boolean linkToDeath(IHwBinder.DeathRecipient deathRecipient, long j) throws RemoteException;
++
++    @Override // android.hidl.base.V1_0.IBase
++    void notifySyspropsChanged() throws RemoteException;
++
++    @Override // android.hidl.base.V1_0.IBase
++    void ping() throws RemoteException;
++
++    void sendSomcRequestRaw(int i, ArrayList<Byte> arrayList) throws RemoteException;
++
++    @Override // android.hidl.base.V1_0.IBase
++    void setHALInstrumentation() throws RemoteException;
++
++    void setResponseFunctions(ISomcHookResponse iSomcHookResponse, ISomcHookIndication iSomcHookIndication) throws RemoteException;
++
++    @Override // android.hidl.base.V1_0.IBase
++    boolean unlinkToDeath(IHwBinder.DeathRecipient deathRecipient) throws RemoteException;
++
++    static ISomcHook asInterface(IHwBinder binder) {
++        if (binder == null) {
++            return null;
++        }
++        IHwInterface iface = binder.queryLocalInterface(kInterfaceName);
++        if (iface != null && (iface instanceof ISomcHook)) {
++            return (ISomcHook) iface;
++        }
++        ISomcHook proxy = new Proxy(binder);
++        try {
++            Iterator<String> it = proxy.interfaceChain().iterator();
++            while (it.hasNext()) {
++                String descriptor = it.next();
++                if (descriptor.equals(kInterfaceName)) {
++                    return proxy;
++                }
++            }
++        } catch (RemoteException e) {
++        }
++        return null;
++    }
++
++    static ISomcHook castFrom(IHwInterface iface) {
++        if (iface == null) {
++            return null;
++        }
++        return asInterface(iface.asBinder());
++    }
++
++    static ISomcHook getService(String serviceName, boolean retry) throws RemoteException {
++        return asInterface(HwBinder.getService(kInterfaceName, serviceName, retry));
++    }
++
++    static ISomcHook getService(boolean retry) throws RemoteException {
++        return getService("default", retry);
++    }
++
++    static ISomcHook getService(String serviceName) throws RemoteException {
++        return asInterface(HwBinder.getService(kInterfaceName, serviceName));
++    }
++
++    static ISomcHook getService() throws RemoteException {
++        return getService("default");
++    }
++
++    public static final class Proxy implements ISomcHook {
++        private IHwBinder mRemote;
++
++        public Proxy(IHwBinder remote) {
++            this.mRemote = (IHwBinder) Objects.requireNonNull(remote);
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHook, android.hidl.base.V1_0.IBase
++        public IHwBinder asBinder() {
++            return this.mRemote;
++        }
++
++        public String toString() {
++            try {
++                return interfaceDescriptor() + "@Proxy";
++            } catch (RemoteException e) {
++                return "[class or subclass of vendor.somc.hardware.radio@1.0::ISomcHook]@Proxy";
++            }
++        }
++
++        public final boolean equals(Object other) {
++            return HidlSupport.interfacesEqual(this, other);
++        }
++
++        public final int hashCode() {
++            return asBinder().hashCode();
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHook
++        public void setResponseFunctions(ISomcHookResponse somcHookResponse, ISomcHookIndication somcHookIndication) throws RemoteException {
++            HwParcel _hidl_request = new HwParcel();
++            _hidl_request.writeInterfaceToken(ISomcHook.kInterfaceName);
++            _hidl_request.writeStrongBinder(somcHookResponse == null ? null : somcHookResponse.asBinder());
++            _hidl_request.writeStrongBinder(somcHookIndication != null ? somcHookIndication.asBinder() : null);
++            HwParcel _hidl_reply = new HwParcel();
++            try {
++                this.mRemote.transact(1, _hidl_request, _hidl_reply, 0);
++                _hidl_reply.verifySuccess();
++                _hidl_request.releaseTemporaryStorage();
++            } finally {
++                _hidl_reply.release();
++            }
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHook
++        public void sendSomcRequestRaw(int serial, ArrayList<Byte> data) throws RemoteException {
++            HwParcel _hidl_request = new HwParcel();
++            _hidl_request.writeInterfaceToken(ISomcHook.kInterfaceName);
++            _hidl_request.writeInt32(serial);
++            _hidl_request.writeInt8Vector(data);
++            HwParcel _hidl_reply = new HwParcel();
++            try {
++                this.mRemote.transact(2, _hidl_request, _hidl_reply, 1);
++                _hidl_request.releaseTemporaryStorage();
++            } finally {
++                _hidl_reply.release();
++            }
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHook, android.hidl.base.V1_0.IBase
++        public ArrayList<String> interfaceChain() throws RemoteException {
++            HwParcel _hidl_request = new HwParcel();
++            _hidl_request.writeInterfaceToken(IBase.kInterfaceName);
++            HwParcel _hidl_reply = new HwParcel();
++            try {
++                this.mRemote.transact(256067662, _hidl_request, _hidl_reply, 0);
++                _hidl_reply.verifySuccess();
++                _hidl_request.releaseTemporaryStorage();
++                ArrayList<String> _hidl_out_descriptors = _hidl_reply.readStringVector();
++                return _hidl_out_descriptors;
++            } finally {
++                _hidl_reply.release();
++            }
++        }
++        
++        @Override
++        public void debug(NativeHandle fd, ArrayList<String> options)
++                throws RemoteException {
++            HwParcel _hidl_request = new HwParcel();
++            _hidl_request.writeInterfaceToken(IBase.kInterfaceName);
++            _hidl_request.writeNativeHandle(fd);
++            _hidl_request.writeStringVector(options);
++
++            HwParcel _hidl_reply = new HwParcel();
++            try {
++                mRemote.transact(256131655, _hidl_request, _hidl_reply, 0);
++                _hidl_reply.verifySuccess();
++                _hidl_request.releaseTemporaryStorage();
++            } finally {
++                _hidl_reply.release();
++            }
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHook, android.hidl.base.V1_0.IBase
++        public String interfaceDescriptor() throws RemoteException {
++            HwParcel _hidl_request = new HwParcel();
++            _hidl_request.writeInterfaceToken(IBase.kInterfaceName);
++            HwParcel _hidl_reply = new HwParcel();
++            try {
++                this.mRemote.transact(256136003, _hidl_request, _hidl_reply, 0);
++                _hidl_reply.verifySuccess();
++                _hidl_request.releaseTemporaryStorage();
++                String _hidl_out_descriptor = _hidl_reply.readString();
++                return _hidl_out_descriptor;
++            } finally {
++                _hidl_reply.release();
++            }
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHook, android.hidl.base.V1_0.IBase
++        public ArrayList<byte[]> getHashChain() throws RemoteException {
++            HwParcel _hidl_request = new HwParcel();
++            _hidl_request.writeInterfaceToken(IBase.kInterfaceName);
++            HwParcel _hidl_reply = new HwParcel();
++            try {
++                int _hidl_index_0 = 0;
++                this.mRemote.transact(256398152, _hidl_request, _hidl_reply, 0);
++                _hidl_reply.verifySuccess();
++                _hidl_request.releaseTemporaryStorage();
++                ArrayList<byte[]> _hidl_out_hashchain = new ArrayList<>();
++                HwBlob _hidl_blob = _hidl_reply.readBuffer(16L);
++                int _hidl_vec_size = _hidl_blob.getInt32(8L);
++                HwBlob childBlob = _hidl_reply.readEmbeddedBuffer(_hidl_vec_size * 32, _hidl_blob.handle(), 0L, true);
++                _hidl_out_hashchain.clear();
++                while (true) {
++                    int _hidl_index_02 = _hidl_index_0;
++                    if (_hidl_index_02 >= _hidl_vec_size) {
++                        return _hidl_out_hashchain;
++                    }
++                    byte[] _hidl_vec_element = new byte[32];
++                    long _hidl_array_offset_1 = _hidl_index_02 * 32;
++                    childBlob.copyToInt8Array(_hidl_array_offset_1, _hidl_vec_element, 32);
++                    _hidl_out_hashchain.add(_hidl_vec_element);
++                    _hidl_index_0 = _hidl_index_02 + 1;
++                }
++            } finally {
++                _hidl_reply.release();
++            }
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHook, android.hidl.base.V1_0.IBase
++        public void setHALInstrumentation() throws RemoteException {
++            HwParcel _hidl_request = new HwParcel();
++            _hidl_request.writeInterfaceToken(IBase.kInterfaceName);
++            HwParcel _hidl_reply = new HwParcel();
++            try {
++                this.mRemote.transact(256462420, _hidl_request, _hidl_reply, 1);
++                _hidl_request.releaseTemporaryStorage();
++            } finally {
++                _hidl_reply.release();
++            }
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHook, android.hidl.base.V1_0.IBase
++        public boolean linkToDeath(IHwBinder.DeathRecipient recipient, long cookie) throws RemoteException {
++            return this.mRemote.linkToDeath(recipient, cookie);
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHook, android.hidl.base.V1_0.IBase
++        public void ping() throws RemoteException {
++            HwParcel _hidl_request = new HwParcel();
++            _hidl_request.writeInterfaceToken(IBase.kInterfaceName);
++            HwParcel _hidl_reply = new HwParcel();
++            try {
++                this.mRemote.transact(256921159, _hidl_request, _hidl_reply, 0);
++                _hidl_reply.verifySuccess();
++                _hidl_request.releaseTemporaryStorage();
++            } finally {
++                _hidl_reply.release();
++            }
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHook, android.hidl.base.V1_0.IBase
++        public DebugInfo getDebugInfo() throws RemoteException {
++            HwParcel _hidl_request = new HwParcel();
++            _hidl_request.writeInterfaceToken(IBase.kInterfaceName);
++            HwParcel _hidl_reply = new HwParcel();
++            try {
++                this.mRemote.transact(257049926, _hidl_request, _hidl_reply, 0);
++                _hidl_reply.verifySuccess();
++                _hidl_request.releaseTemporaryStorage();
++                DebugInfo _hidl_out_info = new DebugInfo();
++                _hidl_out_info.readFromParcel(_hidl_reply);
++                return _hidl_out_info;
++            } finally {
++                _hidl_reply.release();
++            }
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHook, android.hidl.base.V1_0.IBase
++        public void notifySyspropsChanged() throws RemoteException {
++            HwParcel _hidl_request = new HwParcel();
++            _hidl_request.writeInterfaceToken(IBase.kInterfaceName);
++            HwParcel _hidl_reply = new HwParcel();
++            try {
++                this.mRemote.transact(257120595, _hidl_request, _hidl_reply, 1);
++                _hidl_request.releaseTemporaryStorage();
++            } finally {
++                _hidl_reply.release();
++            }
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHook, android.hidl.base.V1_0.IBase
++        public boolean unlinkToDeath(IHwBinder.DeathRecipient recipient) throws RemoteException {
++            return this.mRemote.unlinkToDeath(recipient);
++        }
++    }
++
++    public static abstract class Stub extends HwBinder implements ISomcHook {
++        @Override // com.android.internal.telephony.somchook.ISomcHook, android.hidl.base.V1_0.IBase
++        public IHwBinder asBinder() {
++            return this;
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHook, android.hidl.base.V1_0.IBase
++        public final ArrayList<String> interfaceChain() {
++            return new ArrayList<>(Arrays.asList(ISomcHook.kInterfaceName, IBase.kInterfaceName));
++        }
++        
++        @Override
++        public final void debug(NativeHandle fd, ArrayList<String> options) {
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHook, android.hidl.base.V1_0.IBase
++        public final String interfaceDescriptor() {
++            return ISomcHook.kInterfaceName;
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHook, android.hidl.base.V1_0.IBase
++        public final ArrayList<byte[]> getHashChain() {
++            return new ArrayList<>(Arrays.asList(new byte[]{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, new byte[]{-67, -38, -74, 24, 77, 122, 52, 109, -90, -96, 125, -64, -126, -116, -15, -102, 105, 111, 76, -86, 54, 17, -59, 31, 46, 20, 86, 90, 20, -76, 15, -39}));
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHook, android.hidl.base.V1_0.IBase
++        public final void setHALInstrumentation() {
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHook, android.hidl.base.V1_0.IBase
++        public final boolean linkToDeath(IHwBinder.DeathRecipient recipient, long cookie) {
++            return true;
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHook, android.hidl.base.V1_0.IBase
++        public final void ping() {
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHook, android.hidl.base.V1_0.IBase
++        public final DebugInfo getDebugInfo() {
++            DebugInfo info = new DebugInfo();
++            info.pid = HidlSupport.getPidIfSharable();
++            info.ptr = 0L;
++            info.arch = 0;
++            return info;
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHook, android.hidl.base.V1_0.IBase
++        public final void notifySyspropsChanged() {
++            HwBinder.enableInstrumentation();
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHook, android.hidl.base.V1_0.IBase
++        public final boolean unlinkToDeath(IHwBinder.DeathRecipient recipient) {
++            return true;
++        }
++
++        public IHwInterface queryLocalInterface(String descriptor) {
++            if (ISomcHook.kInterfaceName.equals(descriptor)) {
++                return this;
++            }
++            return null;
++        }
++
++        public void registerAsService(String serviceName) throws RemoteException {
++            registerService(serviceName);
++        }
++
++        public String toString() {
++            return interfaceDescriptor() + "@Stub";
++        }
++
++        public void onTransact(int _hidl_code, HwParcel _hidl_request, HwParcel _hidl_reply, int _hidl_flags) throws RemoteException {
++            boolean _hidl_is_oneway;
++            int _hidl_index_0 = 0;
++            switch (_hidl_code) {
++                case 1:
++                    _hidl_is_oneway = (_hidl_flags & 1) != 0;
++                    if (_hidl_is_oneway) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    } else {
++                        _hidl_request.enforceInterface(ISomcHook.kInterfaceName);
++                        ISomcHookResponse somcHookResponse = ISomcHookResponse.asInterface(_hidl_request.readStrongBinder());
++                        ISomcHookIndication somcHookIndication = ISomcHookIndication.asInterface(_hidl_request.readStrongBinder());
++                        setResponseFunctions(somcHookResponse, somcHookIndication);
++                        _hidl_reply.writeStatus(0);
++                        _hidl_reply.send();
++                        break;
++                    }
++                case 2:
++                    _hidl_index_0 = (_hidl_flags & 1) != 0 ? 1 : 0;
++                    if (_hidl_index_0 != 1) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    } else {
++                        _hidl_request.enforceInterface(ISomcHook.kInterfaceName);
++                        int serial = _hidl_request.readInt32();
++                        ArrayList<Byte> data = _hidl_request.readInt8Vector();
++                        sendSomcRequestRaw(serial, data);
++                        break;
++                    }
++                case 256067662:
++                    _hidl_is_oneway = (_hidl_flags & 1) != 0;
++                    if (_hidl_is_oneway) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    } else {
++                        _hidl_request.enforceInterface(IBase.kInterfaceName);
++                        ArrayList<String> _hidl_out_descriptors = interfaceChain();
++                        _hidl_reply.writeStatus(0);
++                        _hidl_reply.writeStringVector(_hidl_out_descriptors);
++                        _hidl_reply.send();
++                        break;
++                    }
++                case 256131655:
++                    _hidl_is_oneway = (_hidl_flags & 1) != 0;
++                    if (_hidl_is_oneway) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    } else {
++                        _hidl_request.enforceInterface(IBase.kInterfaceName);
++                        NativeHandle fd = _hidl_request.readNativeHandle();
++                        ArrayList<String> options = _hidl_request.readStringVector();
++                        debug(fd, options);
++                        _hidl_reply.writeStatus(0);
++                        _hidl_reply.send();
++                        break;
++                    }
++                case 256136003:
++                    _hidl_is_oneway = (_hidl_flags & 1) != 0;
++                    if (_hidl_is_oneway) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    } else {
++                        _hidl_request.enforceInterface(IBase.kInterfaceName);
++                        String _hidl_out_descriptor = interfaceDescriptor();
++                        _hidl_reply.writeStatus(0);
++                        _hidl_reply.writeString(_hidl_out_descriptor);
++                        _hidl_reply.send();
++                        break;
++                    }
++                case 256398152:
++                    _hidl_is_oneway = (_hidl_flags & 1) != 0;
++                    if (_hidl_is_oneway) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    } else {
++                        _hidl_request.enforceInterface(IBase.kInterfaceName);
++                        ArrayList<byte[]> _hidl_out_hashchain = getHashChain();
++                        _hidl_reply.writeStatus(0);
++                        HwBlob _hidl_blob = new HwBlob(16);
++                        int _hidl_vec_size = _hidl_out_hashchain.size();
++                        _hidl_blob.putInt32(8L, _hidl_vec_size);
++                        _hidl_blob.putBool(12L, false);
++                        HwBlob childBlob = new HwBlob(_hidl_vec_size * 32);
++                        while (_hidl_index_0 < _hidl_vec_size) {
++                            long _hidl_array_offset_1 = _hidl_index_0 * 32;
++                            childBlob.putInt8Array(_hidl_array_offset_1, _hidl_out_hashchain.get(_hidl_index_0));
++                            _hidl_index_0++;
++                        }
++                        _hidl_blob.putBlob(0L, childBlob);
++                        _hidl_reply.writeBuffer(_hidl_blob);
++                        _hidl_reply.send();
++                        break;
++                    }
++                case 256462420:
++                    _hidl_index_0 = (_hidl_flags & 1) != 0 ? 1 : 0;
++                    if (_hidl_index_0 != 1) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    } else {
++                        _hidl_request.enforceInterface(IBase.kInterfaceName);
++                        setHALInstrumentation();
++                        break;
++                    }
++                case 256660548:
++                    _hidl_index_0 = (_hidl_flags & 1) != 0 ? 1 : 0;
++                    if (_hidl_index_0 != 0) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    }
++                    break;
++                case 256921159:
++                    _hidl_is_oneway = (_hidl_flags & 1) != 0;
++                    if (_hidl_is_oneway) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    } else {
++                        _hidl_request.enforceInterface(IBase.kInterfaceName);
++                        ping();
++                        _hidl_reply.writeStatus(0);
++                        _hidl_reply.send();
++                        break;
++                    }
++                case 257049926:
++                    _hidl_is_oneway = (_hidl_flags & 1) != 0;
++                    if (_hidl_is_oneway) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    } else {
++                        _hidl_request.enforceInterface(IBase.kInterfaceName);
++                        DebugInfo _hidl_out_info = getDebugInfo();
++                        _hidl_reply.writeStatus(0);
++                        _hidl_out_info.writeToParcel(_hidl_reply);
++                        _hidl_reply.send();
++                        break;
++                    }
++                case 257120595:
++                    _hidl_index_0 = (_hidl_flags & 1) != 0 ? 1 : 0;
++                    if (_hidl_index_0 != 1) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    } else {
++                        _hidl_request.enforceInterface(IBase.kInterfaceName);
++                        notifySyspropsChanged();
++                        break;
++                    }
++                case 257250372:
++                    _hidl_index_0 = (_hidl_flags & 1) != 0 ? 1 : 0;
++                    if (_hidl_index_0 != 0) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    }
++                    break;
++            }
++        }
++    }
++}
+diff --git a/src/java/com/android/internal/telephony/somchook/ISomcHookIndication.java b/src/java/com/android/internal/telephony/somchook/ISomcHookIndication.java
+new file mode 100644
+index 000000000..0160a4932
+--- /dev/null
++++ b/src/java/com/android/internal/telephony/somchook/ISomcHookIndication.java
+@@ -0,0 +1,516 @@
++package com.android.internal.telephony.somchook;
++
++import android.hidl.base.V1_0.DebugInfo;
++import android.hidl.base.V1_0.IBase;
++import android.os.HidlSupport;
++import android.os.HwBinder;
++import android.os.HwBlob;
++import android.os.HwParcel;
++import android.os.IHwBinder;
++import android.os.IHwInterface;
++import android.os.NativeHandle;
++import android.os.RemoteException;
++import com.android.internal.telephony.uicc.AnswerToReset;
++import java.util.ArrayList;
++import java.util.Arrays;
++import java.util.Iterator;
++import java.util.Objects;
++
++public interface ISomcHookIndication extends IBase {
++    public static final String kInterfaceName = "vendor.somc.hardware.radio@1.0::ISomcHookIndication";
++
++    @Override // android.hidl.base.V1_0.IBase
++    IHwBinder asBinder();
++
++    @Override // android.hidl.base.V1_0.IBase
++    DebugInfo getDebugInfo() throws RemoteException;
++
++    @Override // android.hidl.base.V1_0.IBase
++    ArrayList<byte[]> getHashChain() throws RemoteException;
++
++    @Override // android.hidl.base.V1_0.IBase
++    ArrayList<String> interfaceChain() throws RemoteException;
++
++    @Override // android.hidl.base.V1_0.IBase
++    String interfaceDescriptor() throws RemoteException;
++
++    @Override // android.hidl.base.V1_0.IBase
++    boolean linkToDeath(IHwBinder.DeathRecipient deathRecipient, long j) throws RemoteException;
++
++    @Override // android.hidl.base.V1_0.IBase
++    void notifySyspropsChanged() throws RemoteException;
++
++    @Override // android.hidl.base.V1_0.IBase
++    void ping() throws RemoteException;
++
++    @Override // android.hidl.base.V1_0.IBase
++    void setHALInstrumentation() throws RemoteException;
++
++    void somcHookRaw(int i, ArrayList<Byte> arrayList) throws RemoteException;
++
++    @Override // android.hidl.base.V1_0.IBase
++    boolean unlinkToDeath(IHwBinder.DeathRecipient deathRecipient) throws RemoteException;
++
++    static ISomcHookIndication asInterface(IHwBinder binder) {
++        if (binder == null) {
++            return null;
++        }
++        IHwInterface iface = binder.queryLocalInterface(kInterfaceName);
++        if (iface != null && (iface instanceof ISomcHookIndication)) {
++            return (ISomcHookIndication) iface;
++        }
++        ISomcHookIndication proxy = new Proxy(binder);
++        try {
++            Iterator<String> it = proxy.interfaceChain().iterator();
++            while (it.hasNext()) {
++                String descriptor = it.next();
++                if (descriptor.equals(kInterfaceName)) {
++                    return proxy;
++                }
++            }
++        } catch (RemoteException e) {
++        }
++        return null;
++    }
++
++    static ISomcHookIndication castFrom(IHwInterface iface) {
++        if (iface == null) {
++            return null;
++        }
++        return asInterface(iface.asBinder());
++    }
++
++    static ISomcHookIndication getService(String serviceName, boolean retry) throws RemoteException {
++        return asInterface(HwBinder.getService(kInterfaceName, serviceName, retry));
++    }
++
++    static ISomcHookIndication getService(boolean retry) throws RemoteException {
++        return getService("default", retry);
++    }
++
++    static ISomcHookIndication getService(String serviceName) throws RemoteException {
++        return asInterface(HwBinder.getService(kInterfaceName, serviceName));
++    }
++
++    static ISomcHookIndication getService() throws RemoteException {
++        return getService("default");
++    }
++
++    public static final class Proxy implements ISomcHookIndication {
++        private IHwBinder mRemote;
++
++        public Proxy(IHwBinder remote) {
++            this.mRemote = (IHwBinder) Objects.requireNonNull(remote);
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookIndication, android.hidl.base.V1_0.IBase
++        public IHwBinder asBinder() {
++            return this.mRemote;
++        }
++
++        public String toString() {
++            try {
++                return interfaceDescriptor() + "@Proxy";
++            } catch (RemoteException e) {
++                return "[class or subclass of vendor.somc.hardware.radio@1.0::ISomcHookIndication]@Proxy";
++            }
++        }
++
++        public final boolean equals(Object other) {
++            return HidlSupport.interfacesEqual(this, other);
++        }
++
++        public final int hashCode() {
++            return asBinder().hashCode();
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookIndication
++        public void somcHookRaw(int type, ArrayList<Byte> data) throws RemoteException {
++            HwParcel _hidl_request = new HwParcel();
++            _hidl_request.writeInterfaceToken(ISomcHookIndication.kInterfaceName);
++            _hidl_request.writeInt32(type);
++            _hidl_request.writeInt8Vector(data);
++            HwParcel _hidl_reply = new HwParcel();
++            try {
++                this.mRemote.transact(1, _hidl_request, _hidl_reply, 1);
++                _hidl_request.releaseTemporaryStorage();
++            } finally {
++                _hidl_reply.release();
++            }
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookIndication, android.hidl.base.V1_0.IBase
++        public ArrayList<String> interfaceChain() throws RemoteException {
++            HwParcel _hidl_request = new HwParcel();
++            _hidl_request.writeInterfaceToken(IBase.kInterfaceName);
++            HwParcel _hidl_reply = new HwParcel();
++            try {
++                this.mRemote.transact(256067662, _hidl_request, _hidl_reply, 0);
++                _hidl_reply.verifySuccess();
++                _hidl_request.releaseTemporaryStorage();
++                ArrayList<String> _hidl_out_descriptors = _hidl_reply.readStringVector();
++                return _hidl_out_descriptors;
++            } finally {
++                _hidl_reply.release();
++            }
++        }
++        
++        @Override
++        public void debug(NativeHandle fd, ArrayList<String> options)
++                throws RemoteException {
++            HwParcel _hidl_request = new HwParcel();
++            _hidl_request.writeInterfaceToken(IBase.kInterfaceName);
++            _hidl_request.writeNativeHandle(fd);
++            _hidl_request.writeStringVector(options);
++
++            HwParcel _hidl_reply = new HwParcel();
++            try {
++                mRemote.transact(256131655, _hidl_request, _hidl_reply, 0);
++                _hidl_reply.verifySuccess();
++                _hidl_request.releaseTemporaryStorage();
++            } finally {
++                _hidl_reply.release();
++            }
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookIndication, android.hidl.base.V1_0.IBase
++        public String interfaceDescriptor() throws RemoteException {
++            HwParcel _hidl_request = new HwParcel();
++            _hidl_request.writeInterfaceToken(IBase.kInterfaceName);
++            HwParcel _hidl_reply = new HwParcel();
++            try {
++                this.mRemote.transact(256136003, _hidl_request, _hidl_reply, 0);
++                _hidl_reply.verifySuccess();
++                _hidl_request.releaseTemporaryStorage();
++                String _hidl_out_descriptor = _hidl_reply.readString();
++                return _hidl_out_descriptor;
++            } finally {
++                _hidl_reply.release();
++            }
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookIndication, android.hidl.base.V1_0.IBase
++        public ArrayList<byte[]> getHashChain() throws RemoteException {
++            HwParcel _hidl_request = new HwParcel();
++            _hidl_request.writeInterfaceToken(IBase.kInterfaceName);
++            HwParcel _hidl_reply = new HwParcel();
++            try {
++                int _hidl_index_0 = 0;
++                this.mRemote.transact(256398152, _hidl_request, _hidl_reply, 0);
++                _hidl_reply.verifySuccess();
++                _hidl_request.releaseTemporaryStorage();
++                ArrayList<byte[]> _hidl_out_hashchain = new ArrayList<>();
++                HwBlob _hidl_blob = _hidl_reply.readBuffer(16L);
++                int _hidl_vec_size = _hidl_blob.getInt32(8L);
++                HwBlob childBlob = _hidl_reply.readEmbeddedBuffer(_hidl_vec_size * 32, _hidl_blob.handle(), 0L, true);
++                _hidl_out_hashchain.clear();
++                while (true) {
++                    int _hidl_index_02 = _hidl_index_0;
++                    if (_hidl_index_02 >= _hidl_vec_size) {
++                        return _hidl_out_hashchain;
++                    }
++                    byte[] _hidl_vec_element = new byte[32];
++                    long _hidl_array_offset_1 = _hidl_index_02 * 32;
++                    childBlob.copyToInt8Array(_hidl_array_offset_1, _hidl_vec_element, 32);
++                    _hidl_out_hashchain.add(_hidl_vec_element);
++                    _hidl_index_0 = _hidl_index_02 + 1;
++                }
++            } finally {
++                _hidl_reply.release();
++            }
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookIndication, android.hidl.base.V1_0.IBase
++        public void setHALInstrumentation() throws RemoteException {
++            HwParcel _hidl_request = new HwParcel();
++            _hidl_request.writeInterfaceToken(IBase.kInterfaceName);
++            HwParcel _hidl_reply = new HwParcel();
++            try {
++                this.mRemote.transact(256462420, _hidl_request, _hidl_reply, 1);
++                _hidl_request.releaseTemporaryStorage();
++            } finally {
++                _hidl_reply.release();
++            }
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookIndication, android.hidl.base.V1_0.IBase
++        public boolean linkToDeath(IHwBinder.DeathRecipient recipient, long cookie) throws RemoteException {
++            return this.mRemote.linkToDeath(recipient, cookie);
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookIndication, android.hidl.base.V1_0.IBase
++        public void ping() throws RemoteException {
++            HwParcel _hidl_request = new HwParcel();
++            _hidl_request.writeInterfaceToken(IBase.kInterfaceName);
++            HwParcel _hidl_reply = new HwParcel();
++            try {
++                this.mRemote.transact(256921159, _hidl_request, _hidl_reply, 0);
++                _hidl_reply.verifySuccess();
++                _hidl_request.releaseTemporaryStorage();
++            } finally {
++                _hidl_reply.release();
++            }
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookIndication, android.hidl.base.V1_0.IBase
++        public DebugInfo getDebugInfo() throws RemoteException {
++            HwParcel _hidl_request = new HwParcel();
++            _hidl_request.writeInterfaceToken(IBase.kInterfaceName);
++            HwParcel _hidl_reply = new HwParcel();
++            try {
++                this.mRemote.transact(257049926, _hidl_request, _hidl_reply, 0);
++                _hidl_reply.verifySuccess();
++                _hidl_request.releaseTemporaryStorage();
++                DebugInfo _hidl_out_info = new DebugInfo();
++                _hidl_out_info.readFromParcel(_hidl_reply);
++                return _hidl_out_info;
++            } finally {
++                _hidl_reply.release();
++            }
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookIndication, android.hidl.base.V1_0.IBase
++        public void notifySyspropsChanged() throws RemoteException {
++            HwParcel _hidl_request = new HwParcel();
++            _hidl_request.writeInterfaceToken(IBase.kInterfaceName);
++            HwParcel _hidl_reply = new HwParcel();
++            try {
++                this.mRemote.transact(257120595, _hidl_request, _hidl_reply, 1);
++                _hidl_request.releaseTemporaryStorage();
++            } finally {
++                _hidl_reply.release();
++            }
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookIndication, android.hidl.base.V1_0.IBase
++        public boolean unlinkToDeath(IHwBinder.DeathRecipient recipient) throws RemoteException {
++            return this.mRemote.unlinkToDeath(recipient);
++        }
++    }
++
++    public static abstract class Stub extends HwBinder implements ISomcHookIndication {
++        @Override // com.android.internal.telephony.somchook.ISomcHookIndication, android.hidl.base.V1_0.IBase
++        public IHwBinder asBinder() {
++            return this;
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookIndication, android.hidl.base.V1_0.IBase
++        public final ArrayList<String> interfaceChain() {
++            return new ArrayList<>(Arrays.asList(ISomcHookIndication.kInterfaceName, IBase.kInterfaceName));
++        }
++        
++        @Override
++        public final void debug(NativeHandle fd, ArrayList<String> options) {
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookIndication, android.hidl.base.V1_0.IBase
++        public final String interfaceDescriptor() {
++            return ISomcHookIndication.kInterfaceName;
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookIndication, android.hidl.base.V1_0.IBase
++        public final ArrayList<byte[]> getHashChain() {
++            return new ArrayList<>(Arrays.asList(new byte[]{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, new byte[]{-67, -38, -74, 24, 77, 122, 52, 109, -90, -96, 125, -64, -126, -116, -15, -102, 105, 111, 76, -86, 54, 17, -59, 31, 46, 20, 86, 90, 20, -76, 15, -39}));
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookIndication, android.hidl.base.V1_0.IBase
++        public final void setHALInstrumentation() {
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookIndication, android.hidl.base.V1_0.IBase
++        public final boolean linkToDeath(IHwBinder.DeathRecipient recipient, long cookie) {
++            return true;
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookIndication, android.hidl.base.V1_0.IBase
++        public final void ping() {
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookIndication, android.hidl.base.V1_0.IBase
++        public final DebugInfo getDebugInfo() {
++            DebugInfo info = new DebugInfo();
++            info.pid = HidlSupport.getPidIfSharable();
++            info.ptr = 0L;
++            info.arch = 0;
++            return info;
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookIndication, android.hidl.base.V1_0.IBase
++        public final void notifySyspropsChanged() {
++            HwBinder.enableInstrumentation();
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookIndication, android.hidl.base.V1_0.IBase
++        public final boolean unlinkToDeath(IHwBinder.DeathRecipient recipient) {
++            return true;
++        }
++
++        public IHwInterface queryLocalInterface(String descriptor) {
++            if (ISomcHookIndication.kInterfaceName.equals(descriptor)) {
++                return this;
++            }
++            return null;
++        }
++
++        public void registerAsService(String serviceName) throws RemoteException {
++            registerService(serviceName);
++        }
++
++        public String toString() {
++            return interfaceDescriptor() + "@Stub";
++        }
++
++        public void onTransact(int _hidl_code, HwParcel _hidl_request, HwParcel _hidl_reply, int _hidl_flags) throws RemoteException {
++            boolean _hidl_is_oneway;
++            int _hidl_index_0 = 0;
++            switch (_hidl_code) {
++                case 1:
++                    _hidl_index_0 = (_hidl_flags & 1) != 0 ? 1 : 0;
++                    if (_hidl_index_0 != 1) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    } else {
++                        _hidl_request.enforceInterface(ISomcHookIndication.kInterfaceName);
++                        int type = _hidl_request.readInt32();
++                        ArrayList<Byte> data = _hidl_request.readInt8Vector();
++                        somcHookRaw(type, data);
++                        break;
++                    }
++                case 256067662:
++                    _hidl_is_oneway = (_hidl_flags & 1) != 0;
++                    if (_hidl_is_oneway) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    } else {
++                        _hidl_request.enforceInterface(IBase.kInterfaceName);
++                        ArrayList<String> _hidl_out_descriptors = interfaceChain();
++                        _hidl_reply.writeStatus(0);
++                        _hidl_reply.writeStringVector(_hidl_out_descriptors);
++                        _hidl_reply.send();
++                        break;
++                    }
++                case 256131655:
++                    _hidl_is_oneway = (_hidl_flags & 1) != 0;
++                    if (_hidl_is_oneway) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    } else {
++                        _hidl_request.enforceInterface(IBase.kInterfaceName);
++                        NativeHandle fd = _hidl_request.readNativeHandle();
++                        ArrayList<String> options = _hidl_request.readStringVector();
++                        debug(fd, options);
++                        _hidl_reply.writeStatus(0);
++                        _hidl_reply.send();
++                        break;
++                    }
++                case 256136003:
++                    _hidl_is_oneway = (_hidl_flags & 1) != 0;
++                    if (_hidl_is_oneway) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    } else {
++                        _hidl_request.enforceInterface(IBase.kInterfaceName);
++                        String _hidl_out_descriptor = interfaceDescriptor();
++                        _hidl_reply.writeStatus(0);
++                        _hidl_reply.writeString(_hidl_out_descriptor);
++                        _hidl_reply.send();
++                        break;
++                    }
++                case 256398152:
++                    _hidl_is_oneway = (_hidl_flags & 1) != 0;
++                    if (_hidl_is_oneway) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    } else {
++                        _hidl_request.enforceInterface(IBase.kInterfaceName);
++                        ArrayList<byte[]> _hidl_out_hashchain = getHashChain();
++                        _hidl_reply.writeStatus(0);
++                        HwBlob _hidl_blob = new HwBlob(16);
++                        int _hidl_vec_size = _hidl_out_hashchain.size();
++                        _hidl_blob.putInt32(8L, _hidl_vec_size);
++                        _hidl_blob.putBool(12L, false);
++                        HwBlob childBlob = new HwBlob(_hidl_vec_size * 32);
++                        while (_hidl_index_0 < _hidl_vec_size) {
++                            long _hidl_array_offset_1 = _hidl_index_0 * 32;
++                            childBlob.putInt8Array(_hidl_array_offset_1, _hidl_out_hashchain.get(_hidl_index_0));
++                            _hidl_index_0++;
++                        }
++                        _hidl_blob.putBlob(0L, childBlob);
++                        _hidl_reply.writeBuffer(_hidl_blob);
++                        _hidl_reply.send();
++                        break;
++                    }
++                case 256462420:
++                    _hidl_index_0 = (_hidl_flags & 1) != 0 ? 1 : 0;
++                    if (_hidl_index_0 != 1) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    } else {
++                        _hidl_request.enforceInterface(IBase.kInterfaceName);
++                        setHALInstrumentation();
++                        break;
++                    }
++                case 256660548:
++                    _hidl_index_0 = (_hidl_flags & 1) != 0 ? 1 : 0;
++                    if (_hidl_index_0 != 0) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    }
++                    break;
++                case 256921159:
++                    _hidl_is_oneway = (_hidl_flags & 1) != 0;
++                    if (_hidl_is_oneway) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    } else {
++                        _hidl_request.enforceInterface(IBase.kInterfaceName);
++                        ping();
++                        _hidl_reply.writeStatus(0);
++                        _hidl_reply.send();
++                        break;
++                    }
++                case 257049926:
++                    _hidl_is_oneway = (_hidl_flags & 1) != 0;
++                    if (_hidl_is_oneway) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    } else {
++                        _hidl_request.enforceInterface(IBase.kInterfaceName);
++                        DebugInfo _hidl_out_info = getDebugInfo();
++                        _hidl_reply.writeStatus(0);
++                        _hidl_out_info.writeToParcel(_hidl_reply);
++                        _hidl_reply.send();
++                        break;
++                    }
++                case 257120595:
++                    _hidl_index_0 = (_hidl_flags & 1) != 0 ? 1 : 0;
++                    if (_hidl_index_0 != 1) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    } else {
++                        _hidl_request.enforceInterface(IBase.kInterfaceName);
++                        notifySyspropsChanged();
++                        break;
++                    }
++                case 257250372:
++                    _hidl_index_0 = (_hidl_flags & 1) != 0 ? 1 : 0;
++                    if (_hidl_index_0 != 0) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    }
++                    break;
++            }
++        }
++    }
++}
+diff --git a/src/java/com/android/internal/telephony/somchook/ISomcHookResponse.java b/src/java/com/android/internal/telephony/somchook/ISomcHookResponse.java
+new file mode 100644
+index 000000000..7a2389ecf
+--- /dev/null
++++ b/src/java/com/android/internal/telephony/somchook/ISomcHookResponse.java
+@@ -0,0 +1,517 @@
++package com.android.internal.telephony.somchook;
++
++import android.hardware.radio.V1_0.RadioResponseInfo;
++import android.hidl.base.V1_0.DebugInfo;
++import android.hidl.base.V1_0.IBase;
++import android.os.HidlSupport;
++import android.os.HwBinder;
++import android.os.HwBlob;
++import android.os.HwParcel;
++import android.os.IHwBinder;
++import android.os.IHwInterface;
++import android.os.NativeHandle;
++import android.os.RemoteException;
++import java.util.ArrayList;
++import java.util.Arrays;
++import java.util.Iterator;
++import java.util.Objects;
++
++public interface ISomcHookResponse extends IBase {
++    public static final String kInterfaceName = "vendor.somc.hardware.radio@1.0::ISomcHookResponse";
++
++    @Override // android.hidl.base.V1_0.IBase
++    IHwBinder asBinder();
++
++    @Override // android.hidl.base.V1_0.IBase
++    DebugInfo getDebugInfo() throws RemoteException;
++
++    @Override // android.hidl.base.V1_0.IBase
++    ArrayList<byte[]> getHashChain() throws RemoteException;
++
++    @Override // android.hidl.base.V1_0.IBase
++    ArrayList<String> interfaceChain() throws RemoteException;
++
++    @Override // android.hidl.base.V1_0.IBase
++    String interfaceDescriptor() throws RemoteException;
++
++    @Override // android.hidl.base.V1_0.IBase
++    boolean linkToDeath(IHwBinder.DeathRecipient deathRecipient, long j) throws RemoteException;
++
++    @Override // android.hidl.base.V1_0.IBase
++    void notifySyspropsChanged() throws RemoteException;
++
++    @Override // android.hidl.base.V1_0.IBase
++    void ping() throws RemoteException;
++
++    void sendSomcRequestRawResponse(RadioResponseInfo radioResponseInfo, ArrayList<Byte> arrayList) throws RemoteException;
++
++    @Override // android.hidl.base.V1_0.IBase
++    void setHALInstrumentation() throws RemoteException;
++
++    @Override // android.hidl.base.V1_0.IBase
++    boolean unlinkToDeath(IHwBinder.DeathRecipient deathRecipient) throws RemoteException;
++
++    static ISomcHookResponse asInterface(IHwBinder binder) {
++        if (binder == null) {
++            return null;
++        }
++        IHwInterface iface = binder.queryLocalInterface(kInterfaceName);
++        if (iface != null && (iface instanceof ISomcHookResponse)) {
++            return (ISomcHookResponse) iface;
++        }
++        ISomcHookResponse proxy = new Proxy(binder);
++        try {
++            Iterator<String> it = proxy.interfaceChain().iterator();
++            while (it.hasNext()) {
++                String descriptor = it.next();
++                if (descriptor.equals(kInterfaceName)) {
++                    return proxy;
++                }
++            }
++        } catch (RemoteException e) {
++        }
++        return null;
++    }
++
++    static ISomcHookResponse castFrom(IHwInterface iface) {
++        if (iface == null) {
++            return null;
++        }
++        return asInterface(iface.asBinder());
++    }
++
++    static ISomcHookResponse getService(String serviceName, boolean retry) throws RemoteException {
++        return asInterface(HwBinder.getService(kInterfaceName, serviceName, retry));
++    }
++
++    static ISomcHookResponse getService(boolean retry) throws RemoteException {
++        return getService("default", retry);
++    }
++
++    static ISomcHookResponse getService(String serviceName) throws RemoteException {
++        return asInterface(HwBinder.getService(kInterfaceName, serviceName));
++    }
++
++    static ISomcHookResponse getService() throws RemoteException {
++        return getService("default");
++    }
++
++    public static final class Proxy implements ISomcHookResponse {
++        private IHwBinder mRemote;
++
++        public Proxy(IHwBinder remote) {
++            this.mRemote = (IHwBinder) Objects.requireNonNull(remote);
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookResponse, android.hidl.base.V1_0.IBase
++        public IHwBinder asBinder() {
++            return this.mRemote;
++        }
++
++        public String toString() {
++            try {
++                return interfaceDescriptor() + "@Proxy";
++            } catch (RemoteException e) {
++                return "[class or subclass of vendor.somc.hardware.radio@1.0::ISomcHookResponse]@Proxy";
++            }
++        }
++
++        public final boolean equals(Object other) {
++            return HidlSupport.interfacesEqual(this, other);
++        }
++
++        public final int hashCode() {
++            return asBinder().hashCode();
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookResponse
++        public void sendSomcRequestRawResponse(RadioResponseInfo info, ArrayList<Byte> data) throws RemoteException {
++            HwParcel _hidl_request = new HwParcel();
++            _hidl_request.writeInterfaceToken(ISomcHookResponse.kInterfaceName);
++            info.writeToParcel(_hidl_request);
++            _hidl_request.writeInt8Vector(data);
++            HwParcel _hidl_reply = new HwParcel();
++            try {
++                this.mRemote.transact(1, _hidl_request, _hidl_reply, 1);
++                _hidl_request.releaseTemporaryStorage();
++            } finally {
++                _hidl_reply.release();
++            }
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookResponse, android.hidl.base.V1_0.IBase
++        public ArrayList<String> interfaceChain() throws RemoteException {
++            HwParcel _hidl_request = new HwParcel();
++            _hidl_request.writeInterfaceToken(IBase.kInterfaceName);
++            HwParcel _hidl_reply = new HwParcel();
++            try {
++                this.mRemote.transact(256067662, _hidl_request, _hidl_reply, 0);
++                _hidl_reply.verifySuccess();
++                _hidl_request.releaseTemporaryStorage();
++                ArrayList<String> _hidl_out_descriptors = _hidl_reply.readStringVector();
++                return _hidl_out_descriptors;
++            } finally {
++                _hidl_reply.release();
++            }
++        }
++        
++        @Override
++        public void debug(NativeHandle fd, ArrayList<String> options)
++                throws RemoteException {
++            HwParcel _hidl_request = new HwParcel();
++            _hidl_request.writeInterfaceToken(IBase.kInterfaceName);
++            _hidl_request.writeNativeHandle(fd);
++            _hidl_request.writeStringVector(options);
++
++            HwParcel _hidl_reply = new HwParcel();
++            try {
++                this.mRemote.transact(256131655, _hidl_request, _hidl_reply, 0);
++                _hidl_reply.verifySuccess();
++                _hidl_request.releaseTemporaryStorage();
++            } finally {
++                _hidl_reply.release();
++            }
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookResponse, android.hidl.base.V1_0.IBase
++        public String interfaceDescriptor() throws RemoteException {
++            HwParcel _hidl_request = new HwParcel();
++            _hidl_request.writeInterfaceToken(IBase.kInterfaceName);
++            HwParcel _hidl_reply = new HwParcel();
++            try {
++                this.mRemote.transact(256136003, _hidl_request, _hidl_reply, 0);
++                _hidl_reply.verifySuccess();
++                _hidl_request.releaseTemporaryStorage();
++                String _hidl_out_descriptor = _hidl_reply.readString();
++                return _hidl_out_descriptor;
++            } finally {
++                _hidl_reply.release();
++            }
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookResponse, android.hidl.base.V1_0.IBase
++        public ArrayList<byte[]> getHashChain() throws RemoteException {
++            HwParcel _hidl_request = new HwParcel();
++            _hidl_request.writeInterfaceToken(IBase.kInterfaceName);
++            HwParcel _hidl_reply = new HwParcel();
++            try {
++                int _hidl_index_0 = 0;
++                this.mRemote.transact(256398152, _hidl_request, _hidl_reply, 0);
++                _hidl_reply.verifySuccess();
++                _hidl_request.releaseTemporaryStorage();
++                ArrayList<byte[]> _hidl_out_hashchain = new ArrayList<>();
++                HwBlob _hidl_blob = _hidl_reply.readBuffer(16L);
++                int _hidl_vec_size = _hidl_blob.getInt32(8L);
++                HwBlob childBlob = _hidl_reply.readEmbeddedBuffer(_hidl_vec_size * 32, _hidl_blob.handle(), 0L, true);
++                _hidl_out_hashchain.clear();
++                while (true) {
++                    int _hidl_index_02 = _hidl_index_0;
++                    if (_hidl_index_02 >= _hidl_vec_size) {
++                        return _hidl_out_hashchain;
++                    }
++                    byte[] _hidl_vec_element = new byte[32];
++                    long _hidl_array_offset_1 = _hidl_index_02 * 32;
++                    childBlob.copyToInt8Array(_hidl_array_offset_1, _hidl_vec_element, 32);
++                    _hidl_out_hashchain.add(_hidl_vec_element);
++                    _hidl_index_0 = _hidl_index_02 + 1;
++                }
++            } finally {
++                _hidl_reply.release();
++            }
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookResponse, android.hidl.base.V1_0.IBase
++        public void setHALInstrumentation() throws RemoteException {
++            HwParcel _hidl_request = new HwParcel();
++            _hidl_request.writeInterfaceToken(IBase.kInterfaceName);
++            HwParcel _hidl_reply = new HwParcel();
++            try {
++                this.mRemote.transact(256462420, _hidl_request, _hidl_reply, 1);
++                _hidl_request.releaseTemporaryStorage();
++            } finally {
++                _hidl_reply.release();
++            }
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookResponse, android.hidl.base.V1_0.IBase
++        public boolean linkToDeath(IHwBinder.DeathRecipient recipient, long cookie) throws RemoteException {
++            return this.mRemote.linkToDeath(recipient, cookie);
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookResponse, android.hidl.base.V1_0.IBase
++        public void ping() throws RemoteException {
++            HwParcel _hidl_request = new HwParcel();
++            _hidl_request.writeInterfaceToken(IBase.kInterfaceName);
++            HwParcel _hidl_reply = new HwParcel();
++            try {
++                this.mRemote.transact(256921159, _hidl_request, _hidl_reply, 0);
++                _hidl_reply.verifySuccess();
++                _hidl_request.releaseTemporaryStorage();
++            } finally {
++                _hidl_reply.release();
++            }
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookResponse, android.hidl.base.V1_0.IBase
++        public DebugInfo getDebugInfo() throws RemoteException {
++            HwParcel _hidl_request = new HwParcel();
++            _hidl_request.writeInterfaceToken(IBase.kInterfaceName);
++            HwParcel _hidl_reply = new HwParcel();
++            try {
++                this.mRemote.transact(257049926, _hidl_request, _hidl_reply, 0);
++                _hidl_reply.verifySuccess();
++                _hidl_request.releaseTemporaryStorage();
++                DebugInfo _hidl_out_info = new DebugInfo();
++                _hidl_out_info.readFromParcel(_hidl_reply);
++                return _hidl_out_info;
++            } finally {
++                _hidl_reply.release();
++            }
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookResponse, android.hidl.base.V1_0.IBase
++        public void notifySyspropsChanged() throws RemoteException {
++            HwParcel _hidl_request = new HwParcel();
++            _hidl_request.writeInterfaceToken(IBase.kInterfaceName);
++            HwParcel _hidl_reply = new HwParcel();
++            try {
++                this.mRemote.transact(257120595, _hidl_request, _hidl_reply, 1);
++                _hidl_request.releaseTemporaryStorage();
++            } finally {
++                _hidl_reply.release();
++            }
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookResponse, android.hidl.base.V1_0.IBase
++        public boolean unlinkToDeath(IHwBinder.DeathRecipient recipient) throws RemoteException {
++            return this.mRemote.unlinkToDeath(recipient);
++        }
++    }
++
++    public static abstract class Stub extends HwBinder implements ISomcHookResponse {
++        @Override // com.android.internal.telephony.somchook.ISomcHookResponse, android.hidl.base.V1_0.IBase
++        public IHwBinder asBinder() {
++            return this;
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookResponse, android.hidl.base.V1_0.IBase
++        public final ArrayList<String> interfaceChain() {
++            return new ArrayList<>(Arrays.asList(ISomcHookResponse.kInterfaceName, IBase.kInterfaceName));
++        }
++        
++        @Override
++        public final void debug(NativeHandle fd, ArrayList<String> options) {
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookResponse, android.hidl.base.V1_0.IBase
++        public final String interfaceDescriptor() {
++            return ISomcHookResponse.kInterfaceName;
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookResponse, android.hidl.base.V1_0.IBase
++        public final ArrayList<byte[]> getHashChain() {
++            return new ArrayList<>(Arrays.asList(new byte[]{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, new byte[]{-67, -38, -74, 24, 77, 122, 52, 109, -90, -96, 125, -64, -126, -116, -15, -102, 105, 111, 76, -86, 54, 17, -59, 31, 46, 20, 86, 90, 20, -76, 15, -39}));
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookResponse, android.hidl.base.V1_0.IBase
++        public final void setHALInstrumentation() {
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookResponse, android.hidl.base.V1_0.IBase
++        public final boolean linkToDeath(IHwBinder.DeathRecipient recipient, long cookie) {
++            return true;
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookResponse, android.hidl.base.V1_0.IBase
++        public final void ping() {
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookResponse, android.hidl.base.V1_0.IBase
++        public final DebugInfo getDebugInfo() {
++            DebugInfo info = new DebugInfo();
++            info.pid = HidlSupport.getPidIfSharable();
++            info.ptr = 0L;
++            info.arch = 0;
++            return info;
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookResponse, android.hidl.base.V1_0.IBase
++        public final void notifySyspropsChanged() {
++            HwBinder.enableInstrumentation();
++        }
++
++        @Override // com.android.internal.telephony.somchook.ISomcHookResponse, android.hidl.base.V1_0.IBase
++        public final boolean unlinkToDeath(IHwBinder.DeathRecipient recipient) {
++            return true;
++        }
++
++        public IHwInterface queryLocalInterface(String descriptor) {
++            if (ISomcHookResponse.kInterfaceName.equals(descriptor)) {
++                return this;
++            }
++            return null;
++        }
++
++        public void registerAsService(String serviceName) throws RemoteException {
++            registerService(serviceName);
++        }
++
++        public String toString() {
++            return interfaceDescriptor() + "@Stub";
++        }
++
++        public void onTransact(int _hidl_code, HwParcel _hidl_request, HwParcel _hidl_reply, int _hidl_flags) throws RemoteException {
++            boolean _hidl_is_oneway;
++            int _hidl_index_0 = 0;
++            switch (_hidl_code) {
++                case 1:
++                    _hidl_index_0 = (_hidl_flags & 1) != 0 ? 1 : 0;
++                    if (_hidl_index_0 != 1) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    } else {
++                        _hidl_request.enforceInterface(ISomcHookResponse.kInterfaceName);
++                        RadioResponseInfo info = new RadioResponseInfo();
++                        info.readFromParcel(_hidl_request);
++                        ArrayList<Byte> data = _hidl_request.readInt8Vector();
++                        sendSomcRequestRawResponse(info, data);
++                        break;
++                    }
++                case 256067662:
++                    _hidl_is_oneway = (_hidl_flags & 1) != 0;
++                    if (_hidl_is_oneway) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    } else {
++                        _hidl_request.enforceInterface(IBase.kInterfaceName);
++                        ArrayList<String> _hidl_out_descriptors = interfaceChain();
++                        _hidl_reply.writeStatus(0);
++                        _hidl_reply.writeStringVector(_hidl_out_descriptors);
++                        _hidl_reply.send();
++                        break;
++                    }
++                case 256131655:
++                    _hidl_is_oneway = (_hidl_flags & 1) != 0;
++                    if (_hidl_is_oneway) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    } else {
++                        _hidl_request.enforceInterface(IBase.kInterfaceName);
++                        NativeHandle fd = _hidl_request.readNativeHandle();
++                        ArrayList<String> options = _hidl_request.readStringVector();
++                        debug(fd, options);
++                        _hidl_reply.writeStatus(0);
++                        _hidl_reply.send();
++                        break;
++                    }
++                case 256136003:
++                    _hidl_is_oneway = (_hidl_flags & 1) != 0;
++                    if (_hidl_is_oneway) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    } else {
++                        _hidl_request.enforceInterface(IBase.kInterfaceName);
++                        String _hidl_out_descriptor = interfaceDescriptor();
++                        _hidl_reply.writeStatus(0);
++                        _hidl_reply.writeString(_hidl_out_descriptor);
++                        _hidl_reply.send();
++                        break;
++                    }
++                case 256398152:
++                    _hidl_is_oneway = (_hidl_flags & 1) != 0;
++                    if (_hidl_is_oneway) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    } else {
++                        _hidl_request.enforceInterface(IBase.kInterfaceName);
++                        ArrayList<byte[]> _hidl_out_hashchain = getHashChain();
++                        _hidl_reply.writeStatus(0);
++                        HwBlob _hidl_blob = new HwBlob(16);
++                        int _hidl_vec_size = _hidl_out_hashchain.size();
++                        _hidl_blob.putInt32(8L, _hidl_vec_size);
++                        _hidl_blob.putBool(12L, false);
++                        HwBlob childBlob = new HwBlob(_hidl_vec_size * 32);
++                        while (_hidl_index_0 < _hidl_vec_size) {
++                            long _hidl_array_offset_1 = _hidl_index_0 * 32;
++                            childBlob.putInt8Array(_hidl_array_offset_1, _hidl_out_hashchain.get(_hidl_index_0));
++                            _hidl_index_0++;
++                        }
++                        _hidl_blob.putBlob(0L, childBlob);
++                        _hidl_reply.writeBuffer(_hidl_blob);
++                        _hidl_reply.send();
++                        break;
++                    }
++                case 256462420:
++                    _hidl_index_0 = (_hidl_flags & 1) != 0 ? 1 : 0;
++                    if (_hidl_index_0 != 1) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    } else {
++                        _hidl_request.enforceInterface(IBase.kInterfaceName);
++                        setHALInstrumentation();
++                        break;
++                    }
++                case 256660548:
++                    _hidl_index_0 = (_hidl_flags & 1) != 0 ? 1 : 0;
++                    if (_hidl_index_0 != 0) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    }
++                    break;
++                case 256921159:
++                    _hidl_is_oneway = (_hidl_flags & 1) != 0;
++                    if (_hidl_is_oneway) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    } else {
++                        _hidl_request.enforceInterface(IBase.kInterfaceName);
++                        ping();
++                        _hidl_reply.writeStatus(0);
++                        _hidl_reply.send();
++                        break;
++                    }
++                case 257049926:
++                    _hidl_is_oneway = (_hidl_flags & 1) != 0;
++                    if (_hidl_is_oneway) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    } else {
++                        _hidl_request.enforceInterface(IBase.kInterfaceName);
++                        DebugInfo _hidl_out_info = getDebugInfo();
++                        _hidl_reply.writeStatus(0);
++                        _hidl_out_info.writeToParcel(_hidl_reply);
++                        _hidl_reply.send();
++                        break;
++                    }
++                case 257120595:
++                    _hidl_index_0 = (_hidl_flags & 1) != 0 ? 1 : 0;
++                    if (_hidl_index_0 != 1) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    } else {
++                        _hidl_request.enforceInterface(IBase.kInterfaceName);
++                        notifySyspropsChanged();
++                        break;
++                    }
++                case 257250372:
++                    _hidl_index_0 = (_hidl_flags & 1) != 0 ? 1 : 0;
++                    if (_hidl_index_0 != 0) {
++                        _hidl_reply.writeStatus(Integer.MIN_VALUE);
++                        _hidl_reply.send();
++                        break;
++                    }
++                    break;
++            }
++        }
++    }
++}
