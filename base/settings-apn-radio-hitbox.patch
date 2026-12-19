@@ -1,0 +1,68 @@
+# PWD: packages/apps/Settings
+#
+# APN list: make the whole square at the end of each row select the APN, not only the small radio
+# button. The rest of the row still opens the APN for editing.
+#
+diff --git a/res/layout/apn_preference_layout.xml b/res/layout/apn_preference_layout.xml
+index fa98d88e2f..e16e749a8f 100644
+--- a/res/layout/apn_preference_layout.xml
++++ b/res/layout/apn_preference_layout.xml
+@@ -19,7 +19,6 @@
+     android:layout_width="match_parent"
+     android:layout_height="wrap_content"
+     android:paddingStart="?android:attr/listPreferredItemPaddingStart"
+-    android:paddingEnd="?android:attr/listPreferredItemPaddingEnd"
+     android:minHeight="?android:attr/listPreferredItemHeight"
+     android:gravity="center_vertical">
+ 
+@@ -52,13 +51,24 @@
+ 
+     </RelativeLayout>
+ 
+-    <RadioButton
+-        android:id="@+id/apn_radiobutton"
+-        android:layout_width="wrap_content"
+-        android:layout_height="wrap_content"
+-        android:layout_marginStart="8dip"
+-        android:layout_marginEnd="8dip"
+-        android:layout_gravity="center_vertical"
+-        android:clickable="true" />
++    <!-- The whole square at the end of the row selects the APN, not only the small button -->
++    <FrameLayout
++        android:id="@+id/apn_radio_area"
++        android:layout_width="72dip"
++        android:layout_height="match_parent"
++        android:minHeight="?android:attr/listPreferredItemHeight"
++        android:clickable="true"
++        android:focusable="true"
++        android:background="?android:attr/selectableItemBackground">
++
++        <RadioButton
++            android:id="@+id/apn_radiobutton"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:layout_gravity="center"
++            android:clickable="false"
++            android:focusable="false" />
++
++    </FrameLayout>
+ 
+ </LinearLayout>
+diff --git a/src/com/android/settings/network/ApnPreference.java b/src/com/android/settings/network/ApnPreference.java
+index f039539889..efb56af041 100755
+--- a/src/com/android/settings/network/ApnPreference.java
++++ b/src/com/android/settings/network/ApnPreference.java
+@@ -62,8 +62,13 @@ public class ApnPreference extends Preference implements CompoundButton.OnChecke
+         super.onBindViewHolder(view);
+ 
+         View widget = view.findViewById(R.id.apn_radiobutton);
++        View radioArea = view.findViewById(R.id.apn_radio_area);
+         if ((widget != null) && widget instanceof RadioButton) {
+             RadioButton rb = (RadioButton) widget;
++            if (radioArea != null) {
++                radioArea.setVisibility(mSelectable ? View.VISIBLE : View.GONE);
++                radioArea.setOnClickListener(v -> rb.setChecked(true));
++            }
+             if (mSelectable) {
+                 rb.setOnCheckedChangeListener(this);
+ 
