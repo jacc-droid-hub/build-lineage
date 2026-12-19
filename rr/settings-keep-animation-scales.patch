@@ -1,0 +1,49 @@
+# PWD: packages/apps/Settings
+#
+# Developer options: turning them off no longer resets the window, transition and animator
+# scales to 1x, so a device default (0.5x on our devices) or the user's choice survives.
+# RR-Q's counterpart of the reset part of lineage/settings-slider-for-animation-scales (RR
+# already has the slider).
+
+diff --git a/src/com/android/settings/development/AnimatorDurationScalePreferenceController.java b/src/com/android/settings/development/AnimatorDurationScalePreferenceController.java
+index 0ea40148b2..8cebdba786 100644
+--- a/src/com/android/settings/development/AnimatorDurationScalePreferenceController.java
++++ b/src/com/android/settings/development/AnimatorDurationScalePreferenceController.java
+@@ -73,7 +73,8 @@ public class AnimatorDurationScalePreferenceController extends DeveloperOptionsP
+     @Override
+     protected void onDeveloperOptionsSwitchDisabled() {
+         super.onDeveloperOptionsSwitchDisabled();
+-        writeAnimationScaleOption(null);
++        // Keep the chosen scale: the device default may not be 1x, and resetting it
++        // would undo the user's choice just for hiding developer options.
+     }
+ 
+     private void writeAnimationScaleOption(Object newValue) {
+diff --git a/src/com/android/settings/development/TransitionAnimationScalePreferenceController.java b/src/com/android/settings/development/TransitionAnimationScalePreferenceController.java
+index c00d78c815..66aa2e56fd 100644
+--- a/src/com/android/settings/development/TransitionAnimationScalePreferenceController.java
++++ b/src/com/android/settings/development/TransitionAnimationScalePreferenceController.java
+@@ -74,7 +74,8 @@ public class TransitionAnimationScalePreferenceController extends
+     @Override
+     protected void onDeveloperOptionsSwitchDisabled() {
+         super.onDeveloperOptionsSwitchDisabled();
+-        writeAnimationScaleOption(null);
++        // Keep the chosen scale: the device default may not be 1x, and resetting it
++        // would undo the user's choice just for hiding developer options.
+     }
+ 
+     private void writeAnimationScaleOption(Object newValue) {
+diff --git a/src/com/android/settings/development/WindowAnimationScalePreferenceController.java b/src/com/android/settings/development/WindowAnimationScalePreferenceController.java
+index 22bec35d52..5bd65e1a21 100644
+--- a/src/com/android/settings/development/WindowAnimationScalePreferenceController.java
++++ b/src/com/android/settings/development/WindowAnimationScalePreferenceController.java
+@@ -73,7 +73,8 @@ public class WindowAnimationScalePreferenceController extends
+     @Override
+     protected void onDeveloperOptionsSwitchDisabled() {
+         super.onDeveloperOptionsSwitchDisabled();
+-        writeAnimationScaleOption(null);
++        // Keep the chosen scale: the device default may not be 1x, and resetting it
++        // would undo the user's choice just for hiding developer options.
+     }
+ 
+     private void writeAnimationScaleOption(Object newValue) {

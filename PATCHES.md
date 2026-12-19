@@ -70,9 +70,11 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `low-battery-shutdown-countdown` | `frameworks/base` |
 | `make-hidl_enum_values-inline` | `system/tools/hidl` |
 | `make-stub-symbols-visible` | `build/soong` |
+| `messaging-fix-null-sim-name-crash` | `packages/apps/Messaging` |
 | `netd-fall-back-to-iptables-without-bpf` | `system/netd` |
 | `networkstack-non-google-connectivity-check` | `packages/modules/NetworkStack` |
 | `ntp-ask-router-first-then-pool` | `frameworks/base` |
+| `power-menu-emergency-and-lockdown-lineageparts` | `packages/apps/LineageParts` |
 | `remove-fallthrough-warning` | `bionic` |
 | `recovery-always-adb-and-ask` | `bootable/recovery` |
 | `recovery-device-usb-ids` | `bootable/recovery` |
@@ -122,7 +124,6 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `fix_charge_sound_uri` | `frameworks/base` |
 | `fix-custom-apn-script` | `vendor/lineage` |
 | `microg-classic-signature-spoofing` | `frameworks/base` |
-| `power-menu-emergency-and-lockdown-lineageparts` | `packages/apps/LineageParts` |
 | `remove-updater` | `vendor/lineage` |
 | `settings-refresh-rate-ui-1-port-from-18.1` | `packages/apps/Settings` |
 | `settings-refresh-rate-ui-2-fixes` | `packages/apps/Settings` |
@@ -149,6 +150,7 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `fix-customtile-npe` | `frameworks/base` |
 | `microg-fake-signinginfo` | `frameworks/base` |
 | `remove-updater` | `vendor/rr` |
+| `settings-keep-animation-scales` | `packages/apps/Settings` |
 | `systemui-wallpaper-reveal-use-stop-duration` | `frameworks/base` |
 | `update-kernel-clang-for-host-cc` | `vendor/rr` |
 | `vendor-apn-list` | `vendor/rr` |

@@ -1,0 +1,22 @@
+# PWD: packages/apps/Messaging
+#
+# Messaging: don't crash when a just-inserted SIM is listed before telephony has named it
+# (SubscriptionInfo.getDisplayName() null for a moment after a SIM swap; seen on the XZ2C).
+
+diff --git a/src/com/android/messaging/datamodel/ParticipantRefresh.java b/src/com/android/messaging/datamodel/ParticipantRefresh.java
+index 55d439b..7e55b46 100644
+--- a/src/com/android/messaging/datamodel/ParticipantRefresh.java
++++ b/src/com/android/messaging/datamodel/ParticipantRefresh.java
+@@ -390,8 +390,11 @@ public class ParticipantRefresh {
+             // For subscriptions already in the database, refresh ParticipantColumns.SIM_SLOT_ID.
+             for (final Integer subId : activeSubscriptionIdToRecordMap.keySet()) {
+                 final SubscriptionInfo record = activeSubscriptionIdToRecordMap.get(subId);
++                // A newly inserted SIM can be listed for a moment before telephony has named
++                // it (display name null); the name is filled in on the next refresh
++                final CharSequence name = record.getDisplayName();
+                 final String displayName =
+-                        DatabaseUtils.sqlEscapeString(record.getDisplayName().toString());
++                        DatabaseUtils.sqlEscapeString(name != null ? name.toString() : "");
+                 db.execSQL(getUpdateSelfParticipantSubscriptionInfoSql(record.getSimSlotIndex(),
+                         record.getIconTint(), displayName,
+                         ParticipantColumns.SUB_ID + " = " + subId));
