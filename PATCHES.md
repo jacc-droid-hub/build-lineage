@@ -93,6 +93,7 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `telephony-sony-somchook-apn-profile` | `frameworks/opt/telephony` |
 | `telephony-uicc-recheck-card-removed-before-prompt` | `frameworks/opt/telephony` |
 | `telephony-sony-sim-detect` | `frameworks/opt/telephony` |
+| `telephony-single-sim-no-preferred-data-modem` | `frameworks/opt/telephony` |
 | `telephonyprovider-reload-changed-apn-list` | `packages/providers/TelephonyProvider` |
 | `update-abi-dumps` | `prebuilts/abi-dumps/vndk` |
 | `update-clang` | `build/soong` |
