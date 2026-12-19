@@ -7,10 +7,11 @@
 # when airplane mode ends. When the card goes absent with the radio on, watch for the radio going
 # off: hold the removal prompt for 100 ms and drop it if the radio goes off (even briefly), the
 # card comes back or the radio isn't on when it fires, and record the radio as off so the card
-# returning later isn't a hot swap either.
+# returning later isn't a hot swap either. Slots without a radio (hardware/sony/simdetect posts
+# EVENT_CARD_REMOVED to a stand-alone UiccSlot) still prompt right away.
 #
 diff --git a/src/java/com/android/internal/telephony/uicc/UiccSlot.java b/src/java/com/android/internal/telephony/uicc/UiccSlot.java
-index f113cd6a9..19e1efcba 100644
+index f113cd6a9..e00180378 100644
 --- a/src/java/com/android/internal/telephony/uicc/UiccSlot.java
 +++ b/src/java/com/android/internal/telephony/uicc/UiccSlot.java
 @@ -68,6 +68,12 @@ public class UiccSlot extends Handler {
@@ -48,7 +49,7 @@ index f113cd6a9..19e1efcba 100644
          }
  
          UiccController.updateInternalIccState(
-@@ -363,7 +378,35 @@ public class UiccSlot extends Handler {
+@@ -363,7 +378,40 @@ public class UiccSlot extends Handler {
      @Override
      public void handleMessage(Message msg) {
          switch (msg.what) {
@@ -68,8 +69,13 @@ index f113cd6a9..19e1efcba 100644
 +                break;
              case EVENT_CARD_REMOVED:
 +                synchronized (mLock) {
-+                    int radioState = (mCi == null)
-+                            ? TelephonyManager.RADIO_POWER_UNAVAILABLE : mCi.getRadioState();
++                    // A slot without a radio is a stand-alone sender (e.g. hardware/sony/simdetect
++                    // reporting the SIM tray): prompt as before.
++                    if (mCi == null) {
++                        onIccSwap(false);
++                        break;
++                    }
++                    int radioState = mCi.getRadioState();
 +                    if (radioState != TelephonyManager.RADIO_POWER_ON) {
 +                        // The radio was being turned off (airplane mode): not a removal.
 +                        log("card removed while radio turned off, not prompting");

@@ -1,0 +1,70 @@
+# PWD: frameworks/opt/telephony
+#
+# Sony SIM detect (after antoniu200's LineageOS 19.1 "Add Sony SimDetect"): on Sony phones whose
+# modem doesn't report SIM tray changes (XZ1 Compact), follow the kernel's sim_detect switch
+# (/devices/virtual/switch/sim_detect, SWITCH_STATE 1 = removed, 2 = inserted) and power the SIM
+# down or up, so the modem notices and Android re-reads the card. Only active when the device sets
+# ro.telephony.sony_sim_detect=true; pair it with config_hotswapCapable=true.
+#
+diff --git a/src/java/com/android/internal/telephony/uicc/UiccController.java b/src/java/com/android/internal/telephony/uicc/UiccController.java
+index abe679115..825dbedc6 100644
+--- a/src/java/com/android/internal/telephony/uicc/UiccController.java
++++ b/src/java/com/android/internal/telephony/uicc/UiccController.java
+@@ -28,6 +28,8 @@ import android.content.pm.PackageManager;
+ import android.os.AsyncResult;
+ import android.os.Handler;
+ import android.os.Message;
++import android.os.SystemProperties;
++import android.os.UEventObserver;
+ import android.os.Registrant;
+ import android.os.RegistrantList;
+ import android.os.storage.StorageManager;
+@@ -187,6 +189,36 @@ public class UiccController extends Handler {
+         }
+     }
+ 
++    // Sony phones whose modem doesn't report SIM tray changes: the kernel's sim_detect switch
++    // reports them instead (SWITCH_STATE 1 = removed, 2 = inserted). Power the SIM down or up
++    // so the modem notices and Android re-reads the card.
++    private static final String SONY_SIM_DETECT_PROP = "ro.telephony.sony_sim_detect";
++    private static final String SONY_SIM_DETECT_MATCH = "DEVPATH=/devices/virtual/switch/sim_detect";
++
++    private final UEventObserver mSonySimDetectObserver = new UEventObserver() {
++        @Override
++        public void onUEvent(UEvent event) {
++            final String state = event.get("SWITCH_STATE");
++            final int power;
++            if ("1".equals(state)) {
++                power = TelephonyManager.CARD_POWER_DOWN;
++            } else if ("2".equals(state)) {
++                power = TelephonyManager.CARD_POWER_UP;
++            } else {
++                return;
++            }
++            String logStr = "Sony SIM detect: SWITCH_STATE=" + state + ", powering SIM "
++                    + (power == TelephonyManager.CARD_POWER_UP ? "up" : "down");
++            log(logStr);
++            sLocalLog.log(logStr);
++            post(() -> {
++                for (CommandsInterface ci : mCis) {
++                    ci.setSimCardPower(power, null, null);
++                }
++            });
++        }
++    };
++
+     private UiccController(Context c, CommandsInterface []ci) {
+         if (DBG) log("Creating UiccController");
+         mContext = c;
+@@ -228,6 +260,11 @@ public class UiccController extends Handler {
+             mCis[i].registerForIccRefresh(this, EVENT_SIM_REFRESH, i);
+         }
+ 
++        if (SystemProperties.getBoolean(SONY_SIM_DETECT_PROP, false)) {
++            mSonySimDetectObserver.startObserving(SONY_SIM_DETECT_MATCH);
++            sLocalLog.log("Sony SIM detect observer started");
++        }
++
+         mLauncher = new UiccStateChangedLauncher(c, this);
+         mCardStrings = loadCardStrings();
+         mDefaultEuiccCardId = UNINITIALIZED_CARD_ID;
