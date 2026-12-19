@@ -1,0 +1,463 @@
+# PWD: hardware/lineage/livedisplay
+#
+# Sony panels: apply the factory white balance the kernel exposes (/sys/devices/mdss_dsi_panel or
+# /sys/devices/dsi_panel_driver: cc, srgb_cc, vivid_cc, 1.15 fixed point per channel) through
+# the display API's user colour balance, per display mode. Registered as IColorEnhancement so
+# LiveDisplay's switch turns it off (replacement panels). Gains are used only when they look measured
+# (each channel 0.5-1.0, strongest 1.0); registered whenever the manifest declares IColorEnhancement
+# (system_server waits for it), applied once the kernel has read the panel (after first unblank) and
+# again after HWC applies the default mode at the end of boot (vendor.display.default_mode_applied,
+# set by sdm845-display-signal-default-mode and yoshino's display copy).
+# Idea from antoniu200 (Add-RGB-tint-correction-LOS19).
+
+diff --git a/sdm/Android.bp b/sdm/Android.bp
+index 77882bd..580cd83 100644
+--- a/sdm/Android.bp
++++ b/sdm/Android.bp
+@@ -26,6 +26,13 @@ filegroup {
+     ],
+ }
+ 
++filegroup {
++    name: "vendor.lineage.livedisplay@2.0-sdm-fc",
++    srcs: [
++        "FactoryCalibration.cpp",
++    ],
++}
++
+ filegroup {
+     name: "vendor.lineage.livedisplay@2.0-sdm-pa",
+     srcs: [
+@@ -54,6 +61,7 @@ cc_defaults {
+     srcs: [
+         ":vendor.lineage.livedisplay@2.0-sdm-ab",
+         ":vendor.lineage.livedisplay@2.0-sdm-dm",
++        ":vendor.lineage.livedisplay@2.0-sdm-fc",
+         ":vendor.lineage.livedisplay@2.0-sdm-pa",
+         ":vendor.lineage.livedisplay@2.0-sdm-utils",
+         "service.cpp",
+diff --git a/sdm/FactoryCalibration.cpp b/sdm/FactoryCalibration.cpp
+new file mode 100644
+index 0000000..7fcdd7d
+--- /dev/null
++++ b/sdm/FactoryCalibration.cpp
+@@ -0,0 +1,212 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#ifdef LIVES_IN_SYSTEM
++#define LOG_TAG "lineage.livedisplay@2.0-impl-sdm"
++#else
++#define LOG_TAG "vendor.lineage.livedisplay@2.0-impl-sdm"
++#endif
++
++#include "livedisplay/sdm/FactoryCalibration.h"
++
++#include <android-base/file.h>
++#include <android-base/logging.h>
++#include <android-base/properties.h>
++#include <android-base/strings.h>
++#include <android/hidl/manager/1.0/IServiceManager.h>
++#include <hidl/ServiceManagement.h>
++
++#include <unistd.h>
++
++#include <algorithm>
++#include <array>
++#include <chrono>
++#include <cstdlib>
++#include <thread>
++
++namespace vendor {
++namespace lineage {
++namespace livedisplay {
++namespace V2_0 {
++namespace sdm {
++
++using ::android::OK;
++using ::android::sp;
++
++namespace {
++
++// msm8998 (mdss) and sdm845 (drm) Sony panel drivers
++constexpr const char* kPanelDirs[]{
++        "/sys/devices/mdss_dsi_panel",
++        "/sys/devices/dsi_panel_driver",
++};
++
++// Sony's display modes (qdcm_calib_data): professional (sRGB), standard, vivid
++constexpr int32_t kModeProfessional = 100;
++constexpr int32_t kModeVivid = 102;
++
++// Set by the composer after it applies the default display mode at the end of boot
++constexpr const char* kDefaultModeApplied = "vendor.display.default_mode_applied";
++
++// The gains are 1.15 fixed point: 0x8000 is 1.0
++constexpr double kUnity = 0x8000;
++
++using Gains = std::array<double, 3>;
++
++std::string panelDir() {
++    for (auto&& dir : kPanelDirs) {
++        if (access((std::string(dir) + "/cc").c_str(), R_OK) == 0) {
++            return dir;
++        }
++    }
++    return "";
++}
++
++// "0x5800 0x6f80 0x8000": accept only what a measured panel gives, every channel between half
++// and full gain with the strongest at full (the tables are normalised to it). Anything else
++// (all zero when the panel's u,v aren't flashed, junk from another panel) is no factory data.
++bool readGains(const std::string& path, Gains* gains, bool quiet = false) {
++    std::string data;
++    if (!android::base::ReadFileToString(path, &data)) {
++        if (!quiet) PLOG(ERROR) << "Can't read " << path;
++        return false;
++    }
++    auto words = android::base::Split(android::base::Trim(data), " ");
++    if (words.size() != 3) {
++        if (quiet) return false;
++        LOG(ERROR) << "Unexpected factory calibration in " << path << ": " << data;
++        return false;
++    }
++    double strongest = 0;
++    for (size_t i = 0; i < 3; i++) {
++        char* end = nullptr;
++        unsigned long raw = strtoul(words[i].c_str(), &end, 0);
++        if (end == words[i].c_str() || *end != '\0' || raw < kUnity / 2 || raw > kUnity) {
++            if (quiet) return false;
++            LOG(WARNING) << "No usable factory calibration in " << path << ": " << data;
++            return false;
++        }
++        (*gains)[i] = raw / kUnity;
++        strongest = std::max(strongest, (*gains)[i]);
++    }
++    if (strongest != 1.0) {
++        if (quiet) return false;
++        LOG(WARNING) << "No usable factory calibration in " << path << ": " << data;
++        return false;
++    }
++    return true;
++}
++
++std::string gainsFile(int32_t mode) {
++    switch (mode) {
++        case kModeProfessional:
++            return "srgb_cc";
++        case kModeVivid:
++            return "vivid_cc";
++        default:
++            return "cc";
++    }
++}
++
++}  // anonymous namespace
++
++FactoryCalibration::FactoryCalibration(std::shared_ptr<SDMController> controller)
++    : controller_(std::move(controller)) {}
++
++bool FactoryCalibration::isSupported() {
++    using ::android::hidl::manager::V1_0::IServiceManager;
++    auto sm = ::android::hardware::defaultServiceManager();
++    if (sm == nullptr) {
++        return false;
++    }
++    auto transport = sm->getTransport(descriptor, "default");
++    return transport.isOk() && transport != IServiceManager::Transport::EMPTY;
++}
++
++void FactoryCalibration::applyWhenReady() {
++    sp<FactoryCalibration> self = this;
++    std::thread([self]() {
++        bool ready = false;
++        for (int i = 0; i < 60 && !ready; i++) {
++            std::string dir = panelDir();
++            Gains gains;
++            ready = !dir.empty() && readGains(dir + "/cc", &gains, true);
++            if (!ready) {
++                std::this_thread::sleep_for(std::chrono::milliseconds(500));
++            }
++        }
++        if (!ready) {
++            LOG(WARNING) << "No factory calibration for this panel";
++            return;
++        }
++        self->apply();
++        // Once the boot animation is gone the composer applies the default display mode, which
++        // drops the user color balance: it sets this property after, so apply again (it can be
++        // minutes after a first boot; already set if this service restarted)
++        if (android::base::WaitForProperty(kDefaultModeApplied, "1", std::chrono::minutes(30))) {
++            LOG(INFO) << "Display default mode applied, applying the factory calibration again";
++            self->apply();
++        }
++    }).detach();
++}
++
++bool FactoryCalibration::apply() {
++    std::lock_guard<std::mutex> lock(mutex_);
++    return applyLocked();
++}
++
++bool FactoryCalibration::applyLocked() {
++    Gains gains{1.0, 1.0, 1.0};
++    int32_t mode = -1;
++    if (enabled_) {
++        controller_->getActiveDisplayMode(&mode);
++        std::string dir = panelDir();
++        // A mode without usable values falls back to the standard ones
++        if (dir.empty() || (!readGains(dir + "/" + gainsFile(mode), &gains) &&
++                            !readGains(dir + "/cc", &gains))) {
++            gains = {1.0, 1.0, 1.0};
++        }
++    }
++    if (controller_->setUserColorBalance(gains[0], gains[1], gains[2]) != OK) {
++        LOG(ERROR) << "Failed to apply the factory calibration";
++        return false;
++    }
++    LOG(INFO) << "Factory calibration " << (enabled_ ? "on" : "off") << " (mode " << mode
++              << "): " << gains[0] << " " << gains[1] << " " << gains[2];
++    return true;
++}
++
++Return<bool> FactoryCalibration::isEnabled() {
++    std::lock_guard<std::mutex> lock(mutex_);
++    return enabled_;
++}
++
++Return<bool> FactoryCalibration::setEnabled(bool enabled) {
++    std::lock_guard<std::mutex> lock(mutex_);
++    bool old = enabled_;
++    enabled_ = enabled;
++    if (!applyLocked()) {
++        enabled_ = old;
++        return false;
++    }
++    return true;
++}
++
++}  // namespace sdm
++}  // namespace V2_0
++}  // namespace livedisplay
++}  // namespace lineage
++}  // namespace vendor
+diff --git a/sdm/SDMController.cpp b/sdm/SDMController.cpp
+index 6af25c1..e7c0d40 100644
+--- a/sdm/SDMController.cpp
++++ b/sdm/SDMController.cpp
+@@ -44,6 +44,7 @@
+     MACRO(get_global_pa_range)      \
+     MACRO(get_global_pa_config)     \
+     MACRO(set_global_pa_config)     \
++    MACRO(set_usr_color_balance_config) \
+     MACRO(get_feature_version)
+ 
+ #define CONTROLLER_CHECK(function, ...)      \
+@@ -68,6 +69,16 @@ constexpr const char* kSdmDispLibs[]{
+ 
+ constexpr const int kDisplayId = 0;
+ 
++// disp_api_set_usr_color_balance_config's input: per-channel gains on top of the display mode
++struct UserColorBalanceConfig {
++    uint32_t flags;
++    uint32_t reserved;
++    double red;
++    double green;
++    double blue;
++};
++static_assert(sizeof(UserColorBalanceConfig) == 32, "the display API reads 32 bytes");
++
+ void* LoadDispApisLib() {
+     void* handle = nullptr;
+ 
+@@ -177,6 +188,11 @@ status_t SDMController::setGlobalPaConfig(HsicConfig* cfg) {
+     CONTROLLER_CHECK(set_global_pa_config, hctx_, kDisplayId, 1 /* enable */, cfg);
+ }
+ 
++status_t SDMController::setUserColorBalance(double red, double green, double blue) {
++    UserColorBalanceConfig config = {0, 0, red, green, blue};
++    CONTROLLER_CHECK(set_usr_color_balance_config, hctx_, kDisplayId, &config);
++}
++
+ status_t SDMController::getFeatureVersion(uint32_t feature_id, SdmFeatureVersion* ver) {
+     uint32_t flags = 0;
+     CONTROLLER_CHECK(get_feature_version, hctx_, feature_id, ver, &flags);
+diff --git a/sdm/include/livedisplay/sdm/FactoryCalibration.h b/sdm/include/livedisplay/sdm/FactoryCalibration.h
+new file mode 100644
+index 0000000..a04855a
+--- /dev/null
++++ b/sdm/include/livedisplay/sdm/FactoryCalibration.h
+@@ -0,0 +1,73 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#pragma once
++
++#include <vendor/lineage/livedisplay/2.0/IColorEnhancement.h>
++
++#include <memory>
++#include <mutex>
++#include <string>
++
++#include "SDMController.h"
++
++namespace vendor {
++namespace lineage {
++namespace livedisplay {
++namespace V2_0 {
++namespace sdm {
++
++using ::android::hardware::Return;
++
++/*
++ * The panel's factory white balance. Sony measures each panel and its kernel exposes the
++ * matching per-channel gains (cc for standard, srgb_cc and vivid_cc for those modes); stock
++ * applies them, the kernel alone does not. Shown as LiveDisplay's color enhancement switch,
++ * so it can be turned off (a replacement panel has no factory data of its own).
++ */
++class FactoryCalibration : public IColorEnhancement {
++  public:
++    explicit FactoryCalibration(std::shared_ptr<SDMController> controller);
++
++    // True when the device manifest declares IColorEnhancement. It must then always be
++    // registered, or system_server waits for it forever: a replacement panel without factory
++    // values gets a switch that does nothing.
++    static bool isSupported();
++
++    // Re-read the gains for the active display mode and apply them (or unity when off)
++    bool apply();
++
++    // The kernel reads the panel's values when it first turns the panel on, which can be after
++    // this service starts: apply once they show up (gives up after a while, e.g. no factory data)
++    void applyWhenReady();
++
++    // Methods from ::vendor::lineage::livedisplay::V2_0::IColorEnhancement follow.
++    Return<bool> isEnabled() override;
++    Return<bool> setEnabled(bool enabled) override;
++
++  private:
++    bool applyLocked();
++
++    std::shared_ptr<SDMController> controller_;
++    std::mutex mutex_;
++    bool enabled_ = true;
++};
++
++}  // namespace sdm
++}  // namespace V2_0
++}  // namespace livedisplay
++}  // namespace lineage
++}  // namespace vendor
+diff --git a/sdm/include/livedisplay/sdm/SDMController.h b/sdm/include/livedisplay/sdm/SDMController.h
+index fd7e3ce..f45a2d1 100644
+--- a/sdm/include/livedisplay/sdm/SDMController.h
++++ b/sdm/include/livedisplay/sdm/SDMController.h
+@@ -110,6 +110,7 @@ class SDMController {
+     status_t getGlobalPaRange(HsicRanges* range);
+     status_t getGlobalPaConfig(HsicConfig* cfg);
+     status_t setGlobalPaConfig(HsicConfig* cfg);
++    status_t setUserColorBalance(double red, double green, double blue);
+     status_t getFeatureVersion(uint32_t feature_id, SdmFeatureVersion* ver);
+ 
+   private:
+@@ -130,6 +131,7 @@ class SDMController {
+     typedef int32_t (*disp_api_get_global_pa_range)(uint64_t, uint32_t, HsicRanges*);
+     typedef int32_t (*disp_api_get_global_pa_config)(uint64_t, uint32_t, uint32_t*, HsicConfig*);
+     typedef int32_t (*disp_api_set_global_pa_config)(uint64_t, uint32_t, uint32_t, HsicConfig*);
++    typedef int32_t (*disp_api_set_usr_color_balance_config)(uint64_t, uint32_t, const void*);
+     typedef int32_t (*disp_api_get_feature_version)(uint64_t, uint32_t, SdmFeatureVersion*,
+                                                     uint32_t*);
+ 
+@@ -147,6 +149,7 @@ class SDMController {
+     disp_api_get_global_pa_range fn_get_global_pa_range_;
+     disp_api_get_global_pa_config fn_get_global_pa_config_;
+     disp_api_set_global_pa_config fn_set_global_pa_config_;
++    disp_api_set_usr_color_balance_config fn_set_usr_color_balance_config_;
+     disp_api_get_feature_version fn_get_feature_version_;
+ 
+     DISALLOW_COPY_AND_ASSIGN(SDMController);
+diff --git a/sdm/service.cpp b/sdm/service.cpp
+index f6f80a1..88097cb 100644
+--- a/sdm/service.cpp
++++ b/sdm/service.cpp
+@@ -25,6 +25,7 @@
+ #include <hidl/HidlTransportSupport.h>
+ #include <livedisplay/sdm/AdaptiveBacklight.h>
+ #include <livedisplay/sdm/DisplayModes.h>
++#include <livedisplay/sdm/FactoryCalibration.h>
+ #include <livedisplay/sdm/PictureAdjustment.h>
+ #include <livedisplay/sdm/SDMController.h>
+ 
+@@ -36,6 +37,7 @@ using ::android::hardware::joinRpcThreadpool;
+ 
+ using ::vendor::lineage::livedisplay::V2_0::sdm::AdaptiveBacklight;
+ using ::vendor::lineage::livedisplay::V2_0::sdm::DisplayModes;
++using ::vendor::lineage::livedisplay::V2_0::sdm::FactoryCalibration;
+ using ::vendor::lineage::livedisplay::V2_0::sdm::PictureAdjustment;
+ using ::vendor::lineage::livedisplay::V2_0::sdm::SDMController;
+ 
+@@ -62,6 +64,16 @@ status_t RegisterAsServices() {
+         return status;
+     }
+ 
++    sp<FactoryCalibration> fc;
++    if (FactoryCalibration::isSupported()) {
++        fc = new FactoryCalibration(controller);
++        // Optional: without it (not in the device manifest) the rest still works
++        if (fc->registerAsService() != OK) {
++            LOG(ERROR) << "Could not register service for LiveDisplay HAL FactoryCalibration Iface";
++            fc = nullptr;
++        }
++    }
++
+     if (DisplayModes::isSupported()) {
+         sp<DisplayModes> dm = new DisplayModes(controller);
+         status = dm->registerAsService();
+@@ -70,9 +82,18 @@ status_t RegisterAsServices() {
+                        << status << ")";
+             return status;
+         }
+-        // Update default PA on setDisplayMode
+-        dm->registerDisplayModeSetCallback(
+-                std::bind(&PictureAdjustment::updateDefaultPictureAdjustment, pa));
++        // Update default PA on setDisplayMode, and the factory calibration (each mode has its own)
++        dm->registerDisplayModeSetCallback([pa, fc]() {
++            pa->updateDefaultPictureAdjustment();
++            if (fc != nullptr) {
++                fc->apply();
++            }
++        });
++    }
++
++    // DisplayModes applied the default mode before the callback was in place
++    if (fc != nullptr) {
++        fc->applyWhenReady();
+     }
+ 
+     return OK;

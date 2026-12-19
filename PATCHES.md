@@ -66,6 +66,7 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `iptables-wait-for-xtables-lock-by-default` | `external/iptables` |
 | `lineageparts-seekbar-step-buttons` | `packages/apps/LineageParts` |
 | `livedisplay-sdm-saturation-threshold` | `hardware/lineage/livedisplay` |
+| `livedisplay-sdm-factory-calibration` | `hardware/lineage/livedisplay` |
 | `low-battery-shutdown-countdown` | `frameworks/base` |
 | `make-hidl_enum_values-inline` | `system/tools/hidl` |
 | `make-stub-symbols-visible` | `build/soong` |
@@ -158,6 +159,7 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 |---|---|
 | `edo-resend-screen-brightness-at-boot` | `frameworks/base` |
 | `sdm845-display-fix-newer-clang-compile-error` | `hardware/qcom-caf/sdm845/display` |
+| `sdm845-display-signal-default-mode` | `hardware/qcom-caf/sdm845/display` |
 | `sm8250-display-colormetadata-size-for-sony-blobs` | `hardware/qcom-caf/sm8250/display` |
 | `sm8250-display-fix-newer-clang-compile-error` | `hardware/qcom-caf/sm8250/display` |
 

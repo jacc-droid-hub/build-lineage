@@ -1,0 +1,21 @@
+# PWD: hardware/qcom-caf/sdm845/display
+#
+# When the boot animation ends, HWC applies the default display mode, which replaces the user
+# colour balance LiveDisplay set for the panel's factory calibration. Set
+# vendor.display.default_mode_applied=1 after it, so LiveDisplay applies the calibration again
+# (livedisplay-sdm-factory-calibration). yoshino carries the same change in its own display copy.
+
+diff --git a/sdm/libs/hwc2/hwc_display_builtin.cpp b/sdm/libs/hwc2/hwc_display_builtin.cpp
+index 172db5989..3254ac685 100644
+--- a/sdm/libs/hwc2/hwc_display_builtin.cpp
++++ b/sdm/libs/hwc2/hwc_display_builtin.cpp
+@@ -172,6 +172,9 @@ void HWCDisplayBuiltIn::ProcessBootAnimCompleted() {
+     if (display_intf_) {
+       display_intf_->ApplyDefaultDisplayMode();
+       RestoreColorTransform();
++      // The default mode replaces any user color balance set before it (LiveDisplay's
++      // panel calibration): tell it to apply again
++      property_set("vendor.display.default_mode_applied", "1");
+     }
+   }
+ }
