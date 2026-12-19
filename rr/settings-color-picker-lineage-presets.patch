@@ -1,0 +1,189 @@
+# PWD: packages/apps/Settings
+#
+# RR's colour picker (accent colour and every other RR colour setting): the row of six
+# quick colours under the picker was never wired up (no colours, taps did nothing). It is
+# now two rows of LineageOS's accent colours: its default teal (light and dark theme
+# shades) and the ten Styles accents. Tapping one loads it into the picker, so it can be
+# applied as is or adjusted; the picker and hex entry still take any colour.
+
+diff --git a/res/layout/dui_dialog_color_picker.xml b/res/layout/dui_dialog_color_picker.xml
+index 207c755551..b00884a0a4 100644
+--- a/res/layout/dui_dialog_color_picker.xml
++++ b/res/layout/dui_dialog_color_picker.xml
+@@ -62,56 +62,33 @@
+         android:layout_centerHorizontal="true"
+         android:tag="portrait" />
+ 
++    <!-- LineageOS's accent colours, filled in by ColorPickerDialog -->
++    <TextView
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:text="@string/color_picker_lineage_presets"
++        android:layout_marginLeft="7dp"
++        android:layout_marginTop="6dp"
++        android:layout_marginBottom="4dp"
++        android:textAppearance="?android:attr/textAppearanceSmall" />
++
+     <LinearLayout
+-        android:layout_width="wrap_content"
++        android:id="@+id/lineage_presets_row1"
++        android:layout_width="match_parent"
+         android:layout_height="30dp"
+         android:orientation="horizontal"
+         android:layout_marginLeft="7dp"
+         android:layout_marginRight="7dp"
+-        android:layout_marginTop="2dp">
+-
+-        <net.margaritov.preference.colorpicker.ColorPickerPanelView
+-            android:id="@+id/white_panel"
+-            android:layout_width="0px"
+-            android:layout_height="wrap_content"
+-            android:layout_marginRight="6dp"
+-            android:layout_weight="0.5" />
+-
+-        <net.margaritov.preference.colorpicker.ColorPickerPanelView
+-            android:id="@+id/black_panel"
+-            android:layout_width="0px"
+-            android:layout_height="wrap_content"
+-            android:layout_marginRight="6dp"
+-            android:layout_weight="0.5" />
+-
+-        <net.margaritov.preference.colorpicker.ColorPickerPanelView
+-            android:id="@+id/cyan_panel"
+-            android:layout_width="0px"
+-            android:layout_height="wrap_content"
+-            android:layout_marginRight="6dp"
+-            android:layout_weight="0.5" />
+-
+-        <net.margaritov.preference.colorpicker.ColorPickerPanelView
+-            android:id="@+id/red_panel"
+-            android:layout_width="0px"
+-            android:layout_height="wrap_content"
+-            android:layout_marginRight="6dp"
+-            android:layout_weight="0.5" />
++        android:layout_marginTop="0dp" />
+ 
+-        <net.margaritov.preference.colorpicker.ColorPickerPanelView
+-            android:id="@+id/green_panel"
+-            android:layout_width="0px"
+-            android:layout_height="wrap_content"
+-            android:layout_marginRight="6dp"
+-            android:layout_weight="0.5" />
+-
+-        <net.margaritov.preference.colorpicker.ColorPickerPanelView
+-            android:id="@+id/yellow_panel"
+-            android:layout_width="0px"
+-            android:layout_height="wrap_content"
+-            android:layout_weight="0.5" />
+-
+-    </LinearLayout>
++    <LinearLayout
++        android:id="@+id/lineage_presets_row2"
++        android:layout_width="match_parent"
++        android:layout_height="30dp"
++        android:orientation="horizontal"
++        android:layout_marginLeft="7dp"
++        android:layout_marginRight="7dp"
++        android:layout_marginTop="6dp" />
+ 
+     <TextView
+         android:layout_width="match_parent"
+diff --git a/res/values/rr_color_picker_lineage_strings.xml b/res/values/rr_color_picker_lineage_strings.xml
+new file mode 100644
+index 0000000000..88660b6dce
+--- /dev/null
++++ b/res/values/rr_color_picker_lineage_strings.xml
+@@ -0,0 +1,17 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <!-- Colour picker: LineageOS's accent colours as quick choices -->
++    <string name="color_picker_lineage_presets">LineageOS colours</string>
++    <string name="color_picker_lineage_default_light">LineageOS default (light theme)</string>
++    <string name="color_picker_lineage_default_dark">LineageOS default (dark theme)</string>
++    <string name="color_picker_lineage_blue">Blue</string>
++    <string name="color_picker_lineage_cyan">Cyan</string>
++    <string name="color_picker_lineage_green">Green</string>
++    <string name="color_picker_lineage_yellow">Yellow</string>
++    <string name="color_picker_lineage_orange">Orange</string>
++    <string name="color_picker_lineage_red">Red</string>
++    <string name="color_picker_lineage_pink">Pink</string>
++    <string name="color_picker_lineage_purple">Purple</string>
++    <string name="color_picker_lineage_brown">Brown</string>
++    <string name="color_picker_lineage_black">Black</string>
++</resources>
+diff --git a/src/net/margaritov/preference/colorpicker/ColorPickerDialog.java b/src/net/margaritov/preference/colorpicker/ColorPickerDialog.java
+index 709657a5fa..6d8be0ec71 100644
+--- a/src/net/margaritov/preference/colorpicker/ColorPickerDialog.java
++++ b/src/net/margaritov/preference/colorpicker/ColorPickerDialog.java
+@@ -84,6 +84,7 @@ public class ColorPickerDialog extends AlertDialog implements ColorPickerView.On
+         if (mHex != null) {
+             mHex.setText(ColorPickerPreference.convertToARGB(color));
+         }
++        addLineagePresets(layout);
+         if (mSetButton != null) {
+             mSetButton.setOnClickListener(v -> {
+                 String text = mHex.getText().toString();
+@@ -98,6 +99,63 @@ public class ColorPickerDialog extends AlertDialog implements ColorPickerView.On
+         setView(layout);
+     }
+ 
++    /**
++     * LineageOS's own accent colours: its default teal (light and dark theme shades) and
++     * the ten accents from Styles. Tapping one loads it into the picker, to apply as is
++     * (tap the new colour) or adjust first.
++     */
++    private static final int[] LINEAGE_PRESETS = {
++        0xff008577, // default, light theme (material_deep_teal_500)
++        0xff80cbc4, // default, dark theme (material_deep_teal_200)
++        0xff4182ef, // blue
++        0xff00b1e5, // cyan
++        0xff38853b, // green
++        0xfff4ac45, // yellow
++        0xffff5722, // orange
++        0xffd0422d, // red
++        0xffe6125e, // pink
++        0xff673ab7, // purple
++        0xff996a5a, // brown
++        0xff212121, // black
++    };
++    private static final int[] LINEAGE_PRESET_NAMES = {
++        R.string.color_picker_lineage_default_light,
++        R.string.color_picker_lineage_default_dark,
++        R.string.color_picker_lineage_blue,
++        R.string.color_picker_lineage_cyan,
++        R.string.color_picker_lineage_green,
++        R.string.color_picker_lineage_yellow,
++        R.string.color_picker_lineage_orange,
++        R.string.color_picker_lineage_red,
++        R.string.color_picker_lineage_pink,
++        R.string.color_picker_lineage_purple,
++        R.string.color_picker_lineage_brown,
++        R.string.color_picker_lineage_black,
++    };
++
++    private void addLineagePresets(View layout) {
++        LinearLayout[] rows = {
++            layout.findViewById(R.id.lineage_presets_row1),
++            layout.findViewById(R.id.lineage_presets_row2),
++        };
++        if (rows[0] == null || rows[1] == null) return;
++        final int perRow = (LINEAGE_PRESETS.length + 1) / 2;
++        final int gap = Math.round(6 * getContext().getResources().getDisplayMetrics().density);
++        for (int i = 0; i < LINEAGE_PRESETS.length; i++) {
++            final int color = LINEAGE_PRESETS[i];
++            ColorPickerPanelView panel = new ColorPickerPanelView(getContext());
++            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
++                    0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
++            if (i % perRow != perRow - 1) lp.setMarginEnd(gap);
++            panel.setLayoutParams(lp);
++            panel.setColor(color);
++            panel.setContentDescription(getContext().getString(LINEAGE_PRESET_NAMES[i]));
++            panel.setClickable(true);
++            panel.setOnClickListener(v -> mColorPicker.setColor(color, true));
++            rows[i / perRow].addView(panel);
++        }
++    }
++
+     @Override
+     public void onColorChanged(int color) {
+ 

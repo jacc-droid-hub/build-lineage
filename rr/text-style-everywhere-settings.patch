@@ -1,0 +1,229 @@
+# PWD: packages/apps/Settings
+#
+# RR tools > UI > Text style everywhere: one font and one text colour for every item that has
+# its own font or text colour setting, set at once (each keeps its own setting afterwards),
+# plus Reset all to default. Framework half: rr/text-style-everywhere-framework.
+
+diff --git a/res/values/rr_global_text_strings.xml b/res/values/rr_global_text_strings.xml
+new file mode 100644
+index 0000000000..4c2189e43b
+--- /dev/null
++++ b/res/values/rr_global_text_strings.xml
+@@ -0,0 +1,14 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <!-- RR UI: one font and text colour for every item that has its own -->
++    <string name="global_text_style_title">Text style everywhere</string>
++    <string name="global_text_style_summary">Set one font and text colour for all clocks, labels and lock screen text at once</string>
++    <string name="global_text_style_intro">These change every item that has its own font or text colour setting: the status bar and quick settings clocks, the lock screen clock, date, owner info and text clock, the network traffic, carrier and weather labels, and the Settings header. You can still change items one by one afterwards.</string>
++    <string name="global_text_font_title">Font for all</string>
++    <string name="global_text_font_mixed">Different on some items</string>
++    <string name="global_text_color_title">Text colour for all</string>
++    <string name="global_text_color_summary">Clocks, date, owner info, lock screen messages, carrier and weather labels</string>
++    <string name="global_text_reset_title">Reset all to default</string>
++    <string name="global_text_reset_summary">The system font and white text everywhere</string>
++    <string name="global_text_reset_done">Fonts and text colours reset</string>
++</resources>
+diff --git a/res/xml/rr_global_text_style.xml b/res/xml/rr_global_text_style.xml
+new file mode 100644
+index 0000000000..bc1cd036f6
+--- /dev/null
++++ b/res/xml/rr_global_text_style.xml
+@@ -0,0 +1,30 @@
++<?xml version="1.0" encoding="utf-8"?>
++<PreferenceScreen
++    xmlns:android="http://schemas.android.com/apk/res/android"
++    android:title="@string/global_text_style_title">
++
++    <Preference
++        android:key="global_text_intro"
++        android:summary="@string/global_text_style_intro"
++        android:selectable="false" />
++
++    <ListPreference
++        android:key="global_text_font"
++        android:title="@string/global_text_font_title"
++        android:entries="@array/lock_clock_fonts_entries"
++        android:entryValues="@array/lock_clock_fonts_values"
++        android:persistent="false" />
++
++    <net.margaritov.preference.colorpicker.ColorPickerPreference
++        android:key="global_text_color"
++        android:title="@string/global_text_color_title"
++        android:summary="@string/global_text_color_summary"
++        android:defaultValue="0xffffffff"
++        android:persistent="false" />
++
++    <Preference
++        android:key="global_text_reset"
++        android:title="@string/global_text_reset_title"
++        android:summary="@string/global_text_reset_summary" />
++
++</PreferenceScreen>
+diff --git a/res/xml/rr_interface.xml b/res/xml/rr_interface.xml
+index 00029a6954..62923a43a2 100644
+--- a/res/xml/rr_interface.xml
++++ b/res/xml/rr_interface.xml
+@@ -70,6 +70,13 @@
+             android:fragment="com.android.settings.display.ToggleFontSizePreferenceFragment"
+             android:icon="@drawable/rr_font_size_icon"  />
+ 
++       <Preference
++            android:key="global_text_style"
++            android:title="@string/global_text_style_title"
++            android:summary="@string/global_text_style_summary"
++            android:fragment="com.android.settings.rr.GlobalTextStyleSettings"
++            android:icon="@drawable/rr_font_size_icon" />
++
+        <Preference
+             android:key="themes"
+             android:title="@string/rr_themes_rr_title"
+diff --git a/src/com/android/settings/rr/GlobalTextStyleSettings.java b/src/com/android/settings/rr/GlobalTextStyleSettings.java
+new file mode 100644
+index 0000000000..fae3f2249c
+--- /dev/null
++++ b/src/com/android/settings/rr/GlobalTextStyleSettings.java
+@@ -0,0 +1,143 @@
++package com.android.settings.rr;
++
++import android.content.ContentResolver;
++import android.graphics.Color;
++import android.os.Bundle;
++import android.os.UserHandle;
++import android.provider.Settings;
++import android.widget.Toast;
++
++import androidx.preference.ListPreference;
++import androidx.preference.Preference;
++
++import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
++import com.android.settings.R;
++import com.android.settings.SettingsPreferenceFragment;
++
++import net.margaritov.preference.colorpicker.ColorPickerPreference;
++
++/**
++ * One font and one text colour for every RR item that has its own: writes all their
++ * settings at once (each item keeps its own setting, so it can still be changed alone).
++ */
++public class GlobalTextStyleSettings extends SettingsPreferenceFragment implements
++        Preference.OnPreferenceChangeListener, Preference.OnPreferenceClickListener {
++
++    private static final String KEY_FONT = "global_text_font";
++    private static final String KEY_COLOR = "global_text_color";
++    private static final String KEY_RESET = "global_text_reset";
++
++    /** Every font setting that uses the lock_clock_fonts list (0 = the system font). */
++    private static final String[] FONT_SETTINGS = {
++        "status_bar_clock_font_style",
++        "qs_header_clock_font_style",
++        "lock_clock_fonts",
++        "lock_date_fonts",
++        "lock_ownerinfo_fonts",
++        "custom_text_clock_fonts",
++        "traffic_font_style",
++        "status_bar_weather_font",
++        "carrier_label_font_style",
++        "settings_spacer_font_style",
++    };
++
++    /** Every text colour setting (the lock screen's icon tints are left alone). */
++    private static final String[] COLOR_SETTINGS = {
++        "status_bar_clock_color",
++        "qs_header_clock_color",
++        "lockscreen_clock_color",
++        "lockscreen_clock_date_color",
++        "lockscreen_owner_info_color",
++        "lockscreen_indication_text_color",
++        "lockscreen_charge_color",
++        "status_bar_carrier_color",
++        "status_bar_weather_color",
++    };
++
++    private static final int DEFAULT_FONT = 0;
++    private static final int DEFAULT_COLOR = Color.WHITE;
++
++    private ListPreference mFont;
++    private ColorPickerPreference mColor;
++
++    @Override
++    public void onCreate(Bundle savedInstanceState) {
++        super.onCreate(savedInstanceState);
++        addPreferencesFromResource(R.xml.rr_global_text_style);
++
++        mFont = (ListPreference) findPreference(KEY_FONT);
++        mColor = (ColorPickerPreference) findPreference(KEY_COLOR);
++        findPreference(KEY_RESET).setOnPreferenceClickListener(this);
++
++        // Show the current values before listening, so showing them writes nothing
++        updateFont();
++        Integer color = common(COLOR_SETTINGS, DEFAULT_COLOR);
++        mColor.setNewPreviewColor(color != null ? color : DEFAULT_COLOR);
++        mFont.setOnPreferenceChangeListener(this);
++        mColor.setOnPreferenceChangeListener(this);
++    }
++
++    @Override
++    public boolean onPreferenceChange(Preference preference, Object newValue) {
++        if (preference == mFont) {
++            putAll(FONT_SETTINGS, Integer.parseInt((String) newValue));
++            mFont.setValue((String) newValue);
++            updateFont();
++            return false; // value shown by updateFont()
++        } else if (preference == mColor) {
++            putAll(COLOR_SETTINGS, (Integer) newValue);
++            return true;
++        }
++        return false;
++    }
++
++    @Override
++    public boolean onPreferenceClick(Preference preference) {
++        putAll(FONT_SETTINGS, DEFAULT_FONT);
++        putAll(COLOR_SETTINGS, DEFAULT_COLOR);
++        updateFont();
++        mColor.setOnPreferenceChangeListener(null);
++        mColor.setNewPreviewColor(DEFAULT_COLOR);
++        mColor.setOnPreferenceChangeListener(this);
++        Toast.makeText(getContext(), R.string.global_text_reset_done, Toast.LENGTH_SHORT).show();
++        return true;
++    }
++
++    private void updateFont() {
++        Integer font = common(FONT_SETTINGS, DEFAULT_FONT);
++        if (font != null) {
++            mFont.setValue(String.valueOf(font));
++            mFont.setSummary(mFont.getEntry());
++        } else {
++            mFont.setValue(null);
++            mFont.setSummary(R.string.global_text_font_mixed);
++        }
++    }
++
++    /** The value all the settings share, or null if they differ. */
++    private Integer common(String[] keys, int def) {
++        ContentResolver cr = getContentResolver();
++        Integer value = null;
++        for (String key : keys) {
++            int v = Settings.System.getIntForUser(cr, key, def, UserHandle.USER_CURRENT);
++            if (value == null) {
++                value = v;
++            } else if (value != v) {
++                return null;
++            }
++        }
++        return value;
++    }
++
++    private void putAll(String[] keys, int value) {
++        ContentResolver cr = getContentResolver();
++        for (String key : keys) {
++            Settings.System.putIntForUser(cr, key, value, UserHandle.USER_CURRENT);
++        }
++    }
++
++    @Override
++    public int getMetricsCategory() {
++        return MetricsEvent.RESURRECTED;
++    }
++}

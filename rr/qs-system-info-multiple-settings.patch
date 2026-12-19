@@ -1,0 +1,164 @@
+# PWD: packages/apps/Settings
+#
+# QS system info: a multi-choice picker with Select all (SystemSettingMultiChoicePreference),
+# saving the readings comma separated. SystemUI half: rr/qs-system-info-multiple-framework.
+
+diff --git a/res/values/rr_multi_choice_strings.xml b/res/values/rr_multi_choice_strings.xml
+new file mode 100644
+index 0000000000..916ccf53cc
+--- /dev/null
++++ b/res/values/rr_multi_choice_strings.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <!-- SystemSettingMultiChoicePreference -->
++    <string name="multi_choice_none">Off</string>
++    <string name="multi_choice_select_all">Select all</string>
++</resources>
+diff --git a/res/xml/rr_qsmain.xml b/res/xml/rr_qsmain.xml
+index 83b525d943..2a1f90c3e1 100644
+--- a/res/xml/rr_qsmain.xml
++++ b/res/xml/rr_qsmain.xml
+@@ -381,14 +381,12 @@
+         android:title="@string/rr_category_usage">
+ 
+ 
+-    <com.android.settings.rr.Preferences.SystemSettingListPreference
++    <com.android.settings.rr.Preferences.SystemSettingMultiChoicePreference
+          android:key="qs_system_info"
+          android:icon="@drawable/rr_system_info_icon"
+          android:title="@string/qs_system_info_title"
+          android:entries="@array/qs_system_info_entries"
+-         android:entryValues="@array/qs_system_info_values"
+-         android:defaultValue="0"
+-         android:summary="%s" />
++         android:entryValues="@array/qs_system_info_values" />
+ 
+ 
+     <com.android.settings.rr.Preferences.SystemSettingListPreference
+diff --git a/src/com/android/settings/rr/Preferences/SystemSettingMultiChoicePreference.java b/src/com/android/settings/rr/Preferences/SystemSettingMultiChoicePreference.java
+new file mode 100644
+index 0000000000..35e81a7256
+--- /dev/null
++++ b/src/com/android/settings/rr/Preferences/SystemSettingMultiChoicePreference.java
+@@ -0,0 +1,120 @@
++package com.android.settings.rr.Preferences;
++
++import android.app.AlertDialog;
++import android.content.Context;
++import android.os.UserHandle;
++import android.provider.Settings;
++import android.text.TextUtils;
++import android.util.AttributeSet;
++import android.widget.Button;
++import android.widget.ListView;
++
++import androidx.preference.Preference;
++
++import com.android.settings.R;
++
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * Several choices for one Settings.System value, saved comma separated ("1,2,4") in the
++ * order of the entries. A value of "0" or empty means none; a single number (what a
++ * one-choice list saved before) reads as that one choice. The dialog has Select all.
++ */
++public class SystemSettingMultiChoicePreference extends Preference {
++
++    private static final String NONE = "0";
++
++    private final CharSequence[] mEntries;
++    private final CharSequence[] mValues;
++
++    public SystemSettingMultiChoicePreference(Context context, AttributeSet attrs) {
++        super(context, attrs);
++        // android:entries / android:entryValues; an entry whose value is 0 ("Off") is left out
++        android.content.res.TypedArray a = context.obtainStyledAttributes(attrs,
++                new int[] { android.R.attr.entries, android.R.attr.entryValues });
++        CharSequence[] entries = a.getTextArray(0);
++        CharSequence[] values = a.getTextArray(1);
++        a.recycle();
++        List<CharSequence> e = new ArrayList<>();
++        List<CharSequence> v = new ArrayList<>();
++        for (int i = 0; entries != null && values != null && i < values.length; i++) {
++            if (!NONE.contentEquals(values[i])) {
++                e.add(entries[i]);
++                v.add(values[i]);
++            }
++        }
++        mEntries = e.toArray(new CharSequence[0]);
++        mValues = v.toArray(new CharSequence[0]);
++        setPersistent(false);
++    }
++
++    @Override
++    public void onAttached() {
++        super.onAttached();
++        updateSummary();
++    }
++
++    private boolean[] readChecked() {
++        boolean[] checked = new boolean[mValues.length];
++        String value = Settings.System.getStringForUser(getContext().getContentResolver(),
++                getKey(), UserHandle.USER_CURRENT);
++        if (value != null) {
++            for (String part : value.split(",")) {
++                for (int i = 0; i < mValues.length; i++) {
++                    if (mValues[i].toString().equals(part.trim())) checked[i] = true;
++                }
++            }
++        }
++        return checked;
++    }
++
++    private void write(boolean[] checked) {
++        List<String> chosen = new ArrayList<>();
++        for (int i = 0; i < mValues.length; i++) {
++            if (checked[i]) chosen.add(mValues[i].toString());
++        }
++        String value = chosen.isEmpty() ? NONE : TextUtils.join(",", chosen);
++        if (callChangeListener(value)) {
++            Settings.System.putStringForUser(getContext().getContentResolver(), getKey(),
++                    value, UserHandle.USER_CURRENT);
++        }
++        updateSummary();
++    }
++
++    private void updateSummary() {
++        boolean[] checked = readChecked();
++        List<CharSequence> names = new ArrayList<>();
++        for (int i = 0; i < checked.length; i++) {
++            if (checked[i]) names.add(mEntries[i]);
++        }
++        setSummary(names.isEmpty()
++                ? getContext().getString(R.string.multi_choice_none)
++                : TextUtils.join(", ", names));
++    }
++
++    @Override
++    protected void onClick() {
++        final boolean[] checked = readChecked();
++        final AlertDialog dialog = new AlertDialog.Builder(getContext())
++                .setTitle(getTitle())
++                .setMultiChoiceItems(mEntries, checked,
++                        (d, which, isChecked) -> checked[which] = isChecked)
++                .setPositiveButton(android.R.string.ok, (d, which) -> write(checked))
++                .setNegativeButton(android.R.string.cancel, null)
++                // set below, so it does not close the dialog
++                .setNeutralButton(R.string.multi_choice_select_all, null)
++                .create();
++        dialog.setOnShowListener(d -> {
++            Button all = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
++            all.setOnClickListener(v -> {
++                ListView list = dialog.getListView();
++                for (int i = 0; i < checked.length; i++) {
++                    checked[i] = true;
++                    list.setItemChecked(i, true);
++                }
++            });
++        });
++        dialog.show();
++    }
++}

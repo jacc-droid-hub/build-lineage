@@ -1,0 +1,192 @@
+# PWD: frameworks/base
+#
+# QS system info can show several readings side by side (CPU temp, battery temp, GPU clock,
+# GPU load). qs_system_info now holds a comma-separated list ("1,2,4"); a single number, as
+# saved before, still works. Settings half: rr/qs-system-info-multiple-settings.
+
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/QuickStatusBarHeader.java b/packages/SystemUI/src/com/android/systemui/qs/QuickStatusBarHeader.java
+index 7bf293babe6..942731e8bf8 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/QuickStatusBarHeader.java
++++ b/packages/SystemUI/src/com/android/systemui/qs/QuickStatusBarHeader.java
+@@ -52,6 +52,7 @@ import android.util.StatsLog;
+ import android.view.ContextThemeWrapper;
+ import android.view.DisplayCutout;
+ import android.view.View;
++import android.view.ViewGroup;
+ import android.view.WindowInsets;
+ import android.widget.FrameLayout;
+ import android.widget.ImageView;
+@@ -213,8 +214,12 @@ public class QuickStatusBarHeader extends RelativeLayout implements
+             "system:" + Settings.System.SHOW_QS_CLOCK;
+ 
+     private TextView mSystemInfoText;
+-    private int mSystemInfoMode;
++    // the readings to show (1 CPU temp, 2 battery temp, 3 GPU clock, 4 GPU load), in order
++    private int[] mSystemInfoModes = new int[0];
+     private ImageView mSystemInfoIcon;
++    // icon + text pairs for the 2nd and later readings, made from the first pair
++    private final List<ImageView> mExtraSystemInfoIcons = new ArrayList<>();
++    private final List<TextView> mExtraSystemInfoTexts = new ArrayList<>();
+     private View mSystemInfoLayout;
+ 
+     // SystemInfo
+@@ -300,7 +305,7 @@ public class QuickStatusBarHeader extends RelativeLayout implements
+         mPrivacyItemController = privacyItemController;
+         mDualToneHandler = new DualToneHandler(
+                 new ContextThemeWrapper(context, R.style.QSHeaderTheme));
+-        mSystemInfoMode = getQsSystemInfoMode();
++        mSystemInfoModes = getQsSystemInfoModes();
+         mRRSettingsObserver.observe();
+     }
+ 
+@@ -446,40 +451,114 @@ public class QuickStatusBarHeader extends RelativeLayout implements
+         }
+     }
+ 
+-    private int getQsSystemInfoMode() {
+-        return Settings.System.getInt(mContext.getContentResolver(),
+-                Settings.System.QS_SYSTEM_INFO, 0);
++    /**
++     * The readings chosen in Settings: one number (0 = off, as before) or several,
++     * comma separated ("1,2,4").
++     */
++    private int[] getQsSystemInfoModes() {
++        String value = Settings.System.getStringForUser(mContext.getContentResolver(),
++                Settings.System.QS_SYSTEM_INFO, UserHandle.USER_CURRENT);
++        if (value == null || value.isEmpty()) return new int[0];
++        List<Integer> modes = new ArrayList<>();
++        for (String part : value.split(",")) {
++            try {
++                int mode = Integer.parseInt(part.trim());
++                if (mode >= 1 && mode <= 4 && !modes.contains(mode)) modes.add(mode);
++            } catch (NumberFormatException e) {
++                // skip
++            }
++        }
++        int[] result = new int[modes.size()];
++        for (int i = 0; i < result.length; i++) result[i] = modes.get(i);
++        return result;
+     }
+ 
+     private void updateSystemInfoText() {
+         mSystemInfoText.setVisibility(View.GONE);
+         mSystemInfoIcon.setVisibility(View.GONE);
+-        if (mSystemInfoMode == 0) return;
+-        int defaultMultiplier = 1;
+-        String systemInfoText = "";
+-        switch (mSystemInfoMode) {
+-            case 1:
+-                mSystemInfoIcon.setImageDrawable(getContext().getDrawable(R.drawable.ic_thermometer));
+-                systemInfoText = getSystemInfo(mSysCPUTemp, mSysCPUTempMultiplier, "\u2103", true);
+-                break;
+-            case 2:
+-                mSystemInfoIcon.setImageDrawable(getContext().getDrawable(R.drawable.ic_thermometer));
+-                systemInfoText = getSystemInfo(mSysBatTemp, mSysBatTempMultiplier, "\u2103", true);
+-                break;
+-            case 3:
+-                mSystemInfoIcon.setImageDrawable(getContext().getDrawable(R.drawable.ic_gpu));
+-                systemInfoText = getSystemInfo(mSysGPUFreq, defaultMultiplier, "Mhz", true);
+-                break;
+-            case 4:
+-                mSystemInfoIcon.setImageDrawable(getContext().getDrawable(R.drawable.ic_gpu));
+-                systemInfoText = getSystemInfo(mSysGPULoad, defaultMultiplier, "", false);
+-                break;
++        for (View v : mExtraSystemInfoIcons) v.setVisibility(View.GONE);
++        for (View v : mExtraSystemInfoTexts) v.setVisibility(View.GONE);
++
++        int shown = 0;
++        for (int mode : mSystemInfoModes) {
++            int defaultMultiplier = 1;
++            String systemInfoText = null;
++            int iconRes = R.drawable.ic_thermometer;
++            switch (mode) {
++                case 1:
++                    systemInfoText = getSystemInfo(mSysCPUTemp, mSysCPUTempMultiplier, "\u2103", true);
++                    break;
++                case 2:
++                    systemInfoText = getSystemInfo(mSysBatTemp, mSysBatTempMultiplier, "\u2103", true);
++                    break;
++                case 3:
++                    iconRes = R.drawable.ic_gpu;
++                    systemInfoText = getSystemInfo(mSysGPUFreq, defaultMultiplier, "Mhz", true);
++                    break;
++                case 4:
++                    iconRes = R.drawable.ic_gpu;
++                    systemInfoText = getSystemInfo(mSysGPULoad, defaultMultiplier, "", false);
++                    break;
++            }
++            if (systemInfoText == null || systemInfoText.isEmpty()) continue;
++            ImageView icon;
++            TextView text;
++            if (shown == 0) {
++                icon = mSystemInfoIcon;
++                text = mSystemInfoText;
++            } else {
++                icon = getExtraSystemInfoIcon(shown - 1);
++                text = getExtraSystemInfoText(shown - 1);
++            }
++            icon.setImageDrawable(getContext().getDrawable(iconRes));
++            text.setText(systemInfoText);
++            icon.setVisibility(View.VISIBLE);
++            text.setVisibility(View.VISIBLE);
++            shown++;
+         }
+-        if (systemInfoText != null && !systemInfoText.isEmpty()) {
+-            mSystemInfoText.setText(systemInfoText);
+-            mSystemInfoIcon.setVisibility(View.VISIBLE);
+-            mSystemInfoText.setVisibility(View.VISIBLE);
++    }
++
++    private ImageView getExtraSystemInfoIcon(int index) {
++        while (mExtraSystemInfoIcons.size() <= index) {
++            addExtraSystemInfoPair();
+         }
++        return mExtraSystemInfoIcons.get(index);
++    }
++
++    private TextView getExtraSystemInfoText(int index) {
++        while (mExtraSystemInfoTexts.size() <= index) {
++            addExtraSystemInfoPair();
++        }
++        return mExtraSystemInfoTexts.get(index);
++    }
++
++    /** Adds an icon + text pair like the layout's first one, with a gap before it. */
++    private void addExtraSystemInfoPair() {
++        ViewGroup parent = (ViewGroup) mSystemInfoLayout;
++        ImageView icon = new ImageView(mContext);
++        ViewGroup.LayoutParams ilp = mSystemInfoIcon.getLayoutParams();
++        LinearLayout.LayoutParams iconParams =
++                new LinearLayout.LayoutParams(ilp.width, ilp.height);
++        iconParams.setMarginStart(mContext.getResources().getDimensionPixelSize(
++                R.dimen.status_bar_icon_size) / 3);
++        icon.setLayoutParams(iconParams);
++        icon.setImageTintList(mSystemInfoIcon.getImageTintList());
++        icon.setVisibility(View.GONE);
++
++        TextView text = new TextView(mContext);
++        ViewGroup.LayoutParams tlp = mSystemInfoText.getLayoutParams();
++        text.setLayoutParams(new LinearLayout.LayoutParams(tlp.width, tlp.height));
++        text.setSingleLine(true);
++        text.setGravity(mSystemInfoText.getGravity());
++        text.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, mSystemInfoText.getTextSize());
++        text.setTypeface(mSystemInfoText.getTypeface());
++        text.setTextColor(mSystemInfoText.getTextColors());
++        text.setVisibility(View.GONE);
++
++        parent.addView(icon);
++        parent.addView(text);
++        mExtraSystemInfoIcons.add(icon);
++        mExtraSystemInfoTexts.add(text);
+     }
+ 
+     private String getSystemInfo(String sysPath, int multiplier, String unit, boolean returnFormatted) {
+@@ -708,7 +787,7 @@ public class QuickStatusBarHeader extends RelativeLayout implements
+                 Settings.System.PERMISSIONS_HUB_QS_ENABLED, 0,
+                 UserHandle.USER_CURRENT) == 1;
+ 
+-        mSystemInfoMode = getQsSystemInfoMode();
++        mSystemInfoModes = getQsSystemInfoModes();
+         updateSystemInfoText();
+         updateResources();
+         updateDataUsageView();

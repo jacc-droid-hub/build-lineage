@@ -1,0 +1,74 @@
+# PWD: frameworks/base
+#
+# RR font choices: "Normal (default)" now uses the font the system is set to (an RR font
+# overlay or Styles & wallpapers) instead of always Roboto, for every item that has its own
+# font: status bar and QS clocks, lock screen clock, date, owner info and text clock, network
+# traffic, carrier and weather labels, and the Settings header. Adds
+# RRFontHelper.getSystemDefaultTypeface(). Settings half: rr/text-style-everywhere-settings.
+
+diff --git a/core/java/com/android/internal/util/rr/RRFontHelper.java b/core/java/com/android/internal/util/rr/RRFontHelper.java
+index 88b4d0db72a..a55c39d4689 100644
+--- a/core/java/com/android/internal/util/rr/RRFontHelper.java
++++ b/core/java/com/android/internal/util/rr/RRFontHelper.java
+@@ -56,9 +56,26 @@ import android.widget.TextView;
+ public class RRFontHelper {
+ 
+ 
++    /**
++     * The font the system is set to (Styles & wallpapers, or an RR font overlay), which the
++     * "Normal (default)" choice (0) follows. Font overlays change config_bodyFontFamily;
++     * Typeface.DEFAULT stays Roboto, so "sans-serif" never followed them.
++     */
++    public static Typeface getSystemDefaultTypeface(Context context) {
++        String family = null;
++        try {
++            family = context.getResources().getString(
++                    com.android.internal.R.string.config_bodyFontFamily);
++        } catch (Resources.NotFoundException e) {
++            // fall through to sans-serif
++        }
++        return Typeface.create(family != null && !family.isEmpty() ? family : "sans-serif",
++                Typeface.NORMAL);
++    }
++
+     public static void setFontType(TextView view, int font) {
+         if (font == 0) {
+-            view.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
++            view.setTypeface(getSystemDefaultTypeface(view.getContext()));
+         }
+         if (font == 1) {
+             view.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+diff --git a/packages/SystemUI/src/com/android/keyguard/KeyguardClockSwitch.java b/packages/SystemUI/src/com/android/keyguard/KeyguardClockSwitch.java
+index 52ba88237db..d413ba0fdc1 100644
+--- a/packages/SystemUI/src/com/android/keyguard/KeyguardClockSwitch.java
++++ b/packages/SystemUI/src/com/android/keyguard/KeyguardClockSwitch.java
+@@ -523,10 +523,12 @@ public class KeyguardClockSwitch extends RelativeLayout implements TunerService.
+         boolean isPrimary = UserHandle.getCallingUserId() == UserHandle.USER_OWNER;
+         int lockClockFont = isPrimary ? getLockClockFont() : 34;
+         if (lockClockFont == 0) {
+-            mClockView.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+-	        mClockViewBold.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
++            // Normal (default): the font the system is set to
++            final Typeface systemFont = RRFontHelper.getSystemDefaultTypeface(getContext());
++            mClockView.setTypeface(systemFont);
++            mClockViewBold.setTypeface(systemFont);
+             if (mClockPlugin != null) {
+-                mClockPlugin.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
++                mClockPlugin.setTypeface(systemFont);
+             }
+         }
+         if (lockClockFont == 1) {
+diff --git a/packages/SystemUI/src/com/android/keyguard/KeyguardStatusView.java b/packages/SystemUI/src/com/android/keyguard/KeyguardStatusView.java
+index 54a4f574c77..52d5d236ccf 100644
+--- a/packages/SystemUI/src/com/android/keyguard/KeyguardStatusView.java
++++ b/packages/SystemUI/src/com/android/keyguard/KeyguardStatusView.java
+@@ -439,7 +439,8 @@ public class KeyguardStatusView extends GridLayout implements
+         boolean isPrimary = UserHandle.getCallingUserId() == UserHandle.USER_OWNER;
+         int lockDateFont = isPrimary ? getLockDateFont() : 32;
+         if (lockDateFont == 0) {
+-            mKeyguardSlice.setViewsTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
++            // Normal (default): the font the system is set to
++            mKeyguardSlice.setViewsTypeface(RRFontHelper.getSystemDefaultTypeface(getContext()));
+         }
+         if (lockDateFont == 1) {
+             mKeyguardSlice.setViewsTypeface(Typeface.create("sans-serif", Typeface.BOLD));

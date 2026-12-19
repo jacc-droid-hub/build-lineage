@@ -149,9 +149,15 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `fix-qstilehost-isstock-npe` | `frameworks/base` |
 | `fix-customtile-npe` | `frameworks/base` |
 | `microg-fake-signinginfo` | `frameworks/base` |
+| `qs-system-info-multiple-framework` | `frameworks/base` |
+| `qs-system-info-multiple-settings` | `packages/apps/Settings` |
 | `remove-updater` | `vendor/rr` |
+| `settings-color-picker-lineage-presets` | `packages/apps/Settings` |
 | `settings-keep-animation-scales` | `packages/apps/Settings` |
+| `settings-volte-vowifi-icon-preview` | `packages/apps/Settings` |
 | `systemui-wallpaper-reveal-use-stop-duration` | `frameworks/base` |
+| `text-style-everywhere-framework` | `frameworks/base` |
+| `text-style-everywhere-settings` | `packages/apps/Settings` |
 | `update-kernel-clang-for-host-cc` | `vendor/rr` |
 | `vendor-apn-list` | `vendor/rr` |
 
