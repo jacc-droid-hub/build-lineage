@@ -2,15 +2,15 @@
 #
 # RR tools: Status bar icon colour (status bar icons page), Navigation button colour and
 # Opaque status and navigation bars (theme page, by the navigation bar style). Framework
-# halves: rr/bar-icon-colors-framework, rr/opaque-system-bars-framework. Also changes
+# half: rr/bar-colors-framework. Also changes
 # rr_sb_icons.xml, like rr/settings-volte-vowifi-icon-preview; they apply in either order.
 
 diff --git a/res/values/rr_bar_icon_color_strings.xml b/res/values/rr_bar_icon_color_strings.xml
 new file mode 100644
-index 0000000000..98ba868904
+index 0000000000..30426178a8
 --- /dev/null
 +++ b/res/values/rr_bar_icon_color_strings.xml
-@@ -0,0 +1,10 @@
+@@ -0,0 +1,25 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <!-- Bar icon colours (SystemUI BarIconColors); used on dark bars, light bars keep dark icons -->
@@ -19,22 +19,40 @@ index 0000000000..98ba868904
 +    <string name="navbar_icon_color_title">Navigation button colour</string>
 +    <string name="navbar_icon_color_summary">Colour of the navigation buttons and gesture bar on dark bars. On light bars they stay dark so they can be seen.</string>
 +    <string name="force_opaque_system_bars_title">Opaque status and navigation bars</string>
-+    <string name="force_opaque_system_bars_summary">Apps get a black status and navigation bar in the dark theme and a white one otherwise, with icons to match. The home screen is left as it is. Open apps change when they next redraw.</string>
++    <string name="force_opaque_system_bars_off">Off (apps choose)</string>
++    <string name="force_opaque_system_bars_theme">Black in dark theme, white otherwise</string>
++    <string name="force_opaque_system_bars_black">Always black</string>
++    <string name="force_opaque_system_bars_white">Always white</string>
++    <string-array name="force_opaque_system_bars_entries">
++        <item>@string/force_opaque_system_bars_off</item>
++        <item>@string/force_opaque_system_bars_theme</item>
++        <item>@string/force_opaque_system_bars_black</item>
++        <item>@string/force_opaque_system_bars_white</item>
++    </string-array>
++    <string-array name="force_opaque_system_bars_values" translatable="false">
++        <item>0</item>
++        <item>1</item>
++        <item>2</item>
++        <item>3</item>
++    </string-array>
 +</resources>
 diff --git a/res/xml/rr_theme_settings.xml b/res/xml/rr_theme_settings.xml
-index 7b905ad5a7..af79057bb7 100644
+index 7b905ad5a7..c75e185fe9 100644
 --- a/res/xml/rr_theme_settings.xml
 +++ b/res/xml/rr_theme_settings.xml
-@@ -97,6 +97,20 @@
+@@ -97,6 +97,23 @@
          android:entryValues="@array/navbar_style_values"
          android:defaultValue="0" />
  
-+    <com.android.settings.rr.Preferences.SystemSettingSwitchPreference
++    <com.android.settings.rr.Preferences.SystemSettingListPreference
 +        android:key="force_opaque_system_bars"
 +        android:icon="@drawable/rr_style_icon"
 +        android:title="@string/force_opaque_system_bars_title"
-+        android:summary="@string/force_opaque_system_bars_summary"
-+        android:defaultValue="false" />
++        android:dialogTitle="@string/force_opaque_system_bars_title"
++        android:entries="@array/force_opaque_system_bars_entries"
++        android:entryValues="@array/force_opaque_system_bars_values"
++        android:summary="%s"
++        android:defaultValue="0" />
 +
 +    <com.android.settings.rr.Preferences.SystemSettingColorPickerPreference
 +        android:key="navbar_icon_color"

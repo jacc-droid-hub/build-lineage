@@ -137,8 +137,8 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | Patch | Repo |
 |---|---|
 | `allow-newer-kernel-clang` | `vendor/rr` |
+| `bar-colors-framework` | `frameworks/base` |
 | `bar-colors-settings` | `packages/apps/Settings` |
-| `bar-icon-colors-framework` | `frameworks/base` |
 | `classic-power-menu-rr-reboot` | `frameworks/base` |
 | `configurable_fp_base` | `frameworks/base` |
 | `configurable_fp_lineage-sdk` | `lineage-sdk` |
@@ -151,7 +151,6 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `fix-qstilehost-isstock-npe` | `frameworks/base` |
 | `fix-customtile-npe` | `frameworks/base` |
 | `microg-fake-signinginfo` | `frameworks/base` |
-| `opaque-system-bars-framework` | `frameworks/base` |
 | `qs-system-info-multiple-framework` | `frameworks/base` |
 | `qs-system-info-multiple-settings` | `packages/apps/Settings` |
 | `remove-updater` | `vendor/rr` |

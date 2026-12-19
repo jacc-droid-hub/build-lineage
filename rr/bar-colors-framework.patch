@@ -1,0 +1,461 @@
+# PWD: frameworks/base
+#
+# Bar colours (RR tools):
+# - Status bar icon and navigation button colours: status_bar_icon_color and
+#   navbar_icon_color (Settings.System, 0 = default) replace the white used on dark bars, for
+#   the status bar tint, battery and signal icons (DualToneHandler), the navigation buttons,
+#   the gesture bar and the lock screen's status bar; light bars keep dark icons.
+# - Opaque bars: force_opaque_system_bars (0 off, 1 by theme, 2 black, 3 white). SystemUI
+#   draws every bar background in that colour (BarTransitions, over all apps and the home
+#   screen, in every bar mode) and the lock screen's status bar too; DisplayPolicy makes the
+#   icons light or dark to match.
+# Changes apply at once (BarIconColors). Settings half: rr/bar-colors-settings.
+
+diff --git a/core/java/android/provider/Settings.java b/core/java/android/provider/Settings.java
+index ddc6c3b0604..bc87c915f7e 100644
+--- a/core/java/android/provider/Settings.java
++++ b/core/java/android/provider/Settings.java
+@@ -3593,6 +3593,14 @@ public final class Settings {
+          */
+         public static final String QS_SYSTEM_INFO = "qs_system_info";
+ 
++        /**
++         * Draw the status and navigation bars opaque everywhere (SystemUI's bar backgrounds,
++         * the lock screen's status bar), with icons to match (DisplayPolicy):
++         * 0 = off, 1 = black in the dark theme and white otherwise, 2 = black, 3 = white.
++         * @hide
++         */
++        public static final String FORCE_OPAQUE_SYSTEM_BARS = "force_opaque_system_bars";
++
+         /**
+          * Adjustment to auto-brightness to make it generally more (>0.0 <1.0)
+          * or less (<0.0 >-1.0) bright.
+diff --git a/packages/SystemUI/src/com/android/systemui/DualToneHandler.kt b/packages/SystemUI/src/com/android/systemui/DualToneHandler.kt
+index fdc3229ab8d..dead18cf0d0 100644
+--- a/packages/SystemUI/src/com/android/systemui/DualToneHandler.kt
++++ b/packages/SystemUI/src/com/android/systemui/DualToneHandler.kt
+@@ -20,6 +20,7 @@ import android.animation.ArgbEvaluator
+ import android.content.Context
+ import android.view.ContextThemeWrapper
+ import com.android.settingslib.Utils
++import com.android.systemui.statusbar.phone.BarIconColors
+ 
+ /**
+  * A color blender for `Theme.SystemUI` and other themes.
+@@ -73,7 +74,8 @@ class DualToneHandler(context: Context) {
+      * @return The blended color
+      */
+     fun getSingleColor(intensity: Float) =
+-            getColorForDarkIntensity(intensity, lightColor.single, darkColor.single)
++            getColorForDarkIntensity(intensity, BarIconColors.statusBar(lightColor.single),
++                    darkColor.single)
+ 
+     /**
+      * Blends the background color associated with the light and dark theme
+@@ -83,7 +85,8 @@ class DualToneHandler(context: Context) {
+      * @return The blended color
+      */
+     fun getBackgroundColor(intensity: Float) =
+-            getColorForDarkIntensity(intensity, lightColor.background, darkColor.background)
++            getColorForDarkIntensity(intensity,
++                    BarIconColors.statusBarBackground(lightColor.background), darkColor.background)
+ 
+     /**
+      * Blends the fill color associated with the light and dark theme
+@@ -93,7 +96,8 @@ class DualToneHandler(context: Context) {
+      * @return The blended color
+      */
+     fun getFillColor(intensity: Float) =
+-            getColorForDarkIntensity(intensity, lightColor.fill, darkColor.fill)
++            getColorForDarkIntensity(intensity, BarIconColors.statusBar(lightColor.fill),
++                    darkColor.fill)
+ 
+     private data class Color(val single: Int, val background: Int, val fill: Int)
+ }
+\ No newline at end of file
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/BarIconColors.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/BarIconColors.java
+new file mode 100644
+index 00000000000..1c31cd48573
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/BarIconColors.java
+@@ -0,0 +1,123 @@
++package com.android.systemui.statusbar.phone;
++
++import android.content.ContentResolver;
++import android.content.Context;
++import android.content.res.Configuration;
++import android.database.ContentObserver;
++import android.graphics.Color;
++import android.os.Handler;
++import android.os.Looper;
++import android.os.UserHandle;
++import android.provider.Settings;
++
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.List;
++import java.util.Set;
++import java.util.WeakHashMap;
++
++/**
++ * The user's colours for status bar icons and navigation bar buttons (RR tools). They replace
++ * the white used on dark bars; on light bars the usual dark icons stay, so they stay visible.
++ * 0 (the default) means no change.
++ *
++ * Also the opaque bars choice (Settings.System.FORCE_OPAQUE_SYSTEM_BARS): 0 off, 1 black or
++ * white by theme, 2 always black, 3 always white. The bar backgrounds (BarTransitions, the
++ * lock screen's status bar) are drawn in that colour everywhere; DisplayPolicy makes the
++ * icons light or dark to match.
++ */
++public final class BarIconColors {
++
++    public static final String STATUS_BAR_ICON_COLOR = "status_bar_icon_color";
++    public static final String NAVBAR_ICON_COLOR = "navbar_icon_color";
++
++    private static boolean sInitialized;
++    private static ContentResolver sResolver;
++    private static int sStatusBarColor;
++    private static int sNavBarColor;
++    private static int sOpaqueBars;
++    private static final Set<android.graphics.drawable.Drawable> sBarBackgrounds =
++            Collections.newSetFromMap(new WeakHashMap<>());
++    private static final List<Runnable> sListeners = new ArrayList<>();
++
++    private BarIconColors() {}
++
++    /** Starts following the settings; safe to call more than once. Main thread. */
++    public static void init(Context context) {
++        if (sInitialized) return;
++        sInitialized = true;
++        sResolver = context.getApplicationContext().getContentResolver();
++        read();
++        ContentObserver observer = new ContentObserver(new Handler(Looper.getMainLooper())) {
++            @Override
++            public void onChange(boolean selfChange) {
++                read();
++                for (Runnable r : new ArrayList<>(sListeners)) r.run();
++                for (android.graphics.drawable.Drawable d : new ArrayList<>(sBarBackgrounds)) {
++                    d.invalidateSelf();
++                }
++            }
++        };
++        sResolver.registerContentObserver(Settings.System.getUriFor(STATUS_BAR_ICON_COLOR),
++                false, observer, UserHandle.USER_ALL);
++        sResolver.registerContentObserver(Settings.System.getUriFor(NAVBAR_ICON_COLOR),
++                false, observer, UserHandle.USER_ALL);
++        sResolver.registerContentObserver(
++                Settings.System.getUriFor(Settings.System.FORCE_OPAQUE_SYSTEM_BARS),
++                false, observer, UserHandle.USER_ALL);
++    }
++
++    private static void read() {
++        sStatusBarColor = Settings.System.getIntForUser(sResolver, STATUS_BAR_ICON_COLOR, 0,
++                UserHandle.USER_CURRENT);
++        sNavBarColor = Settings.System.getIntForUser(sResolver, NAVBAR_ICON_COLOR, 0,
++                UserHandle.USER_CURRENT);
++        sOpaqueBars = Settings.System.getIntForUser(sResolver,
++                Settings.System.FORCE_OPAQUE_SYSTEM_BARS, 0, UserHandle.USER_CURRENT);
++    }
++
++    /** The colour all bar backgrounds are drawn in, or 0 when the opaque bars are off. */
++    public static int forcedBarColor(Context context) {
++        switch (sOpaqueBars) {
++            case 1:
++                return (context.getResources().getConfiguration().uiMode
++                        & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
++                        ? Color.BLACK : Color.WHITE;
++            case 2:
++                return Color.BLACK;
++            case 3:
++                return Color.WHITE;
++            default:
++                return 0;
++        }
++    }
++
++    /** Redraws d when the opaque bars choice changes. */
++    public static void trackBarBackground(android.graphics.drawable.Drawable d) {
++        sBarBackgrounds.add(d);
++    }
++
++    /** The status bar icon colour on dark bars, or def. */
++    public static int statusBar(int def) {
++        return sStatusBarColor != 0 ? sStatusBarColor : def;
++    }
++
++    /** The dual-tone "empty" part (e.g. the battery's) for the status bar colour, or def. */
++    public static int statusBarBackground(int def) {
++        if (sStatusBarColor == 0) return def;
++        return (sStatusBarColor & 0x00ffffff) | (Color.alpha(def) << 24);
++    }
++
++    /** The navigation button colour on dark bars, or def. */
++    public static int navBar(int def) {
++        return sNavBarColor != 0 ? sNavBarColor : def;
++    }
++
++    public static void addListener(Runnable listener) {
++        if (!sListeners.contains(listener)) sListeners.add(listener);
++    }
++
++    public static void removeListener(Runnable listener) {
++        sListeners.remove(listener);
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/BarTransitions.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/BarTransitions.java
+index 02df273045c..1a10e468bf4 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/BarTransitions.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/BarTransitions.java
+@@ -180,9 +180,14 @@ public class BarTransitions {
+         private int mColorStart;
+         private Rect mFrame;
+         private Integer mColorOverride;
++        private final Context mContext;
+ 
+         public BarBackgroundDrawable(Context context, int gradientResourceId) {
+             final Resources res = context.getResources();
++            mContext = context;
++            // opaque bars (RR tools)
++            BarIconColors.init(context);
++            BarIconColors.trackBarBackground(this);
+             if (DEBUG_COLORS) {
+                 mOpaque = 0xff0000ff;
+                 mSemiTransparent = 0x7f0000ff;
+@@ -287,6 +292,12 @@ public class BarTransitions {
+             if (mColorOverride != null)
+                 targetColor = mColorOverride;
+ 
++            // opaque bars (RR tools): one colour in every mode, warning and lights out included
++            final int forced = BarIconColors.forcedBarColor(mContext);
++            if (forced != 0) {
++                targetColor = forced;
++            }
++
+             if (!mAnimating) {
+                 mColor = targetColor;
+                 mGradientAlpha = targetGradientAlpha;
+@@ -314,7 +325,7 @@ public class BarTransitions {
+             }
+             if (Color.alpha(mColor) > 0) {
+                 mPaint.setColor(mColor);
+-                if (mTintFilter != null) {
++                if (mTintFilter != null && forced == 0) {
+                     mPaint.setColorFilter(mTintFilter);
+                 }
+                 if (mFrame != null) {
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/DarkIconDispatcherImpl.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/DarkIconDispatcherImpl.java
+index ac58e681dbb..b1ac7efb485 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/DarkIconDispatcherImpl.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/DarkIconDispatcherImpl.java
+@@ -56,6 +56,10 @@ public class DarkIconDispatcherImpl implements SysuiDarkIconDispatcher,
+         mLightModeIconColorSingleTone = context.getColor(R.color.light_mode_icon_color_single_tone);
+ 
+         mTransitionsController = new LightBarTransitionsController(context, this);
++
++        // the user's status bar icon colour (RR tools)
++        BarIconColors.init(context);
++        BarIconColors.addListener(() -> applyDarkIntensity(mDarkIntensity));
+     }
+ 
+     public LightBarTransitionsController getTransitionsController() {
+@@ -108,7 +112,8 @@ public class DarkIconDispatcherImpl implements SysuiDarkIconDispatcher,
+     public void applyDarkIntensity(float darkIntensity) {
+         mDarkIntensity = darkIntensity;
+         mIconTint = (int) ArgbEvaluator.getInstance().evaluate(darkIntensity,
+-                mLightModeIconColorSingleTone, mDarkModeIconColorSingleTone);
++                BarIconColors.statusBar(mLightModeIconColorSingleTone),
++                mDarkModeIconColorSingleTone);
+         applyIconTint();
+     }
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/KeyguardStatusBarView.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/KeyguardStatusBarView.java
+index 1c8e19355b9..4bc2437c1a2 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/KeyguardStatusBarView.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/KeyguardStatusBarView.java
+@@ -379,9 +379,13 @@ public class KeyguardStatusBarView extends RelativeLayout
+         mMultiUserSwitch.setKeyguardMode(keyguardSwitcherAvailable);
+     }
+ 
++    private final Runnable mUpdateColors = this::updateIconsAndTextColors;
++
+     @Override
+     protected void onAttachedToWindow() {
+         super.onAttachedToWindow();
++        BarIconColors.init(getContext());
++        BarIconColors.addListener(mUpdateColors);
+         UserInfoController userInfoController = Dependency.get(UserInfoController.class);
+         userInfoController.addCallback(this);
+         mUserSwitcherController = Dependency.get(UserSwitcherController.class);
+@@ -399,6 +403,7 @@ public class KeyguardStatusBarView extends RelativeLayout
+     @Override
+     protected void onDetachedFromWindow() {
+         super.onDetachedFromWindow();
++        BarIconColors.removeListener(mUpdateColors);
+         Dependency.get(TunerService.class).removeTunable(this);
+         Dependency.get(UserInfoController.class).removeCallback(this);
+         Dependency.get(StatusBarIconController.class).removeIconGroup(mIconManager);
+@@ -533,6 +538,22 @@ public class KeyguardStatusBarView extends RelativeLayout
+                 Color.luminance(textColor) < 0.5 ? R.color.dark_mode_icon_color_single_tone :
+                 R.color.light_mode_icon_color_single_tone);
+         float intensity = textColor == Color.WHITE ? 0 : 1;
++
++        // opaque bars (RR tools): the lock screen's status bar in the same colour, icons to match
++        final int forced = BarIconColors.forcedBarColor(mContext);
++        if (forced != 0) {
++            setBackgroundColor(forced);
++            final boolean lightBar = forced == Color.WHITE;
++            iconColor = mContext.getColor(lightBar ? R.color.dark_mode_icon_color_single_tone
++                    : R.color.light_mode_icon_color_single_tone);
++            intensity = lightBar ? 1 : 0;
++        } else {
++            setBackground(null);
++        }
++        // the user's status bar icon colour (RR tools) on a dark background
++        if (intensity == 0) {
++            iconColor = BarIconColors.statusBar(iconColor);
++        }
+         mCarrierLabel.setTextColor(iconColor);
+         if (mIconManager != null) {
+             mIconManager.setTint(iconColor);
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarView.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarView.java
+index 924e21de219..26308de212e 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarView.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarView.java
+@@ -1178,11 +1178,22 @@ public class NavigationBarView extends FrameLayout implements
+ 
+         mEdgeBackGestureHandler.onNavBarAttached();
+         getViewTreeObserver().addOnComputeInternalInsetsListener(mOnComputeInternalInsetsListener);
++
++        // redraw the buttons when the user's navigation button colour (RR tools) changes
++        BarIconColors.init(getContext());
++        BarIconColors.addListener(mReapplyButtonColors);
++    }
++
++    private final Runnable mReapplyButtonColors = this::reapplyButtonColors;
++
++    private void reapplyButtonColors() {
++        mBarTransitions.reapplyDarkIntensity();
+     }
+ 
+     @Override
+     protected void onDetachedFromWindow() {
+         super.onDetachedFromWindow();
++        BarIconColors.removeListener(mReapplyButtonColors);
+         Dependency.get(NavigationModeController.class).removeListener(this);
+         setUpSwipeUpOnboarding(false);
+         for (int i = 0; i < mButtonDispatchers.size(); ++i) {
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationHandle.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationHandle.java
+index 310f9e5ec71..aeed7b5a76e 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationHandle.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationHandle.java
+@@ -102,9 +102,12 @@ public class NavigationHandle extends View implements ButtonInterface {
+ 
+     @Override
+     public void setDarkIntensity(float intensity) {
+-        if (mDarkIntensity != intensity) {
+-            mPaint.setColor((int) ArgbEvaluator.getInstance().evaluate(intensity, mLightColor,
+-                    mDarkColor));
++        // the user's navigation button colour (RR tools) replaces the light colour; compare
++        // colours, not intensity, so a colour change is drawn too
++        final int color = (int) ArgbEvaluator.getInstance().evaluate(intensity,
++                BarIconColors.navBar(mLightColor), mDarkColor);
++        if (mDarkIntensity != intensity || mPaint.getColor() != color) {
++            mPaint.setColor(color);
+             mDarkIntensity = intensity;
+             invalidate();
+         }
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/policy/KeyButtonDrawable.java b/packages/SystemUI/src/com/android/systemui/statusbar/policy/KeyButtonDrawable.java
+index 8fcaa67e761..e7e4131ac56 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/policy/KeyButtonDrawable.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/policy/KeyButtonDrawable.java
+@@ -103,8 +103,10 @@ public class KeyButtonDrawable extends Drawable {
+ 
+     public void setDarkIntensity(float intensity) {
+         mState.mDarkIntensity = intensity;
+-        final int color = (int) ArgbEvaluator.getInstance()
+-                .evaluate(intensity, mState.mLightColor, mState.mDarkColor);
++        // the user's navigation button colour (RR tools) replaces the light colour
++        final int color = (int) ArgbEvaluator.getInstance().evaluate(intensity,
++                com.android.systemui.statusbar.phone.BarIconColors.navBar(mState.mLightColor),
++                mState.mDarkColor);
+         updateShadowAlpha();
+         setColorFilter(new PorterDuffColorFilter(color, Mode.SRC_ATOP));
+     }
+diff --git a/services/core/java/com/android/server/wm/DisplayPolicy.java b/services/core/java/com/android/server/wm/DisplayPolicy.java
+index a31d252ee23..fc63bea4411 100644
+--- a/services/core/java/com/android/server/wm/DisplayPolicy.java
++++ b/services/core/java/com/android/server/wm/DisplayPolicy.java
+@@ -137,6 +137,8 @@ import android.os.Looper;
+ import android.os.Message;
+ import android.os.SystemClock;
+ import android.os.SystemProperties;
++import android.content.res.Configuration;
++import android.database.ContentObserver;
+ import android.os.UserHandle;
+ import android.util.BoostFramework;
+ import android.provider.Settings;
+@@ -720,6 +722,47 @@ public class DisplayPolicy {
+         if (mService.mPointerLocationEnabled) {
+             setPointerLocationEnabled(true);
+         }
++
++        // RR tools: opaque bars (SystemUI draws the bar backgrounds in one colour; the icons
++        // are made light or dark here to match)
++        final ContentObserver opaqueBarsObserver = new ContentObserver(mHandler) {
++            @Override
++            public void onChange(boolean selfChange) {
++                mForceOpaqueBars = Settings.System.getIntForUser(mContext.getContentResolver(),
++                        Settings.System.FORCE_OPAQUE_SYSTEM_BARS, 0,
++                        UserHandle.USER_CURRENT);
++                synchronized (mLock) {
++                    updateSystemUiVisibilityLw();
++                }
++            }
++        };
++        mContext.getContentResolver().registerContentObserver(
++                Settings.System.getUriFor(Settings.System.FORCE_OPAQUE_SYSTEM_BARS), false,
++                opaqueBarsObserver, UserHandle.USER_ALL);
++        opaqueBarsObserver.onChange(false);
++    }
++
++    /** Settings.System.FORCE_OPAQUE_SYSTEM_BARS: 0 off, 1 by theme, 2 black, 3 white. */
++    private volatile int mForceOpaqueBars;
++
++    /** With opaque bars on, light icons on a black bar and dark icons on a white one. */
++    private int applyForcedOpaqueBarLightFlag(int vis, int lightFlag) {
++        final boolean whiteBar;
++        switch (mForceOpaqueBars) {
++            case 1:
++                whiteBar = (mContext.getResources().getConfiguration().uiMode
++                        & Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES;
++                break;
++            case 2:
++                whiteBar = false;
++                break;
++            case 3:
++                whiteBar = true;
++                break;
++            default:
++                return vis;
++        }
++        return whiteBar ? (vis | lightFlag) : (vis & ~lightFlag);
+     }
+ 
+     private int getDisplayId() {
+@@ -3441,7 +3484,7 @@ public class DisplayPolicy {
+             // Otherwise if it's dimming, clear the light flag.
+             vis &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+         }
+-        return vis;
++        return applyForcedOpaqueBarLightFlag(vis, View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+     }
+ 
+     @VisibleForTesting
+@@ -3641,6 +3684,7 @@ public class DisplayPolicy {
+         vis = updateLightNavigationBarLw(vis, mTopFullscreenOpaqueWindowState,
+                 mTopFullscreenOpaqueOrDimmingWindowState,
+                 mDisplayContent.mInputMethodWindow, navColorWin);
++        vis = applyForcedOpaqueBarLightFlag(vis, View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+         // Navbar color is controlled by the IME.
+         final boolean isManagedByIme =
+                 navColorWin != null && navColorWin == mDisplayContent.mInputMethodWindow;
