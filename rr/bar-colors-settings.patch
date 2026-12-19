@@ -1,0 +1,66 @@
+# PWD: packages/apps/Settings
+#
+# RR tools: Status bar icon colour (status bar icons page), Navigation button colour and
+# Opaque status and navigation bars (theme page, by the navigation bar style). Framework
+# halves: rr/bar-icon-colors-framework, rr/opaque-system-bars-framework. Also changes
+# rr_sb_icons.xml, like rr/settings-volte-vowifi-icon-preview; they apply in either order.
+
+diff --git a/res/values/rr_bar_icon_color_strings.xml b/res/values/rr_bar_icon_color_strings.xml
+new file mode 100644
+index 0000000000..98ba868904
+--- /dev/null
++++ b/res/values/rr_bar_icon_color_strings.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <!-- Bar icon colours (SystemUI BarIconColors); used on dark bars, light bars keep dark icons -->
++    <string name="status_bar_icon_color_title">Status bar icon colour</string>
++    <string name="status_bar_icon_color_summary">Colour of the status bar icons on dark bars. On light bars they stay dark so they can be seen.</string>
++    <string name="navbar_icon_color_title">Navigation button colour</string>
++    <string name="navbar_icon_color_summary">Colour of the navigation buttons and gesture bar on dark bars. On light bars they stay dark so they can be seen.</string>
++    <string name="force_opaque_system_bars_title">Opaque status and navigation bars</string>
++    <string name="force_opaque_system_bars_summary">Apps get a black status and navigation bar in the dark theme and a white one otherwise, with icons to match. The home screen is left as it is. Open apps change when they next redraw.</string>
++</resources>
+diff --git a/res/xml/rr_theme_settings.xml b/res/xml/rr_theme_settings.xml
+index 7b905ad5a7..af79057bb7 100644
+--- a/res/xml/rr_theme_settings.xml
++++ b/res/xml/rr_theme_settings.xml
+@@ -97,6 +97,20 @@
+         android:entryValues="@array/navbar_style_values"
+         android:defaultValue="0" />
+ 
++    <com.android.settings.rr.Preferences.SystemSettingSwitchPreference
++        android:key="force_opaque_system_bars"
++        android:icon="@drawable/rr_style_icon"
++        android:title="@string/force_opaque_system_bars_title"
++        android:summary="@string/force_opaque_system_bars_summary"
++        android:defaultValue="false" />
++
++    <com.android.settings.rr.Preferences.SystemSettingColorPickerPreference
++        android:key="navbar_icon_color"
++        android:icon="@drawable/rr_color_icon"
++        android:title="@string/navbar_icon_color_title"
++        android:summary="@string/navbar_icon_color_summary"
++        android:defaultValue="0xffffffff" />
++
+     </PreferenceCategory>
+ 
+     <PreferenceCategory
+diff --git a/res/xml/rr_sb_icons.xml b/res/xml/rr_sb_icons.xml
+index a6d3ae6..d54e34b 100644
+--- a/res/xml/rr_sb_icons.xml
++++ b/res/xml/rr_sb_icons.xml
+@@ -23,6 +23,13 @@
+         android:layout="@layout/rr_sb_icons_layout"
+         android:selectable="false"/>
+  <PreferenceCategory>
++	<com.android.settings.rr.Preferences.SystemSettingColorPickerPreference
++         android:key="status_bar_icon_color"
++         android:icon="@drawable/rr_color_icon"
++         android:title="@string/status_bar_icon_color_title"
++         android:summary="@string/status_bar_icon_color_summary"
++         android:defaultValue="0xffffffff" />
++
+ 	<com.android.settings.rr.Preferences.SystemSettingSwitchPreference
+          android:key="roaming_indicator_icon"
+          android:icon="@drawable/rr_roaming_icon"

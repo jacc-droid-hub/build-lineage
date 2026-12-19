@@ -1,0 +1,169 @@
+# PWD: frameworks/base
+#
+# Opaque status and navigation bars (RR tools, force_opaque_system_bars): apps' bars are drawn
+# black in the dark theme and white otherwise (DecorView), with light or dark icons to match
+# (DisplayPolicy). Left alone: windows that don't draw their bar backgrounds, use the
+# translucent bar flags, or show the wallpaper (the home screen); the lock screen. Settings
+# half: rr/bar-colors-settings.
+
+diff --git a/core/java/android/provider/Settings.java b/core/java/android/provider/Settings.java
+index ddc6c3b0604..231950f0974 100644
+--- a/core/java/android/provider/Settings.java
++++ b/core/java/android/provider/Settings.java
+@@ -3593,6 +3593,13 @@ public final class Settings {
+          */
+         public static final String QS_SYSTEM_INFO = "qs_system_info";
+ 
++        /**
++         * Draw the status and navigation bars of apps opaque: black in the dark theme, white
++         * otherwise, with icons to match (DecorView, DisplayPolicy). 0 = off, 1 = on.
++         * @hide
++         */
++        public static final String FORCE_OPAQUE_SYSTEM_BARS = "force_opaque_system_bars";
++
+         /**
+          * Adjustment to auto-brightness to make it generally more (>0.0 <1.0)
+          * or less (<0.0 >-1.0) bright.
+diff --git a/core/java/com/android/internal/policy/DecorView.java b/core/java/com/android/internal/policy/DecorView.java
+index 54aa8debba0..30a29800dc1 100644
+--- a/core/java/com/android/internal/policy/DecorView.java
++++ b/core/java/com/android/internal/policy/DecorView.java
+@@ -66,6 +66,7 @@ import android.graphics.drawable.ColorDrawable;
+ import android.graphics.drawable.Drawable;
+ import android.graphics.drawable.InsetDrawable;
+ import android.graphics.drawable.LayerDrawable;
++import android.provider.Settings;
+ import android.util.DisplayMetrics;
+ import android.util.Log;
+ import android.util.Pair;
+@@ -1293,7 +1294,35 @@ public class DecorView extends FrameLayout implements RootViewSurfaceTaker, Wind
+         return mOriginalBackgroundDrawable;
+     }
+ 
++    /**
++     * With opaque bars on (RR tools), the colour this window's bars are drawn in: black in the
++     * dark theme, white otherwise; 0 when off, or for windows that don't draw their bar
++     * backgrounds, use the translucent flag, or show the wallpaper (the home screen).
++     * DisplayPolicy makes the icons light or dark to match.
++     */
++    private int getForcedBarColor(int translucentFlag) {
++        final int flags = mWindow.getAttributes().flags;
++        if ((flags & FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS) == 0
++                || (flags & translucentFlag) != 0
++                || (flags & WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER) != 0) {
++            return 0;
++        }
++        try {
++            if (Settings.System.getInt(getContext().getContentResolver(),
++                    Settings.System.FORCE_OPAQUE_SYSTEM_BARS, 0) == 0) {
++                return 0;
++            }
++        } catch (RuntimeException e) {
++            return 0;
++        }
++        final boolean night = (getResources().getConfiguration().uiMode
++                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
++        return night ? Color.BLACK : Color.WHITE;
++    }
++
+     private int calculateStatusBarColor() {
++        final int forced = getForcedBarColor(FLAG_TRANSLUCENT_STATUS);
++        if (forced != 0) return forced;
+         return calculateBarColor(mWindow.getAttributes().flags, FLAG_TRANSLUCENT_STATUS,
+                 mSemiTransparentBarColor, mWindow.mStatusBarColor,
+                 getWindowSystemUiVisibility(), SYSTEM_UI_FLAG_LIGHT_STATUS_BAR,
+@@ -1301,6 +1330,8 @@ public class DecorView extends FrameLayout implements RootViewSurfaceTaker, Wind
+     }
+ 
+     private int calculateNavigationBarColor() {
++        final int forced = getForcedBarColor(FLAG_TRANSLUCENT_NAVIGATION);
++        if (forced != 0) return forced;
+         return calculateBarColor(mWindow.getAttributes().flags, FLAG_TRANSLUCENT_NAVIGATION,
+                 mSemiTransparentBarColor, mWindow.mNavigationBarColor,
+                 getWindowSystemUiVisibility(), SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR,
+diff --git a/services/core/java/com/android/server/wm/DisplayPolicy.java b/services/core/java/com/android/server/wm/DisplayPolicy.java
+index a31d252ee23..b668ed6438f 100644
+--- a/services/core/java/com/android/server/wm/DisplayPolicy.java
++++ b/services/core/java/com/android/server/wm/DisplayPolicy.java
+@@ -137,6 +137,8 @@ import android.os.Looper;
+ import android.os.Message;
+ import android.os.SystemClock;
+ import android.os.SystemProperties;
++import android.database.ContentObserver;
++import android.content.res.Configuration;
+ import android.os.UserHandle;
+ import android.util.BoostFramework;
+ import android.provider.Settings;
+@@ -720,6 +722,47 @@ public class DisplayPolicy {
+         if (mService.mPointerLocationEnabled) {
+             setPointerLocationEnabled(true);
+         }
++
++        // RR tools: opaque bars, black or white by theme (apps draw them in DecorView; the
++        // icons are made light or dark here to match)
++        final ContentObserver opaqueBarsObserver = new ContentObserver(mHandler) {
++            @Override
++            public void onChange(boolean selfChange) {
++                mForceOpaqueBars = Settings.System.getIntForUser(mContext.getContentResolver(),
++                        Settings.System.FORCE_OPAQUE_SYSTEM_BARS, 0,
++                        UserHandle.USER_CURRENT) != 0;
++                synchronized (mLock) {
++                    updateSystemUiVisibilityLw();
++                }
++            }
++        };
++        mContext.getContentResolver().registerContentObserver(
++                Settings.System.getUriFor(Settings.System.FORCE_OPAQUE_SYSTEM_BARS), false,
++                opaqueBarsObserver, UserHandle.USER_ALL);
++        opaqueBarsObserver.onChange(false);
++    }
++
++    private volatile boolean mForceOpaqueBars;
++
++    /**
++     * With opaque bars on, whether win's bar is drawn by the bar colour DecorView forces
++     * (see DecorView#getForcedBarColor), so its icons should match the theme.
++     */
++    private boolean isForcedOpaqueBarWindow(WindowState win, int translucentFlag) {
++        if (!mForceOpaqueBars || win == null) return false;
++        final int fl = PolicyControl.getWindowFlags(win, null);
++        return (fl & WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS) != 0
++                && (fl & WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER) == 0
++                && (fl & translucentFlag) == 0;
++    }
++
++    /** Light icons on the black bar of the dark theme, dark icons on the white one. */
++    private int applyForcedOpaqueBarLightFlag(int vis, WindowState win, int translucentFlag,
++            int lightFlag) {
++        if (!isForcedOpaqueBarWindow(win, translucentFlag)) return vis;
++        final boolean night = (mContext.getResources().getConfiguration().uiMode
++                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
++        return night ? (vis & ~lightFlag) : (vis | lightFlag);
+     }
+ 
+     private int getDisplayId() {
+@@ -3437,6 +3480,11 @@ public class DisplayPolicy {
+             vis &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+             vis |= PolicyControl.getSystemUiVisibility(statusColorWin, null)
+                     & View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
++            if (!onKeyguard) {
++                vis = applyForcedOpaqueBarLightFlag(vis, statusColorWin,
++                        WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS,
++                        View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
++            }
+         } else if (statusColorWin != null && statusColorWin.isDimming()) {
+             // Otherwise if it's dimming, clear the light flag.
+             vis &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+@@ -3641,6 +3689,12 @@ public class DisplayPolicy {
+         vis = updateLightNavigationBarLw(vis, mTopFullscreenOpaqueWindowState,
+                 mTopFullscreenOpaqueOrDimmingWindowState,
+                 mDisplayContent.mInputMethodWindow, navColorWin);
++        if (navColorWin != null && (navColorWin == mDisplayContent.mInputMethodWindow
++                || navColorWin == mTopFullscreenOpaqueWindowState)) {
++            vis = applyForcedOpaqueBarLightFlag(vis, navColorWin,
++                    WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION,
++                    View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
++        }
+         // Navbar color is controlled by the IME.
+         final boolean isManagedByIme =
+                 navColorWin != null && navColorWin == mDisplayContent.mInputMethodWindow;
