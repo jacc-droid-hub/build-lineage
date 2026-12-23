@@ -1,0 +1,91 @@
+# PWD: frameworks/base
+#
+# After a restart, a live wallpaper that can't run before the user unlocks (most can't) has the
+# image wallpaper stand in for it, which showed the default picture on the lock screen until
+# then. Show black instead. An image wallpaper is shown right away as before.
+
+diff --git a/core/java/android/app/IWallpaperManager.aidl b/core/java/android/app/IWallpaperManager.aidl
+index 7f5350ddd4e..f7e7edfaeca 100644
+--- a/core/java/android/app/IWallpaperManager.aidl
++++ b/core/java/android/app/IWallpaperManager.aidl
+@@ -167,4 +167,10 @@ interface IWallpaperManager {
+      * Called from SystemUI when it shows the AoD UI.
+      */
+     oneway void setInAmbientMode(boolean inAmbientMode, long animationDuration);
++
++    /**
++     * Whether a live wallpaper is set that can't start before the user unlocks, with the image
++     * wallpaper standing in for it.
++     */
++    boolean isLiveWallpaperWaitingForUnlock();
+ }
+diff --git a/core/java/android/app/WallpaperManager.java b/core/java/android/app/WallpaperManager.java
+index d607ed67d0f..3c6cd9bdb11 100644
+--- a/core/java/android/app/WallpaperManager.java
++++ b/core/java/android/app/WallpaperManager.java
+@@ -1017,6 +1017,20 @@ public class WallpaperManager {
+         return getWallpaperInfo(mContext.getUserId());
+     }
+ 
++    /**
++     * Whether a live wallpaper is set that can't start before the user unlocks, with the image
++     * wallpaper standing in for it.
++     * @hide
++     */
++    public boolean isLiveWallpaperWaitingForUnlock() {
++        if (sGlobals.mService == null) return false;
++        try {
++            return sGlobals.mService.isLiveWallpaperWaitingForUnlock();
++        } catch (RemoteException e) {
++            throw e.rethrowFromSystemServer();
++        }
++    }
++
+     /**
+      * Returns the information about the wallpaper if the current wallpaper is
+      * a live wallpaper component. Otherwise, if the wallpaper is a static image,
+diff --git a/packages/SystemUI/src/com/android/systemui/glwallpaper/ImageWallpaperRenderer.java b/packages/SystemUI/src/com/android/systemui/glwallpaper/ImageWallpaperRenderer.java
+index 5f6588f9fca..60ebdbc5033 100644
+--- a/packages/SystemUI/src/com/android/systemui/glwallpaper/ImageWallpaperRenderer.java
++++ b/packages/SystemUI/src/com/android/systemui/glwallpaper/ImageWallpaperRenderer.java
+@@ -26,6 +26,7 @@ import android.app.WallpaperManager;
+ import android.content.Context;
+ import android.content.res.Configuration;
+ import android.graphics.Bitmap;
++import android.graphics.Color;
+ import android.graphics.Rect;
+ import android.util.Log;
+ import android.util.MathUtils;
+@@ -110,7 +111,13 @@ public class ImageWallpaperRenderer implements GLWallpaperRenderer,
+             Log.d(TAG, "loadBitmap: mBitmap=" + mBitmap);
+         }
+         if (mWallpaperManager != null && mBitmap == null) {
+-            mBitmap = mWallpaperManager.getBitmap();
++            if (mWallpaperManager.isLiveWallpaperWaitingForUnlock()) {
++                // Black instead of the default picture until the live wallpaper can start
++                mBitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
++                mBitmap.eraseColor(Color.BLACK);
++            } else {
++                mBitmap = mWallpaperManager.getBitmap();
++            }
+             mWallpaperManager.forgetLoadedWallpaper();
+             if (mBitmap != null) {
+                 mSurfaceSize.set(0, 0, mBitmap.getWidth(), mBitmap.getHeight());
+diff --git a/services/core/java/com/android/server/wallpaper/WallpaperManagerService.java b/services/core/java/com/android/server/wallpaper/WallpaperManagerService.java
+index ec7414bbf76..10e6a4afc2f 100644
+--- a/services/core/java/com/android/server/wallpaper/WallpaperManagerService.java
++++ b/services/core/java/com/android/server/wallpaper/WallpaperManagerService.java
+@@ -1899,6 +1899,13 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
+         }
+     }
+ 
++    @Override
++    public boolean isLiveWallpaperWaitingForUnlock() {
++        synchronized (mLock) {
++            return mWaitingForUnlock;
++        }
++    }
++
+     @Override
+     public void clearWallpaper(String callingPackage, int which, int userId) {
+         if (DEBUG) Slog.v(TAG, "clearWallpaper");
