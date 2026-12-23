@@ -3,6 +3,35 @@
 # QS system info: a multi-choice picker with Select all (SystemSettingMultiChoicePreference),
 # saving the readings comma separated. SystemUI half: rr/qs-system-info-multiple-framework.
 
+diff --git a/res/values/rr_arrays.xml b/res/values/rr_arrays.xml
+index 18467ec49f..aaf8836c17 100644
+--- a/res/values/rr_arrays.xml
++++ b/res/values/rr_arrays.xml
+@@ -2760,17 +2760,22 @@
+     <!-- QS SystemInfo -->
+     <string-array name="qs_system_info_entries">
+         <item>@string/qs_system_info_off</item>
++        <item>@string/qs_system_info_cpu_clock</item>
++        <item>@string/qs_system_info_cpu_busy</item>
+         <item>@string/qs_system_info_cpu_temp</item>
+-        <item>@string/qs_system_info_battery_temp</item>
+         <item>@string/qs_system_info_gpu_clock</item>
+         <item>@string/qs_system_info_gpu_busy</item>
++        <item>@string/qs_system_info_battery_temp</item>
+     </string-array>
++    <!-- Grouped as shown (CPU, GPU, battery); the numbers stay as stored before -->
+     <string-array name="qs_system_info_values" translatable="false">
+         <item>0</item>
++        <item>5</item>
++        <item>6</item>
+         <item>1</item>
+-        <item>2</item>
+         <item>3</item>
+         <item>4</item>
++        <item>2</item>
+     </string-array>
+ 
+     <string-array name="period_type_entries">
 diff --git a/res/values/rr_multi_choice_strings.xml b/res/values/rr_multi_choice_strings.xml
 new file mode 100644
 index 0000000000..916ccf53cc
@@ -15,6 +44,19 @@ index 0000000000..916ccf53cc
 +    <string name="multi_choice_none">Off</string>
 +    <string name="multi_choice_select_all">Select all</string>
 +</resources>
+diff --git a/res/values/rr_strings.xml b/res/values/rr_strings.xml
+index 2e9d2b966f..5de1e561ba 100644
+--- a/res/values/rr_strings.xml
++++ b/res/values/rr_strings.xml
+@@ -2598,6 +2598,8 @@
+     <!-- QS SystemInfo -->
+     <string name="qs_system_info_title">System Info</string>
+     <string name="qs_system_info_off">Off</string>
++    <string name="qs_system_info_cpu_clock">CPU frequency</string>
++    <string name="qs_system_info_cpu_busy">CPU utilization</string>
+     <string name="qs_system_info_cpu_temp">CPU temperature</string>
+     <string name="qs_system_info_battery_temp">Battery temperature</string>
+     <string name="qs_system_info_gpu_clock">GPU frequency</string>
 diff --git a/res/xml/rr_qsmain.xml b/res/xml/rr_qsmain.xml
 index 83b525d943..2a1f90c3e1 100644
 --- a/res/xml/rr_qsmain.xml

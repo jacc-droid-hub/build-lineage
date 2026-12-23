@@ -1,0 +1,166 @@
+# PWD: frameworks/base
+#
+# "Scale icons with height" (Settings.System.status_bar_scale_contents): with a taller
+# Statusbar height (RR's GVM-SBH overlays: 34, 40 or 48 dp), the status bar's icons, clock and
+# text grow with it (height / 24 dp) instead of staying stock size in the middle of the bar.
+# The contents, RR's centre clock and the ticker are laid out 1/scale as big and drawn scaled up
+# from the top left, so vectors and text stay sharp; edge padding and the cutout gap keep their
+# on-screen size. The lock screen's bar is left as it is. Two in-between heights (28 and 31 dp)
+# come from rr/statusbar-scale-contents-overlays. Settings half:
+# rr/statusbar-scale-contents-settings.
+
+diff --git a/core/java/android/provider/Settings.java b/core/java/android/provider/Settings.java
+index 3c937eb9a4b..b9784562494 100644
+--- a/core/java/android/provider/Settings.java
++++ b/core/java/android/provider/Settings.java
+@@ -6250,6 +6250,13 @@ public final class Settings {
+          */
+         public static final String STATUS_BAR_BATTERY_STYLE = "status_bar_battery_style";
+ 
++        /**
++         * Scale the status bar's icons and text with its height (Statusbar height in
++         * Resurrection themes): 0 = stock size, 1 = height / 24 dp
++         * @hide
++         */
++        public static final String STATUS_BAR_SCALE_CONTENTS = "status_bar_scale_contents";
++
+         /**
+          * QS Battery mode
+          * @hide
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarView.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarView.java
+index dc019ddd039..98f1b9d628d 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarView.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarView.java
+@@ -27,6 +27,10 @@ import android.annotation.Nullable;
+ import android.content.Context;
+ import android.content.res.Configuration;
+ import android.content.res.Resources;
++import android.database.ContentObserver;
++import android.os.Handler;
++import android.os.UserHandle;
++import android.provider.Settings;
+ import android.graphics.Point;
+ import android.graphics.Rect;
+ import android.util.AttributeSet;
+@@ -96,6 +100,20 @@ public class PhoneStatusBarView extends PanelBar {
+     private int mStatusBarHeight;
+     private boolean mHeadsUpVisible;
+ 
++    // RR: "Scale icons with height": the contents are laid out 1/scale as big and drawn scaled
++    // up, so icons and text grow with a taller status bar (height / 24 dp) instead of staying
++    // stock size in the middle of it
++    private static final float STOCK_STATUS_BAR_HEIGHT_DP = 24f;
++    private float mContentScale = 1f;
++    private final ContentObserver mScaleObserver = new ContentObserver(new Handler()) {
++        @Override
++        public void onChange(boolean selfChange) {
++            updateResources();
++            if (mDisplayCutout != null) updateLayoutForCutout();
++            requestLayout();
++        }
++    };
++
+     public PhoneStatusBarView(Context context, AttributeSet attrs) {
+         super(context, attrs);
+ 
+@@ -137,9 +155,57 @@ public class PhoneStatusBarView extends PanelBar {
+         updateResources();
+     }
+ 
++    /**
++     * RR: how much the status bar's icons and text are scaled up: its height / 24 dp with
++     * "Scale icons with height" on, else 1. The lock screen's bar uses it too.
++     */
++    public static float contentScale(Context context) {
++        if (Settings.System.getIntForUser(context.getContentResolver(),
++                Settings.System.STATUS_BAR_SCALE_CONTENTS, 0, UserHandle.USER_CURRENT) == 0) {
++            return 1f;
++        }
++        Resources res = context.getResources();
++        float stock = STOCK_STATUS_BAR_HEIGHT_DP * res.getDisplayMetrics().density;
++        return Math.max(1f, Math.min(3f,
++                res.getDimensionPixelSize(R.dimen.status_bar_height) / stock));
++    }
++
++    @Override
++    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
++        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
++        // The contents, RR's centre clock and the ticker (each fills the bar)
++        for (int id : SCALED_VIEWS) {
++            View v = findViewById(id);
++            if (v == null) continue;
++            // Anchored top left (in RTL too), so scaling from 0,0 fills the bar
++            ((FrameLayout.LayoutParams) v.getLayoutParams()).gravity =
++                    Gravity.TOP | Gravity.LEFT;
++            v.setPivotX(0);
++            v.setPivotY(0);
++            v.setScaleX(mContentScale);
++            v.setScaleY(mContentScale);
++            if (mContentScale != 1f && v.getVisibility() != GONE) {
++                // Lay it out smaller; the scale brings it back to the full bar
++                v.measure(MeasureSpec.makeMeasureSpec(
++                                Math.round(v.getMeasuredWidth() / mContentScale),
++                                MeasureSpec.EXACTLY),
++                        MeasureSpec.makeMeasureSpec(
++                                Math.round(v.getMeasuredHeight() / mContentScale),
++                                MeasureSpec.EXACTLY));
++            }
++        }
++    }
++
++    private static final int[] SCALED_VIEWS = {
++            R.id.status_bar_contents, R.id.center_clock_layout, R.id.ticker };
++
+     @Override
+     protected void onAttachedToWindow() {
+         super.onAttachedToWindow();
++        mContext.getContentResolver().registerContentObserver(Settings.System.getUriFor(
++                Settings.System.STATUS_BAR_SCALE_CONTENTS), false, mScaleObserver,
++                UserHandle.USER_ALL);
++        mScaleObserver.onChange(false);
+         // Always have Battery meters in the status bar observe the dark/light modes.
+         Dependency.get(DarkIconDispatcher.class).addDarkReceiver(mBattery);
+         if (updateOrientationAndCutout(getResources().getConfiguration().orientation)) {
+@@ -150,6 +216,7 @@ public class PhoneStatusBarView extends PanelBar {
+     @Override
+     protected void onDetachedFromWindow() {
+         super.onDetachedFromWindow();
++        mContext.getContentResolver().unregisterContentObserver(mScaleObserver);
+         Dependency.get(DarkIconDispatcher.class).removeDarkReceiver(mBattery);
+         mDisplayCutout = null;
+     }
+@@ -337,12 +404,19 @@ public class PhoneStatusBarView extends PanelBar {
+         mStatusBarHeight = getResources().getDimensionPixelSize(R.dimen.status_bar_height);
+         layoutParams.height = mStatusBarHeight;
+ 
++        mContentScale = contentScale(mContext);
+         View sbContents = findViewById(R.id.status_bar_contents);
++        // The edge padding stays as it is on screen
+         sbContents.setPadding(
+-                isRtl ? statusBarPaddingEnd : statusBarPaddingStart,
+-                statusBarPaddingTop,
+-                isRtl ? statusBarPaddingStart : statusBarPaddingEnd,
++                Math.round((isRtl ? statusBarPaddingEnd : statusBarPaddingStart) / mContentScale),
++                Math.round(statusBarPaddingTop / mContentScale),
++                Math.round((isRtl ? statusBarPaddingStart : statusBarPaddingEnd) / mContentScale),
+                 0);
++        mBasePaddingLeft = sbContents.getPaddingStart();
++        mBasePaddingTop = sbContents.getPaddingTop();
++        mBasePaddingRight = sbContents.getPaddingEnd();
++        mBasePaddingBottom = sbContents.getPaddingBottom();
++
+ 
+         findViewById(R.id.notification_lights_out).setPadding(0, statusBarPaddingStart, 0, 0);
+ 
+@@ -378,8 +452,9 @@ public class PhoneStatusBarView extends PanelBar {
+ 
+         bounds.left = bounds.left + mCutoutSideNudge;
+         bounds.right = bounds.right - mCutoutSideNudge;
+-        lp.width = bounds.width();
+-        lp.height = bounds.height();
++        // In the contents' own (unscaled) units
++        lp.width = Math.round(bounds.width() / mContentScale);
++        lp.height = Math.round(bounds.height() / mContentScale);
+     }
+ 
+     private void updateSafeInsets(Pair<Integer, Integer> cornerCutoutMargins) {

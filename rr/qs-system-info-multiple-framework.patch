@@ -1,11 +1,31 @@
 # PWD: frameworks/base
 #
-# QS system info can show several readings side by side (CPU temp, battery temp, GPU clock,
-# GPU load). qs_system_info now holds a comma-separated list ("1,2,4"); a single number, as
-# saved before, still works. Settings half: rr/qs-system-info-multiple-settings.
+# QS system info can show several readings side by side: CPU clock, CPU load, CPU temp, GPU
+# clock, GPU load and battery temp, grouped CPU / GPU / battery with an icon each and refreshed
+# every second while QS is open, and at once when the choice changes. qs_system_info now holds a
+# comma-separated list ("1,2,4"); a single number, as saved before, still works. When the
+# readings don't fit (480 dp screens), the clock gives up its spare width and the text shrinks
+# down to 70%.
+# Settings half: rr/qs-system-info-multiple-settings. SELinux: rr/qs-system-info-sepolicy-*.
 
+diff --git a/packages/SystemUI/res/drawable/ic_cpu.xml b/packages/SystemUI/res/drawable/ic_cpu.xml
+new file mode 100644
+index 00000000000..542184f2e86
+--- /dev/null
++++ b/packages/SystemUI/res/drawable/ic_cpu.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- CPU: a chip with a core grid inside (QS system info); the GPU reading uses ic_gpu -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:height="24dp"
++    android:width="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path android:fillColor="#FFFFFFFF" android:pathData="M17,17H7V7H17M21,11V9H19V7C19,5.89 18.1,5 17,5H15V3H13V5H11V3H9V5H7C5.89,5 5,5.89 5,7V9H3V11H5V13H3V15H5V17A2,2 0 0,0 7,19H9V21H11V19H13V21H15V19H17A2,2 0 0,0 19,17V15H21V13H19V11Z" />
++    <path android:fillColor="#FFFFFFFF" android:pathData="M8.5,8.5H11.25V11.25H8.5Z M12.75,8.5H15.5V11.25H12.75Z M8.5,12.75H11.25V15.5H8.5Z M12.75,12.75H15.5V15.5H12.75Z" />
++</vector>
 diff --git a/packages/SystemUI/src/com/android/systemui/qs/QuickStatusBarHeader.java b/packages/SystemUI/src/com/android/systemui/qs/QuickStatusBarHeader.java
-index 7bf293babe6..942731e8bf8 100644
+index 7bf293babe6..5506a4080cb 100644
 --- a/packages/SystemUI/src/com/android/systemui/qs/QuickStatusBarHeader.java
 +++ b/packages/SystemUI/src/com/android/systemui/qs/QuickStatusBarHeader.java
 @@ -52,6 +52,7 @@ import android.util.StatsLog;
@@ -39,7 +59,16 @@ index 7bf293babe6..942731e8bf8 100644
          mRRSettingsObserver.observe();
      }
  
-@@ -446,40 +451,114 @@ public class QuickStatusBarHeader extends RelativeLayout implements
+@@ -345,6 +350,8 @@ public class QuickStatusBarHeader extends RelativeLayout implements
+         mCarrierGroup = findViewById(R.id.carrier_group);
+         mForceHideQsStatusBar = mContext.getResources().getBoolean(R.bool.qs_status_bar_hidden);
+         mSystemInfoLayout = findViewById(R.id.system_info_layout);
++        mSystemInfoLayout.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) ->
++                v.post(this::fitSystemInfo));
+         mSystemInfoIcon = findViewById(R.id.system_info_icon);
+         mSystemInfoText = findViewById(R.id.system_info_text);
+ 
+@@ -446,50 +453,321 @@ public class QuickStatusBarHeader extends RelativeLayout implements
          }
      }
  
@@ -58,7 +87,7 @@ index 7bf293babe6..942731e8bf8 100644
 +        for (String part : value.split(",")) {
 +            try {
 +                int mode = Integer.parseInt(part.trim());
-+                if (mode >= 1 && mode <= 4 && !modes.contains(mode)) modes.add(mode);
++                if (mode >= 1 && mode <= 6 && !modes.contains(mode)) modes.add(mode);
 +            } catch (NumberFormatException e) {
 +                // skip
 +            }
@@ -66,56 +95,64 @@ index 7bf293babe6..942731e8bf8 100644
 +        int[] result = new int[modes.size()];
 +        for (int i = 0; i < result.length; i++) result[i] = modes.get(i);
 +        return result;
++    }
++
++    // Readings: 1 CPU temperature, 2 battery temperature, 3 GPU clock, 4 GPU load,
++    // 5 CPU clock, 6 CPU load. Shown grouped by part, one icon each: CPU, GPU, battery.
++    private static final int[][] SYSTEM_INFO_GROUPS = { { 5, 6, 1 }, { 3, 4 }, { 2 } };
++    private static final int SYSTEM_INFO_INTERVAL_MS = 1000;
++    private long mSystemInfoLastUpdate;
++    private final Runnable mSystemInfoTicker = new Runnable() {
++        @Override
++        public void run() {
++            updateSystemInfoText(true);
++            if (mListening && mSystemInfoModes.length > 0) {
++                postDelayed(this, SYSTEM_INFO_INTERVAL_MS);
++            }
++        }
++    };
++
++    /** Live readings for as long as the shade shows this header, expanded or not. */
++    private void restartSystemInfoTicker() {
++        removeCallbacks(mSystemInfoTicker);
++        if (mListening && mSystemInfoModes.length > 0) post(mSystemInfoTicker);
      }
  
      private void updateSystemInfoText() {
++        updateSystemInfoText(false);
++    }
++
++    /** Refreshes the readings; unless forced, at most once a second (expansion calls it per frame). */
++    private void updateSystemInfoText(boolean force) {
++        final long now = android.os.SystemClock.uptimeMillis();
++        if (!force && mSystemInfoModes.length > 0 && mSystemInfoLastUpdate != 0
++                && now - mSystemInfoLastUpdate < SYSTEM_INFO_INTERVAL_MS) {
++            return;
++        }
++        mSystemInfoLastUpdate = now;
++
          mSystemInfoText.setVisibility(View.GONE);
          mSystemInfoIcon.setVisibility(View.GONE);
 -        if (mSystemInfoMode == 0) return;
 -        int defaultMultiplier = 1;
 -        String systemInfoText = "";
 -        switch (mSystemInfoMode) {
--            case 1:
--                mSystemInfoIcon.setImageDrawable(getContext().getDrawable(R.drawable.ic_thermometer));
--                systemInfoText = getSystemInfo(mSysCPUTemp, mSysCPUTempMultiplier, "\u2103", true);
--                break;
--            case 2:
--                mSystemInfoIcon.setImageDrawable(getContext().getDrawable(R.drawable.ic_thermometer));
--                systemInfoText = getSystemInfo(mSysBatTemp, mSysBatTempMultiplier, "\u2103", true);
--                break;
--            case 3:
--                mSystemInfoIcon.setImageDrawable(getContext().getDrawable(R.drawable.ic_gpu));
--                systemInfoText = getSystemInfo(mSysGPUFreq, defaultMultiplier, "Mhz", true);
--                break;
--            case 4:
--                mSystemInfoIcon.setImageDrawable(getContext().getDrawable(R.drawable.ic_gpu));
--                systemInfoText = getSystemInfo(mSysGPULoad, defaultMultiplier, "", false);
--                break;
 +        for (View v : mExtraSystemInfoIcons) v.setVisibility(View.GONE);
 +        for (View v : mExtraSystemInfoTexts) v.setVisibility(View.GONE);
 +
 +        int shown = 0;
-+        for (int mode : mSystemInfoModes) {
-+            int defaultMultiplier = 1;
-+            String systemInfoText = null;
-+            int iconRes = R.drawable.ic_thermometer;
-+            switch (mode) {
-+                case 1:
-+                    systemInfoText = getSystemInfo(mSysCPUTemp, mSysCPUTempMultiplier, "\u2103", true);
-+                    break;
-+                case 2:
-+                    systemInfoText = getSystemInfo(mSysBatTemp, mSysBatTempMultiplier, "\u2103", true);
-+                    break;
-+                case 3:
-+                    iconRes = R.drawable.ic_gpu;
-+                    systemInfoText = getSystemInfo(mSysGPUFreq, defaultMultiplier, "Mhz", true);
-+                    break;
-+                case 4:
-+                    iconRes = R.drawable.ic_gpu;
-+                    systemInfoText = getSystemInfo(mSysGPULoad, defaultMultiplier, "", false);
-+                    break;
++        for (int g = 0; g < SYSTEM_INFO_GROUPS.length; g++) {
++            StringBuilder group = new StringBuilder();
++            for (int mode : SYSTEM_INFO_GROUPS[g]) {
++                if (!isSystemInfoModeOn(mode)) continue;
++                String reading = getSystemInfoReading(mode);
++                if (reading == null || reading.isEmpty()) continue;
++                if (group.length() > 0) group.append(' ');
++                group.append(reading);
 +            }
-+            if (systemInfoText == null || systemInfoText.isEmpty()) continue;
++            if (group.length() == 0) continue;
++            int iconRes = g == 0 ? R.drawable.ic_cpu : g == 1 ? R.drawable.ic_gpu
++                    : R.drawable.ic_thermometer;
 +            ImageView icon;
 +            TextView text;
 +            if (shown == 0) {
@@ -126,21 +163,170 @@ index 7bf293babe6..942731e8bf8 100644
 +                text = getExtraSystemInfoText(shown - 1);
 +            }
 +            icon.setImageDrawable(getContext().getDrawable(iconRes));
-+            text.setText(systemInfoText);
++            text.setText(group);
 +            icon.setVisibility(View.VISIBLE);
 +            text.setVisibility(View.VISIBLE);
 +            shown++;
++        }
++        makeRoomForSystemInfo(shown > 0);
++        if (shown != mSystemInfoShownGroups) {
++            mSystemInfoShownGroups = shown;
++            setSystemInfoTextScale(1f); // different readings: start from full size again
++        }
++    }
++
++    private int mSystemInfoShownGroups;
++    private float mSystemInfoTextScale = 1f;
++    private float mSystemInfoBaseTextSize;
++    private static final float SYSTEM_INFO_MIN_SCALE = 0.7f;
++
++    /**
++     * The clock's side of the header takes 40 % of the width; with readings shown it only
++     * keeps what the clock needs, so the readings get the rest.
++     */
++    private void makeRoomForSystemInfo(boolean show) {
++        if (!(mClockView.getParent() instanceof View)) return;
++        View clockSide = (View) mClockView.getParent();
++        if (!(clockSide.getLayoutParams() instanceof LinearLayout.LayoutParams)) return;
++        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) clockSide.getLayoutParams();
++        int width = show ? ViewGroup.LayoutParams.WRAP_CONTENT : 0;
++        float weight = show ? 0f : 1f;
++        if (lp.width == width && lp.weight == weight) return;
++        lp.width = width;
++        lp.weight = weight;
++        clockSide.setLayoutParams(lp);
++    }
++
++    /** After layout: if a reading is cut off (narrow screen, big font), shrink the text a step. */
++    private void fitSystemInfo() {
++        TextView last = null;
++        for (int i = mExtraSystemInfoTexts.size() - 1; i >= 0 && last == null; i--) {
++            if (mExtraSystemInfoTexts.get(i).getVisibility() == View.VISIBLE) {
++                last = mExtraSystemInfoTexts.get(i);
++            }
++        }
++        if (last == null && mSystemInfoText.getVisibility() == View.VISIBLE) last = mSystemInfoText;
++        if (last == null || last.getWidth() == 0) return;
++        float needed = last.getPaint().measureText(last.getText().toString())
++                + last.getPaddingStart() + last.getPaddingEnd();
++        if (needed > last.getWidth() + 1 && mSystemInfoTextScale > SYSTEM_INFO_MIN_SCALE) {
++            setSystemInfoTextScale(Math.max(SYSTEM_INFO_MIN_SCALE, mSystemInfoTextScale - 0.1f));
++        }
++    }
++
++    private void setSystemInfoTextScale(float scale) {
++        if (mSystemInfoBaseTextSize == 0) mSystemInfoBaseTextSize = mSystemInfoText.getTextSize();
++        if (scale == mSystemInfoTextScale) return;
++        mSystemInfoTextScale = scale;
++        final float px = mSystemInfoBaseTextSize * scale;
++        mSystemInfoText.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px);
++        for (TextView t : mExtraSystemInfoTexts) {
++            t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px);
++        }
++    }
++
++    private boolean isSystemInfoModeOn(int mode) {
++        for (int m : mSystemInfoModes) if (m == mode) return true;
++        return false;
++    }
++
++    private String getSystemInfoReading(int mode) {
++        switch (mode) {
++            // A path set in a device overlay wins; otherwise the reading comes from where
++            // SystemUI may read it (SELinux keeps it out of the battery and thermal sysfs)
+             case 1:
+-                mSystemInfoIcon.setImageDrawable(getContext().getDrawable(R.drawable.ic_thermometer));
+-                systemInfoText = getSystemInfo(mSysCPUTemp, mSysCPUTempMultiplier, "\u2103", true);
+-                break;
++                return !mSysCPUTemp.isEmpty()
++                        ? getSystemInfo(mSysCPUTemp, mSysCPUTempMultiplier, "\u2103", true)
++                        : getCpuTemperature();
+             case 2:
+-                mSystemInfoIcon.setImageDrawable(getContext().getDrawable(R.drawable.ic_thermometer));
+-                systemInfoText = getSystemInfo(mSysBatTemp, mSysBatTempMultiplier, "\u2103", true);
+-                break;
++                return !mSysBatTemp.isEmpty()
++                        ? getSystemInfo(mSysBatTemp, mSysBatTempMultiplier, "\u2103", true)
++                        : getBatteryTemperature();
+             case 3:
+-                mSystemInfoIcon.setImageDrawable(getContext().getDrawable(R.drawable.ic_gpu));
+-                systemInfoText = getSystemInfo(mSysGPUFreq, defaultMultiplier, "Mhz", true);
+-                break;
+-            case 4:
+-                mSystemInfoIcon.setImageDrawable(getContext().getDrawable(R.drawable.ic_gpu));
+-                systemInfoText = getSystemInfo(mSysGPULoad, defaultMultiplier, "", false);
+-                break;
++                return !mSysGPUFreq.isEmpty()
++                        ? getSystemInfo(mSysGPUFreq, 1, "MHz", true)
++                        : getSystemInfo(KGSL_GPU_CLOCK, 1000000, "MHz", true);
++            case 4: {
++                String load = getSystemInfo(!mSysGPULoad.isEmpty() ? mSysGPULoad : KGSL_GPU_BUSY,
++                        1, "", false);
++                return load == null ? null : load.replace(" ", ""); // "5 %" -> "5%"
++            }
++            case 5:
++                return getCpuClock();
++            case 6:
++                return getCpuLoad();
          }
 -        if (systemInfoText != null && !systemInfoText.isEmpty()) {
 -            mSystemInfoText.setText(systemInfoText);
 -            mSystemInfoIcon.setVisibility(View.VISIBLE);
 -            mSystemInfoText.setVisibility(View.VISIBLE);
++        return null;
 +    }
 +
++    /** The fastest core's current clock (cores in different clusters run at different speeds). */
++    private String getCpuClock() {
++        long maxKhz = 0;
++        for (int cpu = 0; cpu < 16; cpu++) {
++            if (!new java.io.File("/sys/devices/system/cpu/cpu" + cpu).exists()) break;
++            String path = "/sys/devices/system/cpu/cpu" + cpu + "/cpufreq/scaling_cur_freq";
++            if (!new java.io.File(path).exists()) continue; // core offline
++            String v = FileUtils.readOneLine(path);
++            if (v == null) continue;
++            try {
++                maxKhz = Math.max(maxKhz, Long.parseLong(v.trim()));
++            } catch (NumberFormatException e) {
++                // skip
++            }
++        }
++        if (maxKhz <= 0) return null;
++        return maxKhz >= 1000000
++                ? String.format(Locale.US, "%.1fGHz", maxKhz / 1000000f)
++                : (maxKhz / 1000) + "MHz";
++    }
++
++    private long mCpuLastTotal = -1;
++    private long mCpuLastIdle;
++
++    /** Busy share of all cores since the last reading, from /proc/stat. */
++    private String getCpuLoad() {
++        String line = FileUtils.readOneLine("/proc/stat");
++        if (line == null || !line.startsWith("cpu ")) return null;
++        String[] f = line.trim().split("\\s+");
++        long total = 0, idle = 0;
++        try {
++            for (int i = 1; i < f.length; i++) {
++                long v = Long.parseLong(f[i]);
++                total += v;
++                if (i == 4 || i == 5) idle += v; // idle, iowait
++            }
++        } catch (NumberFormatException e) {
++            return null;
+         }
++        long dTotal = total - mCpuLastTotal, dIdle = idle - mCpuLastIdle;
++        boolean first = mCpuLastTotal < 0;
++        mCpuLastTotal = total;
++        mCpuLastIdle = idle;
++        if (first || dTotal <= 0) return null; // shown from the next reading on
++        return Math.round(100f * (dTotal - dIdle) / dTotal) + "%";
+     }
+ 
 +    private ImageView getExtraSystemInfoIcon(int index) {
 +        while (mExtraSystemInfoIcons.size() <= index) {
 +            addExtraSystemInfoPair();
-         }
++        }
 +        return mExtraSystemInfoIcons.get(index);
 +    }
 +
@@ -169,7 +355,7 @@ index 7bf293babe6..942731e8bf8 100644
 +        text.setLayoutParams(new LinearLayout.LayoutParams(tlp.width, tlp.height));
 +        text.setSingleLine(true);
 +        text.setGravity(mSystemInfoText.getGravity());
-+        text.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, mSystemInfoText.getTextSize());
++        text.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, mSystemInfoText.getTextSize()); // already scaled
 +        text.setTypeface(mSystemInfoText.getTypeface());
 +        text.setTextColor(mSystemInfoText.getTextColors());
 +        text.setVisibility(View.GONE);
@@ -178,15 +364,74 @@ index 7bf293babe6..942731e8bf8 100644
 +        parent.addView(text);
 +        mExtraSystemInfoIcons.add(icon);
 +        mExtraSystemInfoTexts.add(text);
++    }
++
++    private static final String KGSL_GPU_CLOCK = "/sys/class/kgsl/kgsl-3d0/gpuclk"; // Hz
++    private static final String KGSL_GPU_BUSY = "/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage";
++
+     private String getSystemInfo(String sysPath, int multiplier, String unit, boolean returnFormatted) {
+         if (!sysPath.isEmpty() && FileUtils.fileExists(sysPath)) {
+             String value = FileUtils.readOneLine(sysPath);
+-            return returnFormatted ? String.format("%s", Integer.parseInt(value) / multiplier) + unit : value;
++            if (value == null) return null;
++            value = value.trim();
++            if (!returnFormatted) return value;
++            try {
++                return String.format("%s", Long.parseLong(value) / multiplier) + unit;
++            } catch (NumberFormatException e) {
++                return null;
++            }
+         }
+         return null;
      }
  
-     private String getSystemInfo(String sysPath, int multiplier, String unit, boolean returnFormatted) {
-@@ -708,7 +787,7 @@ public class QuickStatusBarHeader extends RelativeLayout implements
++    /** The hottest CPU sensor, from the thermal service (needs DEVICE_POWER). */
++    private String getCpuTemperature() {
++        try {
++            android.os.IThermalService thermal = android.os.IThermalService.Stub.asInterface(
++                    android.os.ServiceManager.getService(Context.THERMAL_SERVICE));
++            if (thermal == null) return null;
++            float max = Float.NaN;
++            for (android.os.Temperature t : thermal.getCurrentTemperaturesWithType(
++                    android.os.Temperature.TYPE_CPU)) {
++                if (Float.isNaN(max) || t.getValue() > max) max = t.getValue();
++            }
++            return Float.isNaN(max) ? null : Math.round(max) + "\u2103";
++        } catch (Exception e) {
++            return null;
++        }
++    }
++
++    /** From the sticky battery broadcast (tenths of a degree). */
++    private String getBatteryTemperature() {
++        Intent battery = mContext.registerReceiver(null,
++                new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
++        if (battery == null) return null;
++        int temp = battery.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE,
++                Integer.MIN_VALUE);
++        return temp == Integer.MIN_VALUE ? null : Math.round(temp / 10f) + "\u2103";
++    }
++
+     private boolean updateRingerStatus() {
+         boolean isOriginalVisible = mRingerModeTextView.getVisibility() == View.VISIBLE;
+         CharSequence originalRingerText = mRingerModeTextView.getText();
+@@ -708,8 +986,9 @@ public class QuickStatusBarHeader extends RelativeLayout implements
                  Settings.System.PERMISSIONS_HUB_QS_ENABLED, 0,
                  UserHandle.USER_CURRENT) == 1;
  
 -        mSystemInfoMode = getQsSystemInfoMode();
+-        updateSystemInfoText();
 +        mSystemInfoModes = getQsSystemInfoModes();
-         updateSystemInfoText();
++        updateSystemInfoText(true);
++        restartSystemInfoTicker();
          updateResources();
          updateDataUsageView();
+         updateStatusbarProperties();
+@@ -940,6 +1219,7 @@ public class QuickStatusBarHeader extends RelativeLayout implements
+         }
+         mHeaderQsPanel.setListening(listening);
+         mListening = listening;
++        restartSystemInfoTicker();
+         mCarrierGroup.setListening(mListening);
+ 
+         if (listening) {

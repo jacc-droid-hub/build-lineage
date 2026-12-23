@@ -1,0 +1,20 @@
+# PWD: packages/overlays/Resurrection
+#
+# UI radius > Rectangle makes dialogs' corners square instead of 2dp round.
+
+diff --git a/Gvm/GVM-URM-R/res/values/dimens.xml b/Gvm/GVM-URM-R/res/values/dimens.xml
+index 90f3952..915151e 100644
+--- a/Gvm/GVM-URM-R/res/values/dimens.xml
++++ b/Gvm/GVM-URM-R/res/values/dimens.xml
+@@ -1,9 +1,9 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+     <dimen name="control_corner_material">2dp</dimen>
+-    <dimen name="dialog_corner_radius">2dp</dimen>
++    <dimen name="dialog_corner_radius">0dp</dimen>
+     <dimen name="config_buttonCornerRadius">2dp</dimen>
+-    <dimen name="config_dialogCornerRadius">2dp</dimen>
++    <dimen name="config_dialogCornerRadius">0dp</dimen>
+     <dimen name="tooltip_corner_radius">2dp</dimen>
+     <dimen name="corner_size">2dp</dimen>
+ </resources>

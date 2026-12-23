@@ -1,0 +1,90 @@
+# PWD: packages/apps/Settings
+#
+# The classic power menu switch (LineageSettings.System.POWER_MENU_LEGACY, base/classic-power-
+# menu-framework) in RR's Power dialog settings, under a new Style category: RR has no
+# LineageParts power menu screen, so the switch was out of reach. While it's on, RR's look
+# options and the items the classic menu doesn't have are greyed out.
+# Framework half: rr/classic-power-menu-rr-switches.
+
+diff --git a/res/values/rr_power_menu_legacy_strings.xml b/res/values/rr_power_menu_legacy_strings.xml
+new file mode 100644
+index 0000000000..f9e9b4b03a
+--- /dev/null
++++ b/res/values/rr_power_menu_legacy_strings.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <!-- Classic power menu (base/classic-power-menu-framework) in RR's Power menu settings -->
++    <string name="power_menu_style_title">Style</string>
++    <string name="power_menu_legacy_title">Classic power menu</string>
++    <string name="power_menu_legacy_summary">Use the Android 8.0 style list menu. The interface options only apply to RR\'s menu</string>
++</resources>
+diff --git a/res/xml/power_menu_settings.xml b/res/xml/power_menu_settings.xml
+index 5b23876033..59e20adbaf 100644
+--- a/res/xml/power_menu_settings.xml
++++ b/res/xml/power_menu_settings.xml
+@@ -28,6 +28,19 @@
+         android:key="animation"
+         android:layout="@layout/rr_powermenu_animation" />
+ 
++     <PreferenceCategory
++        android:key="power_menu_style"
++        android:title="@string/power_menu_style_title">
++
++        <lineageos.preference.LineageSystemSettingSwitchPreference
++            android:key="power_menu_legacy"
++            android:icon="@drawable/rr_power_menu_icon"
++            android:title="@string/power_menu_legacy_title"
++            android:summary="@string/power_menu_legacy_summary"
++            android:defaultValue="false" />
++
++     </PreferenceCategory>
++
+      <PreferenceCategory
+         android:key="ui"
+         android:title="@string/rr_ui_title">
+diff --git a/src/com/android/settings/rr/input/PowerMenuActions.java b/src/com/android/settings/rr/input/PowerMenuActions.java
+index 4a6e368880..94b6e0d6b8 100644
+--- a/src/com/android/settings/rr/input/PowerMenuActions.java
++++ b/src/com/android/settings/rr/input/PowerMenuActions.java
+@@ -58,6 +58,9 @@ public class PowerMenuActions extends SettingsPreferenceFragment
+     private SystemSettingSwitchPreference mFilter;
+     private SystemSettingSeekBarPreference mDim;
+     private static final String KEY_POWERMENU_TORCH = "powermenu_torch";
++    private static final String KEY_POWER_MENU_LEGACY = "power_menu_legacy";
++    // RR's own menu only: its look
++    private static final String[] RR_MENU_ONLY = { "ui" };
+     private static final String POWER_MENU_ANIMATIONS = "power_menu_animations";
+     private static final String KEY_BG_STYLE = "power_menu_bg_style";
+     private static final String KEY_BG_BLUR_RADIUS = "power_menu_bg_blur_radius";
+@@ -76,6 +79,13 @@ public class PowerMenuActions extends SettingsPreferenceFragment
+ 
+         addPreferencesFromResource(R.xml.power_menu_settings);
+ 
++        // Classic power menu: RR's look options and the items it doesn't have don't apply
++        Preference legacy = findPreference(KEY_POWER_MENU_LEGACY);
++        legacy.setOnPreferenceChangeListener((p, v) -> {
++            updateLegacyMenu((Boolean) v);
++            return true;
++        });
++
+         final ContentResolver resolver = getActivity().getContentResolver();
+         final PreferenceScreen prefScreen = getPreferenceScreen();
+         mPowermenuTorch = (SwitchPreference) findPreference(KEY_POWERMENU_TORCH);
+@@ -127,6 +137,16 @@ public class PowerMenuActions extends SettingsPreferenceFragment
+             }
+         } catch (Exception e) {}
+ 
++        updateLegacyMenu(lineageos.providers.LineageSettings.System.getIntForUser(resolver,
++                lineageos.providers.LineageSettings.System.POWER_MENU_LEGACY, 0,
++                UserHandle.USER_CURRENT) == 1);
++    }
++
++    private void updateLegacyMenu(boolean legacy) {
++        for (String key : RR_MENU_ONLY) {
++            Preference p = findPreference(key);
++            if (p != null) p.setEnabled(!legacy);
++        }
+     }
+ 
+     public void updatecolorpref(int filter) {

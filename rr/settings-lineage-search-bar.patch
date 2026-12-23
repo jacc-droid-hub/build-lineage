@@ -1,0 +1,34 @@
+# PWD: packages/apps/Settings
+#
+# The search bar at the top of Settings gets Lineage's size, margins and shadow, is no longer
+# see-through, and scrolls away with the list instead of floating over it (scrolling back up
+# shows it again). RR's background for it stays, as RR's gradient overlays replace it.
+
+diff --git a/res/layout/search_bar.xml b/res/layout/search_bar.xml
+index 425a65b6d0..2f4b1d4871 100644
+--- a/res/layout/search_bar.xml
++++ b/res/layout/search_bar.xml
+@@ -22,18 +22,19 @@
+     style="@style/SearchBarStyle"
+     android:layout_width="match_parent"
+     android:layout_height="wrap_content"
+-    app:cardElevation="3dp">
++    app:cardElevation="@dimen/search_bar_card_elevation"
++    app:layout_scrollFlags="scroll|enterAlways">
+     <Toolbar
+         android:id="@+id/search_action_bar"
+         android:layout_width="match_parent"
+-        android:layout_height="50dp"
++        android:layout_height="@dimen/search_bar_height"
++        android:layout_marginStart="-2dp"
+         android:background="@drawable/search_bar_selected_background"
+-        android:contentInsetStartWithNavigation="64dp"
++        android:contentInsetStartWithNavigation="@dimen/search_bar_content_inset"
+         android:navigationIcon="@drawable/ic_homepage_search">
+         <TextView
+             android:id="@+id/search_action_bar_title"
+             style="@style/TextAppearance.SearchBar"
+-	        android:alpha="0.8"
+             android:layout_width="wrap_content"
+             android:layout_height="wrap_content"
+             android:text="@string/search_menu"/>

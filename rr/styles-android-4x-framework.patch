@@ -1,0 +1,246 @@
+# PWD: frameworks/base
+#
+# Android 4.x styles:
+# - navbar style 5 "Android 4.x" (KitKat buttons, overlay com.android.system.navbar.kitkat)
+# - switch style 14 "Android 4.x" (overlay com.android.system.switch.holo)
+# - system theme 10 "Android 4.x (Holo gradient)": stock dark colours, and in dark mode a system
+#   app's solid dark window background becomes background_holo_dark's gradient, dithered as on
+#   4.x (DecorView)
+# The KitKat status bar icons are an icon pack under Resurrection themes > Statusbar icon shape
+# (rr/styles-android-4x-overlays). Product packages: rr/styles-android-4x-vendor,
+# Settings: rr/styles-android-4x-settings.
+
+diff --git a/core/java/com/android/internal/policy/DecorView.java b/core/java/com/android/internal/policy/DecorView.java
+index 54aa8debba0..762b4049a0b 100644
+--- a/core/java/com/android/internal/policy/DecorView.java
++++ b/core/java/com/android/internal/policy/DecorView.java
+@@ -962,8 +962,46 @@ public class DecorView extends FrameLayout implements RootViewSurfaceTaker, Wind
+         drawableChanged();
+     }
+ 
++    /** RR system theme value for the Android 4.x (Holo) gradient background. */
++    private static final int SYSTEM_THEME_HOLO_GRADIENT = 10;
++
++    /**
++     * With the Holo gradient system theme in dark mode, a system app's solid dark window
++     * background becomes Android 4.x's background_holo_dark gradient (black to blue-grey).
++     * Like RR's other system themes, it only touches system apps and only in dark mode.
++     */
++    private Drawable maybeHoloGradient(Drawable drawable) {
++        if (!(drawable instanceof ColorDrawable)) return drawable;
++        final int color = ((ColorDrawable) drawable).getColor();
++        if (android.graphics.Color.alpha(color) != 255
++                || android.graphics.Color.luminance(color) > 0.2f) {
++            return drawable;
++        }
++        final Context context = getContext();
++        if ((context.getResources().getConfiguration().uiMode
++                & Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES) {
++            return drawable;
++        }
++        final android.content.pm.ApplicationInfo ai = context.getApplicationInfo();
++        if (ai == null || (ai.flags & (android.content.pm.ApplicationInfo.FLAG_SYSTEM
++                | android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) == 0) {
++            return drawable;
++        }
++        try {
++            if (android.provider.Settings.System.getIntForUser(context.getContentResolver(),
++                    android.provider.Settings.System.SYSTEM_THEME, 0,
++                    android.os.UserHandle.USER_CURRENT) != SYSTEM_THEME_HOLO_GRADIENT) {
++                return drawable;
++            }
++        } catch (RuntimeException e) { // e.g. no settings provider yet
++            return drawable;
++        }
++        return new com.android.internal.util.rr.DitheredGradientDrawable(0xff000000, 0xff272d33);
++    }
++
+     public void setWindowBackground(Drawable drawable) {
+         if (mOriginalBackgroundDrawable != drawable) {
++            drawable = maybeHoloGradient(drawable);
+             mOriginalBackgroundDrawable = drawable;
+             updateBackgroundDrawable();
+             if (drawable != null) {
+diff --git a/core/java/com/android/internal/statusbar/ThemeAccentUtils.java b/core/java/com/android/internal/statusbar/ThemeAccentUtils.java
+index 1835aff9ec5..d0a4f83ef07 100644
+--- a/core/java/com/android/internal/statusbar/ThemeAccentUtils.java
++++ b/core/java/com/android/internal/statusbar/ThemeAccentUtils.java
+@@ -160,6 +160,7 @@ public class ThemeAccentUtils {
+         "com.android.system.switch.containednormal", // 11
+         "com.android.system.switch.stockish", // 12
+         "com.android.system.switch.fluid", //13
++        "com.android.system.switch.holo", // 14, Android 4.x
+     };
+ 
+     public static final String[] SOLARIZED_DARK = {
+@@ -177,6 +178,11 @@ public class ThemeAccentUtils {
+             "com.android.theme.chocox.systemui",
+     };
+ 
++    public static final String[] HOLO = {
++            "com.android.theme.holo.system",
++            "com.android.theme.holo.systemui",
++    };
++
+     public static final String[] PITCH_BLACK = {
+             "com.android.theme.pitchblack.system",
+             "com.android.theme.pitchblack.systemui",
+@@ -263,6 +269,7 @@ public class ThemeAccentUtils {
+         "com.android.system.navbar.oneplus", //2
+         "com.android.system.navbar.oneui", //3
+         "com.android.system.navbar.tecno", //4
++        "com.android.system.navbar.kitkat", //5 Android 4.x
+     };
+ 
+     // Clock size
+diff --git a/core/java/com/android/internal/util/rr/DitheredGradientDrawable.java b/core/java/com/android/internal/util/rr/DitheredGradientDrawable.java
+new file mode 100644
+index 00000000000..6038b5ae6e4
+--- /dev/null
++++ b/core/java/com/android/internal/util/rr/DitheredGradientDrawable.java
+@@ -0,0 +1,126 @@
++package com.android.internal.util.rr;
++
++import android.graphics.Bitmap;
++import android.graphics.BitmapShader;
++import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.ColorFilter;
++import android.graphics.Matrix;
++import android.graphics.Paint;
++import android.graphics.PixelFormat;
++import android.graphics.Rect;
++import android.graphics.Shader;
++import android.graphics.drawable.Drawable;
++
++/**
++ * An opaque top to bottom gradient, dithered here: Skia's own dithering is compiled out for
++ * everything the GPU draws (SK_IGNORE_GPU_DITHER), so a GradientDrawable of close colours shows
++ * bands whatever its dither flag says.
++ */
++public class DitheredGradientDrawable extends Drawable {
++
++    /** The order in which an 8x8 block's pixels go to the next shade */
++    private static final int[] BAYER = {
++            0, 32, 8, 40, 2, 34, 10, 42,
++            48, 16, 56, 24, 50, 18, 58, 26,
++            12, 44, 4, 36, 14, 46, 6, 38,
++            60, 28, 52, 20, 62, 30, 54, 22,
++            3, 35, 11, 43, 1, 33, 9, 41,
++            51, 19, 59, 27, 49, 17, 57, 25,
++            15, 47, 7, 39, 13, 45, 5, 37,
++            63, 31, 55, 23, 61, 29, 53, 21 };
++    private static final int N = 8;
++
++    private final int mTop;
++    private final int mBottom;
++    private final Paint mPaint = new Paint();
++    private final Matrix mMatrix = new Matrix();
++    private int mHeight;
++
++    public DitheredGradientDrawable(int topColor, int bottomColor) {
++        mTop = topColor;
++        mBottom = bottomColor;
++        mPaint.setFilterBitmap(false);
++    }
++
++    @Override
++    protected void onBoundsChange(Rect bounds) {
++        final int h = bounds.height();
++        if (h <= 0 || bounds.isEmpty()) {
++            mPaint.setShader(null);
++            mHeight = 0;
++            return;
++        }
++        if (h != mHeight) {
++            // One narrow strip, repeated across
++            final int[] px = new int[N * h];
++            for (int y = 0; y < h; y++) {
++                final float t = h == 1 ? 0 : (float) y / (h - 1);
++                final float r = mix(Color.red(mTop), Color.red(mBottom), t);
++                final float g = mix(Color.green(mTop), Color.green(mBottom), t);
++                final float b = mix(Color.blue(mTop), Color.blue(mBottom), t);
++                for (int x = 0; x < N; x++) {
++                    final float d = (BAYER[(y % N) * N + x] + 0.5f) / (N * N);
++                    px[y * N + x] = Color.rgb((int) (r + d), (int) (g + d), (int) (b + d));
++                }
++            }
++            final Bitmap strip = Bitmap.createBitmap(px, N, h, Bitmap.Config.ARGB_8888);
++            strip.setHasAlpha(false);
++            mPaint.setShader(new BitmapShader(strip,
++                    Shader.TileMode.REPEAT, Shader.TileMode.CLAMP));
++            mHeight = h;
++        }
++        mMatrix.setTranslate(bounds.left, bounds.top);
++        mPaint.getShader().setLocalMatrix(mMatrix);
++    }
++
++    private static float mix(int from, int to, float t) {
++        return from + (to - from) * t;
++    }
++
++    @Override
++    public void draw(Canvas canvas) {
++        if (mPaint.getShader() != null) canvas.drawRect(getBounds(), mPaint);
++    }
++
++    @Override
++    public void setAlpha(int alpha) {
++        if (mPaint.getAlpha() != alpha) {
++            mPaint.setAlpha(alpha);
++            invalidateSelf();
++        }
++    }
++
++    @Override
++    public int getAlpha() {
++        return mPaint.getAlpha();
++    }
++
++    @Override
++    public void setColorFilter(ColorFilter filter) {
++        mPaint.setColorFilter(filter);
++        invalidateSelf();
++    }
++
++    @Override
++    public int getOpacity() {
++        return mPaint.getAlpha() == 255 ? PixelFormat.OPAQUE : PixelFormat.TRANSLUCENT;
++    }
++
++    @Override
++    public ConstantState getConstantState() {
++        final int top = mTop;
++        final int bottom = mBottom;
++        return new ConstantState() {
++            @Override
++            public Drawable newDrawable() {
++                return new DitheredGradientDrawable(top, bottom);
++            }
++
++            @Override
++            public int getChangingConfigurations() {
++                return 0;
++            }
++        };
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBar.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBar.java
+index 3f661fca48b..0ceceed3dac 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBar.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBar.java
+@@ -6254,7 +6254,14 @@ public class StatusBar extends SystemUI implements DemoMode,
+ 
+ 
+     public void switchThemes(int theme) {
++        // Android 4.x Holo: greys for dialogs and panels; DecorView draws the gradient
++        if (theme == 10) {
++            RRUtils.enableSystemTheme(mOverlayManager, UserHandle.USER_CURRENT, ThemeAccentUtils.HOLO);
++        } else {
++            RRUtils.disableSystemTheme(mOverlayManager, UserHandle.USER_CURRENT, ThemeAccentUtils.HOLO);
++        }
+         switch (theme) {
++            case 10:
+             case 0:
+                 RRUtils.disableSystemTheme(mOverlayManager, UserHandle.USER_CURRENT, ThemeAccentUtils.SOLARIZED_DARK);
+                 RRUtils.disableSystemTheme(mOverlayManager, UserHandle.USER_CURRENT, ThemeAccentUtils.BAKED_GREEN);

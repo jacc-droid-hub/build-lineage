@@ -1,0 +1,18 @@
+# PWD: vendor/rr
+#
+# Builds the two in-between Statusbar heights from rr/statusbar-scale-contents-overlays
+# (GVM-SBH-S, 28 dp; GVM-SBH-SM, 31 dp).
+
+diff --git a/config/rr.mk b/config/rr.mk
+index a001453f..aeddbfbf 100644
+--- a/config/rr.mk
++++ b/config/rr.mk
+@@ -135,6 +135,8 @@ PRODUCT_PACKAGES += \
+ PRODUCT_PACKAGES += \
+         GVM-SBH-L \
+         GVM-SBH-M \
++        GVM-SBH-S \
++        GVM-SBH-SM \
+         GVM-SBH-XL \
+         GVM-URM-M \
+         GVM-URM-L \

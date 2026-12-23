@@ -1,0 +1,35 @@
+# PWD: packages/apps/Settings
+#
+# Settings half of rr/statusbar-scale-contents-framework: a "Scale icons with height" switch
+# under Statusbar height in Resurrection themes.
+
+diff --git a/res/values/rr_statusbar_scale_strings.xml b/res/values/rr_statusbar_scale_strings.xml
+new file mode 100644
+index 0000000000..9a9f3d8c8e
+--- /dev/null
++++ b/res/values/rr_statusbar_scale_strings.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <!-- Status bar contents grow with Statusbar height -->
++    <string name="status_bar_scale_contents_title">Scale icons with height</string>
++    <string name="status_bar_scale_contents_summary">Icons and text in the status bar grow with a taller Statusbar height</string>
++</resources>
+diff --git a/res/xml/rr_theme_settings.xml b/res/xml/rr_theme_settings.xml
+index c75e185fe9..7428a45b5e 100644
+--- a/res/xml/rr_theme_settings.xml
++++ b/res/xml/rr_theme_settings.xml
+@@ -152,6 +152,13 @@
+         android:icon="@drawable/rr_statusbar_icon"
+         android:title="@string/theme_customization_statusbar_height_title"/>
+ 
++    <com.android.settings.rr.Preferences.SystemSettingSwitchPreference
++        android:key="status_bar_scale_contents"
++        android:icon="@drawable/rr_statusbar_icon"
++        android:title="@string/status_bar_scale_contents_title"
++        android:summary="@string/status_bar_scale_contents_summary"
++        android:defaultValue="false" />
++
+     <ListPreference
+         android:key="android.theme.customization.ui_radius"
+         android:icon="@drawable/rr_radius_2_icon"

@@ -1,0 +1,935 @@
+# PWD: packages/overlays/Resurrection
+#
+# Android 4.x (KitKat) overlays, vectors traced from AOSP 4.4's xxhdpi PNGs:
+# - navbar/KitKatNavbarOverlay (com.android.system.navbar.kitkat): back, home, recent buttons
+# - statusbar_icons/KitKatStatusbarIconsOverlay (com.android.theme.sbicons.kitkat, targets
+#   android): mobile signal (4 and 5 level), Wi-Fi, and the battery shape (dim body filled from
+#   the bottom, as KitKat drew it). An icon pack ("Android 4.x" under Resurrection themes >
+#   Statusbar icon shape, category android.theme.customization.icon_pack.android), drawn about
+#   10% larger than KitKat's so it matches the other packs' size.
+# The navbar style is picked by rr/styles-android-4x-framework; built by rr/styles-android-4x-vendor.
+
+diff --git a/themes/HoloSystemOverlay/Android.mk b/themes/HoloSystemOverlay/Android.mk
+new file mode 100644
+index 0000000..0bb0e4d
+--- /dev/null
++++ b/themes/HoloSystemOverlay/Android.mk
+@@ -0,0 +1,15 @@
++LOCAL_PATH:= $(call my-dir)
++include $(CLEAR_VARS)
++
++LOCAL_RRO_THEME := HoloSystem
++
++LOCAL_PRODUCT_MODULE := true
++
++LOCAL_SRC_FILES := $(call all-subdir-java-files)
++
++LOCAL_RESOURCE_DIR := $(LOCAL_PATH)/res
++
++LOCAL_PACKAGE_NAME := HoloSystemOverlay
++LOCAL_SDK_VERSION := current
++
++include $(BUILD_RRO_PACKAGE)
+diff --git a/themes/HoloSystemOverlay/AndroidManifest.xml b/themes/HoloSystemOverlay/AndroidManifest.xml
+new file mode 100644
+index 0000000..4d13741
+--- /dev/null
++++ b/themes/HoloSystemOverlay/AndroidManifest.xml
+@@ -0,0 +1,8 @@
++<manifest xmlns:android="http://schemas.android.com/apk/res/android"
++          package="com.android.theme.holo.system"
++          android:versionCode="1"
++          android:versionName="1.0">
++    <overlay android:targetPackage="android" android:category="android.theme.customization.accent_color" android:priority="1"/>
++
++    <application android:label="HoloSystem" android:hasCode="false"/>
++</manifest>
+diff --git a/themes/HoloSystemOverlay/res/values-night/colors.xml b/themes/HoloSystemOverlay/res/values-night/colors.xml
+new file mode 100644
+index 0000000..25bd313
+--- /dev/null
++++ b/themes/HoloSystemOverlay/res/values-night/colors.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Android 4.x's dark greys: dialogs and the power menu as dialog_full_holo_dark, the
++     notification panel and its rows as in 4.3. Window backgrounds are left alone: DecorView draws
++     the gradient over those -->
++<resources>
++    <color name="background_floating_device_default_dark">#ff282828</color>
++    <color name="background_floating_material_dark">#ff282828</color>
++    <color name="notification_material_background_color">#ff181818</color>
++</resources>
+diff --git a/themes/HoloSystemOverlay/res/values-night/values.xml b/themes/HoloSystemOverlay/res/values-night/values.xml
+new file mode 100644
+index 0000000..eecbb35
+--- /dev/null
++++ b/themes/HoloSystemOverlay/res/values-night/values.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <style name="Theme.DeviceDefault.QuickSettings" parent="android:Theme.DeviceDefault">
++        <!-- QS panel background, as the notifications -->
++        <item name="android:colorBackgroundFloating">#ff181818</item>
++        <!-- volume background -->
++        <item name="android:panelColorBackground">#ff282828</item>
++    </style>
++</resources>
+diff --git a/themes/HoloSystemUIOverlay/Android.mk b/themes/HoloSystemUIOverlay/Android.mk
+new file mode 100644
+index 0000000..f5bb3a0
+--- /dev/null
++++ b/themes/HoloSystemUIOverlay/Android.mk
+@@ -0,0 +1,17 @@
++LOCAL_PATH:= $(call my-dir)
++include $(CLEAR_VARS)
++
++LOCAL_RRO_THEME := HoloSystemUI
++
++LOCAL_PRODUCT_MODULE := true
++
++LOCAL_SRC_FILES := $(call all-subdir-java-files)
++
++LOCAL_RESOURCE_DIR := $(LOCAL_PATH)/res
++
++LOCAL_PACKAGE_NAME := HoloSystemUIOverlay
++LOCAL_SDK_VERSION := current
++
++include $(BUILD_RRO_PACKAGE)
++
++
+diff --git a/themes/HoloSystemUIOverlay/AndroidManifest.xml b/themes/HoloSystemUIOverlay/AndroidManifest.xml
+new file mode 100644
+index 0000000..e43310a
+--- /dev/null
++++ b/themes/HoloSystemUIOverlay/AndroidManifest.xml
+@@ -0,0 +1,8 @@
++<manifest xmlns:android="http://schemas.android.com/apk/res/android"
++          package="com.android.theme.holo.systemui"
++          android:versionCode="1"
++          android:versionName="1.0">
++    <overlay android:targetPackage="com.android.systemui" android:category="android.theme.customization.accent_color" android:priority="1"/>
++
++    <application android:label="HoloSystemUI" android:hasCode="false"/>
++</manifest>
+diff --git a/themes/HoloSystemUIOverlay/res/values-night/colors.xml b/themes/HoloSystemUIOverlay/res/values-night/colors.xml
+new file mode 100644
+index 0000000..d3503db
+--- /dev/null
++++ b/themes/HoloSystemUIOverlay/res/values-night/colors.xml
+@@ -0,0 +1,13 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Android 4.x's dark greys: dialogs and the power menu as dialog_full_holo_dark, the
++     notification panel and its rows as in 4.3. Window backgrounds are left alone: DecorView draws
++     the gradient over those -->
++<resources>
++    <color name="notification_material_background_color">#ff181818</color>
++    <color name="notification_legacy_background_color">#ff181818</color>
++    <color name="notification_material_background_dimmed_color">#ff181818</color>
++    <color name="qs_customize_background">#ff181818</color>
++    <color name="qs_customize_decoration">#ff181818</color>
++    <color name="global_actions_grid_background">#ff282828</color>
++    <color name="volume_background_tint">#ff282828</color>
++</resources>
+diff --git a/themes/navbar/KitKatNavbarOverlay/Android.mk b/themes/navbar/KitKatNavbarOverlay/Android.mk
+new file mode 100644
+index 0000000..e83c88b
+--- /dev/null
++++ b/themes/navbar/KitKatNavbarOverlay/Android.mk
+@@ -0,0 +1,13 @@
++LOCAL_PATH:= $(call my-dir)
++include $(CLEAR_VARS)
++
++LOCAL_MODULE_TAGS := optional
++
++LOCAL_PACKAGE_NAME := NavbarKitKatOverlay
++LOCAL_RRO_THEME := KitKatNavbar
++LOCAL_SDK_VERSION := current
++LOCAL_CERTIFICATE := platform
++LOCAL_PRODUCT_MODULE := true
++LOCAL_PRIVILEGED_MODULE := false
++
++include $(BUILD_RRO_PACKAGE)
+diff --git a/themes/navbar/KitKatNavbarOverlay/AndroidManifest.xml b/themes/navbar/KitKatNavbarOverlay/AndroidManifest.xml
+new file mode 100644
+index 0000000..41babec
+--- /dev/null
++++ b/themes/navbar/KitKatNavbarOverlay/AndroidManifest.xml
+@@ -0,0 +1,8 @@
++<manifest xmlns:android="http://schemas.android.com/apk/res/android"
++    package="com.android.system.navbar.kitkat"
++    android:versionCode="1"
++    android:versionName="1.0">
++    <overlay android:targetPackage="com.android.systemui" android:priority="1"/>
++
++    <application android:label="KitKatNavbar" android:hasCode="false"/>
++</manifest>
+diff --git a/themes/navbar/KitKatNavbarOverlay/res/drawable/ic_sysbar_back.xml b/themes/navbar/KitKatNavbarOverlay/res/drawable/ic_sysbar_back.xml
+new file mode 100644
+index 0000000..f1ea391
+--- /dev/null
++++ b/themes/navbar/KitKatNavbarOverlay/res/drawable/ic_sysbar_back.xml
+@@ -0,0 +1,16 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Android 4.x (KitKat) back button, traced 1:1 from AOSP's xxhdpi ic_sysbar_back.png -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="36dp"
++    android:height="24dp"
++    android:viewportWidth="108"
++    android:viewportHeight="72">
++    <group android:translateX="-66" android:translateY="-40">
++        <path
++            android:strokeColor="#FFFFFFFF"
++            android:strokeWidth="6"
++            android:strokeLineCap="butt"
++            android:strokeLineJoin="miter"
++            android:pathData="M90,54 L74.2,69.5 L90,85 M74.2,69.5 H151.5 A14.5,14.5 0 0 1 151.5,98.5 H116" />
++    </group>
++</vector>
+diff --git a/themes/navbar/KitKatNavbarOverlay/res/drawable/ic_sysbar_home.xml b/themes/navbar/KitKatNavbarOverlay/res/drawable/ic_sysbar_home.xml
+new file mode 100644
+index 0000000..67e36b3
+--- /dev/null
++++ b/themes/navbar/KitKatNavbarOverlay/res/drawable/ic_sysbar_home.xml
+@@ -0,0 +1,16 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Android 4.x (KitKat) home button, traced 1:1 from AOSP's xxhdpi ic_sysbar_home.png -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="36dp"
++    android:height="24dp"
++    android:viewportWidth="108"
++    android:viewportHeight="72">
++    <group android:translateX="-66" android:translateY="-40">
++        <path
++            android:strokeColor="#FFFFFFFF"
++            android:strokeWidth="6"
++            android:strokeLineCap="butt"
++            android:strokeLineJoin="miter"
++            android:pathData="M68.5,98.5 V71 L119.5,48.5 L170.5,71 V98.5 Z" />
++    </group>
++</vector>
+diff --git a/themes/navbar/KitKatNavbarOverlay/res/drawable/ic_sysbar_recent.xml b/themes/navbar/KitKatNavbarOverlay/res/drawable/ic_sysbar_recent.xml
+new file mode 100644
+index 0000000..8804b5b
+--- /dev/null
++++ b/themes/navbar/KitKatNavbarOverlay/res/drawable/ic_sysbar_recent.xml
+@@ -0,0 +1,16 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Android 4.x (KitKat) recent apps button, traced 1:1 from AOSP's xxhdpi ic_sysbar_recent.png -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="36dp"
++    android:height="24dp"
++    android:viewportWidth="108"
++    android:viewportHeight="72">
++    <group android:translateX="-66" android:translateY="-40">
++        <path
++            android:strokeColor="#FFFFFFFF"
++            android:strokeWidth="6"
++            android:strokeLineCap="butt"
++            android:strokeLineJoin="miter"
++            android:pathData="M75,70 H152 V98 H75 Z M96,53.5 H170 V87" />
++    </group>
++</vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/Android.mk b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/Android.mk
+new file mode 100644
+index 0000000..db0a733
+--- /dev/null
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/Android.mk
+@@ -0,0 +1,13 @@
++LOCAL_PATH:= $(call my-dir)
++include $(CLEAR_VARS)
++
++LOCAL_MODULE_TAGS := optional
++
++LOCAL_PACKAGE_NAME := StatusbarIconsKitKatOverlay
++LOCAL_RRO_THEME := KitKatStatusbarIcons
++LOCAL_SDK_VERSION := current
++LOCAL_CERTIFICATE := platform
++LOCAL_PRODUCT_MODULE := true
++LOCAL_PRIVILEGED_MODULE := false
++
++include $(BUILD_RRO_PACKAGE)
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/AndroidManifest.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/AndroidManifest.xml
+new file mode 100644
+index 0000000..a5fb8f4
+--- /dev/null
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/AndroidManifest.xml
+@@ -0,0 +1,7 @@
++<manifest xmlns:android="http://schemas.android.com/apk/res/android"
++    package="com.android.theme.sbicons.kitkat"
++    android:versionCode="1"
++    android:versionName="1.0">
++    <overlay android:targetPackage="android" android:category="android.theme.customization.icon_pack.android" android:priority="1"/>
++    <application android:label="Android 4.x" android:hasCode="false"/>
++</manifest>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_0_4_bar.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_0_4_bar.xml
+new file mode 100644
+index 0000000..9fb6654
+--- /dev/null
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_0_4_bar.xml
+@@ -0,0 +1,26 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Android 4.x (KitKat) mobile signal, 0 of 4 bars -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="64"
++    android:viewportHeight="64">
++    <group android:translateX="-4.3" android:translateY="3.4" android:scaleX="1.1" android:scaleY="1.1">
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M12,50 L12,48.09 L21,38.27 L21,50 Z"
++            android:fillAlpha="0.3" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M23,50 L23,36.09 L32,26.27 L32,50 Z"
++            android:fillAlpha="0.3" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M34,50 L34,24.09 L43,14.27 L43,50 Z"
++            android:fillAlpha="0.3" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M45,50 L45,12.09 L54,2.27 L54,50 Z"
++            android:fillAlpha="0.3" />
++    </group>
++</vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_0_5_bar.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_0_5_bar.xml
+new file mode 100644
+index 0000000..33500bb
+--- /dev/null
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_0_5_bar.xml
+@@ -0,0 +1,26 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Android 4.x (KitKat) mobile signal, 0 of 5 levels -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="64"
++    android:viewportHeight="64">
++    <group android:translateX="-4.3" android:translateY="3.4" android:scaleX="1.1" android:scaleY="1.1">
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M12,50 L12,48.09 L21,38.27 L21,50 Z"
++            android:fillAlpha="0.3" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M23,50 L23,36.09 L32,26.27 L32,50 Z"
++            android:fillAlpha="0.3" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M34,50 L34,24.09 L43,14.27 L43,50 Z"
++            android:fillAlpha="0.3" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M45,50 L45,12.09 L54,2.27 L54,50 Z"
++            android:fillAlpha="0.3" />
++    </group>
++</vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_1_4_bar.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_1_4_bar.xml
+new file mode 100644
+index 0000000..0803e4b
+--- /dev/null
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_1_4_bar.xml
+@@ -0,0 +1,25 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Android 4.x (KitKat) mobile signal, 1 of 4 bars -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="64"
++    android:viewportHeight="64">
++    <group android:translateX="-4.3" android:translateY="3.4" android:scaleX="1.1" android:scaleY="1.1">
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M12,50 L12,48.09 L21,38.27 L21,50 Z" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M23,50 L23,36.09 L32,26.27 L32,50 Z"
++            android:fillAlpha="0.3" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M34,50 L34,24.09 L43,14.27 L43,50 Z"
++            android:fillAlpha="0.3" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M45,50 L45,12.09 L54,2.27 L54,50 Z"
++            android:fillAlpha="0.3" />
++    </group>
++</vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_1_5_bar.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_1_5_bar.xml
+new file mode 100644
+index 0000000..5d1ffb8
+--- /dev/null
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_1_5_bar.xml
+@@ -0,0 +1,25 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Android 4.x (KitKat) mobile signal, 1 of 5 levels -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="64"
++    android:viewportHeight="64">
++    <group android:translateX="-4.3" android:translateY="3.4" android:scaleX="1.1" android:scaleY="1.1">
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M12,50 L12,48.09 L21,38.27 L21,50 Z" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M23,50 L23,36.09 L32,26.27 L32,50 Z"
++            android:fillAlpha="0.3" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M34,50 L34,24.09 L43,14.27 L43,50 Z"
++            android:fillAlpha="0.3" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M45,50 L45,12.09 L54,2.27 L54,50 Z"
++            android:fillAlpha="0.3" />
++    </group>
++</vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_2_4_bar.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_2_4_bar.xml
+new file mode 100644
+index 0000000..9e20664
+--- /dev/null
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_2_4_bar.xml
+@@ -0,0 +1,24 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Android 4.x (KitKat) mobile signal, 2 of 4 bars -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="64"
++    android:viewportHeight="64">
++    <group android:translateX="-4.3" android:translateY="3.4" android:scaleX="1.1" android:scaleY="1.1">
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M12,50 L12,48.09 L21,38.27 L21,50 Z" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M23,50 L23,36.09 L32,26.27 L32,50 Z" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M34,50 L34,24.09 L43,14.27 L43,50 Z"
++            android:fillAlpha="0.3" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M45,50 L45,12.09 L54,2.27 L54,50 Z"
++            android:fillAlpha="0.3" />
++    </group>
++</vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_2_5_bar.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_2_5_bar.xml
+new file mode 100644
+index 0000000..a67d366
+--- /dev/null
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_2_5_bar.xml
+@@ -0,0 +1,24 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Android 4.x (KitKat) mobile signal, 2 of 5 levels -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="64"
++    android:viewportHeight="64">
++    <group android:translateX="-4.3" android:translateY="3.4" android:scaleX="1.1" android:scaleY="1.1">
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M12,50 L12,48.09 L21,38.27 L21,50 Z" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M23,50 L23,36.09 L32,26.27 L32,50 Z" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M34,50 L34,24.09 L43,14.27 L43,50 Z"
++            android:fillAlpha="0.3" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M45,50 L45,12.09 L54,2.27 L54,50 Z"
++            android:fillAlpha="0.3" />
++    </group>
++</vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_3_4_bar.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_3_4_bar.xml
+new file mode 100644
+index 0000000..358d53a
+--- /dev/null
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_3_4_bar.xml
+@@ -0,0 +1,23 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Android 4.x (KitKat) mobile signal, 3 of 4 bars -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="64"
++    android:viewportHeight="64">
++    <group android:translateX="-4.3" android:translateY="3.4" android:scaleX="1.1" android:scaleY="1.1">
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M12,50 L12,48.09 L21,38.27 L21,50 Z" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M23,50 L23,36.09 L32,26.27 L32,50 Z" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M34,50 L34,24.09 L43,14.27 L43,50 Z" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M45,50 L45,12.09 L54,2.27 L54,50 Z"
++            android:fillAlpha="0.3" />
++    </group>
++</vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_3_5_bar.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_3_5_bar.xml
+new file mode 100644
+index 0000000..c757fd7
+--- /dev/null
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_3_5_bar.xml
+@@ -0,0 +1,24 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Android 4.x (KitKat) mobile signal, 3 of 5 levels -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="64"
++    android:viewportHeight="64">
++    <group android:translateX="-4.3" android:translateY="3.4" android:scaleX="1.1" android:scaleY="1.1">
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M12,50 L12,48.09 L21,38.27 L21,50 Z" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M23,50 L23,36.09 L32,26.27 L32,50 Z" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M34,50 L34,24.09 L43,14.27 L43,50 Z"
++            android:fillAlpha="0.3" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M45,50 L45,12.09 L54,2.27 L54,50 Z"
++            android:fillAlpha="0.3" />
++    </group>
++</vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_4_4_bar.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_4_4_bar.xml
+new file mode 100644
+index 0000000..3078825
+--- /dev/null
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_4_4_bar.xml
+@@ -0,0 +1,22 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Android 4.x (KitKat) mobile signal, 4 of 4 bars -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="64"
++    android:viewportHeight="64">
++    <group android:translateX="-4.3" android:translateY="3.4" android:scaleX="1.1" android:scaleY="1.1">
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M12,50 L12,48.09 L21,38.27 L21,50 Z" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M23,50 L23,36.09 L32,26.27 L32,50 Z" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M34,50 L34,24.09 L43,14.27 L43,50 Z" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M45,50 L45,12.09 L54,2.27 L54,50 Z" />
++    </group>
++</vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_4_5_bar.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_4_5_bar.xml
+new file mode 100644
+index 0000000..f1153a6
+--- /dev/null
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_4_5_bar.xml
+@@ -0,0 +1,23 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Android 4.x (KitKat) mobile signal, 4 of 5 levels -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="64"
++    android:viewportHeight="64">
++    <group android:translateX="-4.3" android:translateY="3.4" android:scaleX="1.1" android:scaleY="1.1">
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M12,50 L12,48.09 L21,38.27 L21,50 Z" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M23,50 L23,36.09 L32,26.27 L32,50 Z" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M34,50 L34,24.09 L43,14.27 L43,50 Z" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M45,50 L45,12.09 L54,2.27 L54,50 Z"
++            android:fillAlpha="0.3" />
++    </group>
++</vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_5_5_bar.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_5_5_bar.xml
+new file mode 100644
+index 0000000..2a33ee6
+--- /dev/null
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_5_5_bar.xml
+@@ -0,0 +1,22 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Android 4.x (KitKat) mobile signal, 5 of 5 levels -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="64"
++    android:viewportHeight="64">
++    <group android:translateX="-4.3" android:translateY="3.4" android:scaleX="1.1" android:scaleY="1.1">
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M12,50 L12,48.09 L21,38.27 L21,50 Z" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M23,50 L23,36.09 L32,26.27 L32,50 Z" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M34,50 L34,24.09 L43,14.27 L43,50 Z" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M45,50 L45,12.09 L54,2.27 L54,50 Z" />
++    </group>
++</vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_0.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_0.xml
+new file mode 100644
+index 0000000..8f33357
+--- /dev/null
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_0.xml
+@@ -0,0 +1,26 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Android 4.x (KitKat) Wi-Fi signal, level 0 -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="64"
++    android:viewportHeight="64">
++    <group android:translateX="-0.45" android:translateY="3.95" android:scaleX="1.1" android:scaleY="1.1">
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M21.47,39.92 A12.5,12.5 0 0 1 37.53,39.92 L29.5,49.5 Z"
++            android:fillAlpha="0.3" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M14.39,31.5 A23.5,23.5 0 0 1 44.61,31.5 L39.46,37.63 A15.5,15.5 0 0 0 19.54,37.63 Z"
++            android:fillAlpha="0.3" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M7.32,23.07 A34.5,34.5 0 0 1 51.68,23.07 L46.53,29.2 A26.5,26.5 0 0 0 12.47,29.2 Z"
++            android:fillAlpha="0.3" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M0.9,15.41 A44.5,44.5 0 0 1 58.1,15.41 L53.6,20.77 A37.5,37.5 0 0 0 5.4,20.77 Z"
++            android:fillAlpha="0.3" />
++    </group>
++</vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_1.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_1.xml
+new file mode 100644
+index 0000000..cb94beb
+--- /dev/null
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_1.xml
+@@ -0,0 +1,25 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Android 4.x (KitKat) Wi-Fi signal, level 1 -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="64"
++    android:viewportHeight="64">
++    <group android:translateX="-0.45" android:translateY="3.95" android:scaleX="1.1" android:scaleY="1.1">
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M21.47,39.92 A12.5,12.5 0 0 1 37.53,39.92 L29.5,49.5 Z" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M14.39,31.5 A23.5,23.5 0 0 1 44.61,31.5 L39.46,37.63 A15.5,15.5 0 0 0 19.54,37.63 Z"
++            android:fillAlpha="0.3" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M7.32,23.07 A34.5,34.5 0 0 1 51.68,23.07 L46.53,29.2 A26.5,26.5 0 0 0 12.47,29.2 Z"
++            android:fillAlpha="0.3" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M0.9,15.41 A44.5,44.5 0 0 1 58.1,15.41 L53.6,20.77 A37.5,37.5 0 0 0 5.4,20.77 Z"
++            android:fillAlpha="0.3" />
++    </group>
++</vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_2.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_2.xml
+new file mode 100644
+index 0000000..e0ed929
+--- /dev/null
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_2.xml
+@@ -0,0 +1,24 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Android 4.x (KitKat) Wi-Fi signal, level 2 -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="64"
++    android:viewportHeight="64">
++    <group android:translateX="-0.45" android:translateY="3.95" android:scaleX="1.1" android:scaleY="1.1">
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M21.47,39.92 A12.5,12.5 0 0 1 37.53,39.92 L29.5,49.5 Z" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M14.39,31.5 A23.5,23.5 0 0 1 44.61,31.5 L39.46,37.63 A15.5,15.5 0 0 0 19.54,37.63 Z" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M7.32,23.07 A34.5,34.5 0 0 1 51.68,23.07 L46.53,29.2 A26.5,26.5 0 0 0 12.47,29.2 Z"
++            android:fillAlpha="0.3" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M0.9,15.41 A44.5,44.5 0 0 1 58.1,15.41 L53.6,20.77 A37.5,37.5 0 0 0 5.4,20.77 Z"
++            android:fillAlpha="0.3" />
++    </group>
++</vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_3.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_3.xml
+new file mode 100644
+index 0000000..25a1389
+--- /dev/null
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_3.xml
+@@ -0,0 +1,23 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Android 4.x (KitKat) Wi-Fi signal, level 3 -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="64"
++    android:viewportHeight="64">
++    <group android:translateX="-0.45" android:translateY="3.95" android:scaleX="1.1" android:scaleY="1.1">
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M21.47,39.92 A12.5,12.5 0 0 1 37.53,39.92 L29.5,49.5 Z" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M14.39,31.5 A23.5,23.5 0 0 1 44.61,31.5 L39.46,37.63 A15.5,15.5 0 0 0 19.54,37.63 Z" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M7.32,23.07 A34.5,34.5 0 0 1 51.68,23.07 L46.53,29.2 A26.5,26.5 0 0 0 12.47,29.2 Z" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M0.9,15.41 A44.5,44.5 0 0 1 58.1,15.41 L53.6,20.77 A37.5,37.5 0 0 0 5.4,20.77 Z"
++            android:fillAlpha="0.3" />
++    </group>
++</vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_4.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_4.xml
+new file mode 100644
+index 0000000..74621a2
+--- /dev/null
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_4.xml
+@@ -0,0 +1,22 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Android 4.x (KitKat) Wi-Fi signal, level 4 -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="64"
++    android:viewportHeight="64">
++    <group android:translateX="-0.45" android:translateY="3.95" android:scaleX="1.1" android:scaleY="1.1">
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M21.47,39.92 A12.5,12.5 0 0 1 37.53,39.92 L29.5,49.5 Z" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M14.39,31.5 A23.5,23.5 0 0 1 44.61,31.5 L39.46,37.63 A15.5,15.5 0 0 0 19.54,37.63 Z" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M7.32,23.07 A34.5,34.5 0 0 1 51.68,23.07 L46.53,29.2 A26.5,26.5 0 0 0 12.47,29.2 Z" />
++        <path
++            android:fillColor="#FFFFFFFF"
++            android:pathData="M0.9,15.41 A44.5,44.5 0 0 1 58.1,15.41 L53.6,20.77 A37.5,37.5 0 0 0 5.4,20.77 Z" />
++    </group>
++</vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/values/config.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/values/config.xml
+new file mode 100644
+index 0000000..40bc16b
+--- /dev/null
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/values/config.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Android 4.x (KitKat) battery shape, on Q's 12x20 battery canvas -->
++<resources>
++    <string name="config_batterymeterPerimeterPath" translatable="false">M3,0 H9 V2 H12 V20 H0 V2 H3 Z</string>
++    <string name="config_batterymeterErrorPerimeterPath" translatable="false">M3,0 H9 V2 H12 V20 H0 V2 H3 Z</string>
++    <string name="config_batterymeterFillMask" translatable="false">M0,2 H12 V20 H0 Z</string>
++    <bool name="config_batterymeterDualTone">true</bool>
++</resources>
+diff --git a/themes/switch/Holo/Android.mk b/themes/switch/Holo/Android.mk
+new file mode 100644
+index 0000000..3e9802e
+--- /dev/null
++++ b/themes/switch/Holo/Android.mk
+@@ -0,0 +1,13 @@
++LOCAL_PATH:= $(call my-dir)
++include $(CLEAR_VARS)
++
++LOCAL_MODULE_TAGS := optional
++
++LOCAL_PACKAGE_NAME := HoloSwitch
++LOCAL_RRO_THEME := HoloSwitch
++LOCAL_SDK_VERSION := current
++LOCAL_CERTIFICATE := platform
++LOCAL_PRODUCT_MODULE := true
++LOCAL_PRIVILEGED_MODULE := false
++
++include $(BUILD_RRO_PACKAGE)
+diff --git a/themes/switch/Holo/AndroidManifest.xml b/themes/switch/Holo/AndroidManifest.xml
+new file mode 100644
+index 0000000..50f36e8
+--- /dev/null
++++ b/themes/switch/Holo/AndroidManifest.xml
+@@ -0,0 +1,8 @@
++<manifest xmlns:android="http://schemas.android.com/apk/res/android"
++    package="com.android.system.switch.holo"
++    android:versionCode="1"
++    android:versionName="1.0">
++    <overlay android:targetPackage="android" android:priority="1"/>
++
++    <application android:label="Android 4.x Switch" android:hasCode="false"/>
++</manifest>
+diff --git a/themes/switch/Holo/res/drawable/switch_thumb_material_anim.xml b/themes/switch/Holo/res/drawable/switch_thumb_material_anim.xml
+new file mode 100644
+index 0000000..90f59f3
+--- /dev/null
++++ b/themes/switch/Holo/res/drawable/switch_thumb_material_anim.xml
+@@ -0,0 +1,124 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Android 4.x's switch: the wide thumb with ON and OFF on it. All in this one file: Android 10
++     looks up an overlay's own extra resources in the app that shows the switch, and gets
++     something else or nothing -->
++<selector xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:state_enabled="false" android:state_checked="true">
++        <vector android:width="50.5dp"
++            android:height="24dp"
++            android:viewportWidth="38"
++            android:viewportHeight="18">
++            <path
++                android:pathData="M1.7,1H36.3A0.7,0.7 0 0 1 37,1.7V16.3A0.7,0.7 0 0 1 36.3,17H1.7A0.7,0.7 0 0 1 1,16.3V1.7A0.7,0.7 0 0 1 1.7,1Z"
++                android:fillColor="?android:attr/colorAccent"
++                android:fillAlpha="0.3" />
++            <!-- the light top edge -->
++            <path
++                android:pathData="M1.7,1.17H36.3"
++                android:strokeWidth="0.34"
++                android:strokeColor="#FFC8C8C8"
++                android:strokeAlpha="0.3" />
++            <path
++                android:pathData="M15.3,5.1C17.05,5.1 18.05,6.6 18.05,9C18.05,11.4 17.05,12.9 15.3,12.9C13.55,12.9 12.55,11.4 12.55,9C12.55,6.6 13.55,5.1 15.3,5.1Z"
++                android:strokeWidth="0.95"
++                android:strokeColor="#FFFFFFFF"
++                android:strokeAlpha="0.3" />
++            <path
++                android:pathData="M20.3,12.9V5.1L24.6,12.9V5.1"
++                android:strokeWidth="0.95"
++                android:strokeColor="#FFFFFFFF"
++                android:strokeAlpha="0.3" />
++        </vector>
++    </item>
++    <item android:state_enabled="false">
++        <vector android:width="50.5dp"
++            android:height="24dp"
++            android:viewportWidth="38"
++            android:viewportHeight="18">
++            <path
++                android:pathData="M1.7,1H36.3A0.7,0.7 0 0 1 37,1.7V16.3A0.7,0.7 0 0 1 36.3,17H1.7A0.7,0.7 0 0 1 1,16.3V1.7A0.7,0.7 0 0 1 1.7,1Z"
++                android:fillColor="#FF999999"
++                android:fillAlpha="0.15" />
++            <!-- the light top edge -->
++            <path
++                android:pathData="M1.7,1.17H36.3"
++                android:strokeWidth="0.34"
++                android:strokeColor="#FFC8C8C8"
++                android:strokeAlpha="0.3" />
++            <path
++                android:pathData="M12.2,5.1C13.95,5.1 14.95,6.6 14.95,9C14.95,11.4 13.95,12.9 12.2,12.9C10.45,12.9 9.45,11.4 9.45,9C9.45,6.6 10.45,5.1 12.2,5.1Z"
++                android:strokeWidth="0.95"
++                android:strokeColor="?android:attr/textColorPrimary"
++                android:strokeAlpha="0.3" />
++            <path
++                android:pathData="M17.3,12.9V5.1H21.4M17.3,8.9H20.9"
++                android:strokeWidth="0.95"
++                android:strokeColor="?android:attr/textColorPrimary"
++                android:strokeAlpha="0.3" />
++            <path
++                android:pathData="M23.6,12.9V5.1H27.7M23.6,8.9H27.2"
++                android:strokeWidth="0.95"
++                android:strokeColor="?android:attr/textColorPrimary"
++                android:strokeAlpha="0.3" />
++        </vector>
++    </item>
++    <item android:id="@*android:id/on" android:state_checked="true">
++        <vector android:width="50.5dp"
++            android:height="24dp"
++            android:viewportWidth="38"
++            android:viewportHeight="18">
++            <path
++                android:pathData="M1.7,1H36.3A0.7,0.7 0 0 1 37,1.7V16.3A0.7,0.7 0 0 1 36.3,17H1.7A0.7,0.7 0 0 1 1,16.3V1.7A0.7,0.7 0 0 1 1.7,1Z"
++                android:fillColor="?android:attr/colorAccent"
++                android:fillAlpha="0.8" />
++            <!-- the light top edge -->
++            <path
++                android:pathData="M1.7,1.17H36.3"
++                android:strokeWidth="0.34"
++                android:strokeColor="#FFC8C8C8"
++                android:strokeAlpha="0.5" />
++            <path
++                android:pathData="M15.3,5.1C17.05,5.1 18.05,6.6 18.05,9C18.05,11.4 17.05,12.9 15.3,12.9C13.55,12.9 12.55,11.4 12.55,9C12.55,6.6 13.55,5.1 15.3,5.1Z"
++                android:strokeWidth="0.95"
++                android:strokeColor="#FFFFFFFF"
++                android:strokeAlpha="0.8" />
++            <path
++                android:pathData="M20.3,12.9V5.1L24.6,12.9V5.1"
++                android:strokeWidth="0.95"
++                android:strokeColor="#FFFFFFFF"
++                android:strokeAlpha="0.8" />
++        </vector>
++    </item>
++    <item android:id="@*android:id/off">
++        <vector android:width="50.5dp"
++            android:height="24dp"
++            android:viewportWidth="38"
++            android:viewportHeight="18">
++            <path
++                android:pathData="M1.7,1H36.3A0.7,0.7 0 0 1 37,1.7V16.3A0.7,0.7 0 0 1 36.3,17H1.7A0.7,0.7 0 0 1 1,16.3V1.7A0.7,0.7 0 0 1 1.7,1Z"
++                android:fillColor="#FF999999"
++                android:fillAlpha="0.4" />
++            <!-- the light top edge -->
++            <path
++                android:pathData="M1.7,1.17H36.3"
++                android:strokeWidth="0.34"
++                android:strokeColor="#FFC8C8C8"
++                android:strokeAlpha="0.5" />
++            <path
++                android:pathData="M12.2,5.1C13.95,5.1 14.95,6.6 14.95,9C14.95,11.4 13.95,12.9 12.2,12.9C10.45,12.9 9.45,11.4 9.45,9C9.45,6.6 10.45,5.1 12.2,5.1Z"
++                android:strokeWidth="0.95"
++                android:strokeColor="?android:attr/textColorPrimary"
++                android:strokeAlpha="0.6" />
++            <path
++                android:pathData="M17.3,12.9V5.1H21.4M17.3,8.9H20.9"
++                android:strokeWidth="0.95"
++                android:strokeColor="?android:attr/textColorPrimary"
++                android:strokeAlpha="0.6" />
++            <path
++                android:pathData="M23.6,12.9V5.1H27.7M23.6,8.9H27.2"
++                android:strokeWidth="0.95"
++                android:strokeColor="?android:attr/textColorPrimary"
++                android:strokeAlpha="0.6" />
++        </vector>
++    </item>
++</selector>
+diff --git a/themes/switch/Holo/res/drawable/switch_track_material.xml b/themes/switch/Holo/res/drawable/switch_track_material.xml
+new file mode 100644
+index 0000000..49ff2a6
+--- /dev/null
++++ b/themes/switch/Holo/res/drawable/switch_track_material.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:gravity="fill_horizontal|center_vertical" android:height="24dp">
++        <shape android:shape="rectangle">
++            <solid android:color="#4D808080" />
++            <size android:height="24dp" />
++        </shape>
++    </item>
++</layer-list>

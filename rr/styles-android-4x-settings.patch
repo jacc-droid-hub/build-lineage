@@ -1,0 +1,189 @@
+# PWD: packages/apps/Settings
+#
+# Settings half of rr/styles-android-4x-framework: "Android 4.x" navbar style and the
+# "Android 4.x (Holo gradient)" system theme; the Settings home list goes transparent under that
+# theme so the gradient shows. Also fixes the system theme summary, which used the value as an
+# index (values 8/9 are swapped). The KitKat status bar icons are picked under Statusbar icon
+# shape (an icon pack, rr/styles-android-4x-overlays).
+
+diff --git a/res/values/rr_arrays.xml b/res/values/rr_arrays.xml
+index aaf8836c17..aceb685761 100644
+--- a/res/values/rr_arrays.xml
++++ b/res/values/rr_arrays.xml
+@@ -193,6 +193,7 @@
+         <item>@string/navbar_oneplus</item>
+         <item>@string/navbar_oneui</item>
+         <item>@string/navbar_tecno</item>
++        <item>@string/navbar_kitkat</item>
+     </string-array>
+ 
+     <string-array name="navbar_style_values" translatable="false">
+@@ -201,6 +202,7 @@
+         <item>2</item>
+         <item>3</item>
+         <item>4</item>
++        <item>5</item>
+     </string-array>
+ 
+     <!-- QS Headers -->
+@@ -2173,6 +2175,7 @@
+         <item>@string/switch_contained</item>
+         <item>@string/switch_telegram</item>
+         <item>@string/switch_oneplus_grad</item>
++        <item>@string/switch_holo</item>
+     </string-array>
+     <string-array name="switch_style_values" translatable="false">
+         <item>0</item>
+@@ -2189,6 +2192,7 @@
+         <item>4</item>
+         <item>6</item>
+         <item>8</item>
++        <item>14</item>
+     </string-array>
+ 
+     <!-- Switch styles -->
+@@ -2204,6 +2208,7 @@
+         <item>@string/switch_contained_fluid</item>
+         <item>@string/switch_md2</item>
+         <item>@string/switch_oneplus_grad</item>
++        <item>@string/switch_holo</item>
+     </string-array>
+     <string-array name="switch_style_2_values" translatable="false">
+         <item>0</item>
+@@ -2217,6 +2222,7 @@
+         <item>13</item>
+         <item>1</item>
+         <item>8</item>
++        <item>14</item>
+     </string-array>
+ 
+     <string-array name="rr_config_style_entries" translatable="false">
+@@ -2910,6 +2916,7 @@
+         <item>@string/theme_type_rr_clear</item>
+         <item>@string/theme_type_rr_clear2</item>
+         <item>@string/theme_type_charcoal_black</item>
++        <item>@string/theme_type_holo_gradient</item>
+     </string-array>
+ 
+     <string-array name="theme_type_values">
+@@ -2923,6 +2930,7 @@
+         <item>7</item>
+         <item>9</item>
+         <item>8</item>
++        <item>10</item>
+     </string-array>
+ 
+     <!-- QS header styles -->
+diff --git a/res/values/rr_retro_style_strings.xml b/res/values/rr_retro_style_strings.xml
+new file mode 100644
+index 0000000000..bf48fa6e23
+--- /dev/null
++++ b/res/values/rr_retro_style_strings.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <!-- Android 4.x styles: the Holo gradient theme (the KitKat status bar icons are an icon
++         pack under Statusbar icon shape) -->
++    <string name="theme_type_holo_gradient">Android 4.x (Holo gradient)</string>
++
++</resources>
+diff --git a/res/values/rr_strings.xml b/res/values/rr_strings.xml
+index 5de1e561ba..464c61314c 100644
+--- a/res/values/rr_strings.xml
++++ b/res/values/rr_strings.xml
+@@ -1026,6 +1026,7 @@
+     <string name="status_bar_logo_position_left_quick">Left with QS Panel</string>
+ 
+     <!-- Switch styles -->
++    <string name="switch_holo">Android 4.x</string>
+     <string name="switch_style_title">Preference switch style</string>
+     <string name="switch_default">Default</string>
+     <string name="switch_md2">Material Design 2 (alternate)</string>
+@@ -2182,6 +2183,7 @@
+     <string name="navbar_oneplus">OnePlus</string>
+     <string name="navbar_oneui">One UI</string>
+     <string name="navbar_tecno">Tecno Camon</string>
++    <string name="navbar_kitkat">Android 4.x</string>
+ 
+     <!-- Clipboard toast info -->
+     <string name="clipboard_toast_info_title">Clipboard access alerts</string>
+diff --git a/src/com/android/settings/homepage/SettingsHomepageActivity.java b/src/com/android/settings/homepage/SettingsHomepageActivity.java
+index 2dc51991ef..e5c93e6b19 100644
+--- a/src/com/android/settings/homepage/SettingsHomepageActivity.java
++++ b/src/com/android/settings/homepage/SettingsHomepageActivity.java
+@@ -131,6 +131,13 @@ public class SettingsHomepageActivity extends FragmentActivity {
+         showFragment(new TopLevelSettings(), R.id.main_content);
+         ((FrameLayout) findViewById(R.id.main_content))
+                 .getLayoutTransition().enableTransitionType(LayoutTransition.CHANGING);
++        // Android 4.x (Holo gradient) system theme: let the window's gradient show through
++        if (Settings.System.getInt(getContentResolver(), Settings.System.SYSTEM_THEME, 0) == 10
++                && (getResources().getConfiguration().uiMode
++                        & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
++                        == android.content.res.Configuration.UI_MODE_NIGHT_YES) {
++            findViewById(R.id.main_content).setBackground(null);
++        }
+ 
+         SettingsObserver observer = new SettingsObserver(new Handler(Looper.getMainLooper()));
+         observer.observe();
+diff --git a/src/com/android/settings/rr/ThemeSettings.java b/src/com/android/settings/rr/ThemeSettings.java
+index 7b88c889e5..3c0a079833 100644
+--- a/src/com/android/settings/rr/ThemeSettings.java
++++ b/src/com/android/settings/rr/ThemeSettings.java
+@@ -314,7 +314,8 @@ public class ThemeSettings extends DashboardFragment implements
+             int systemThemeValue = Integer.valueOf((String) newValue);
+             Settings.System.putIntForUser(mContext.getContentResolver(),
+                     Settings.System.SYSTEM_THEME, systemThemeValue, UserHandle.USER_CURRENT);
+-             mThemeSwitch.setSummary(mThemeSwitch.getEntries()[systemThemeValue]);
++             mThemeSwitch.setSummary(mThemeSwitch.getEntries()[
++                     mThemeSwitch.findIndexOfValue((String) newValue)]);
+             return true;
+         } else if (preference == mQsTileStyle) {
+              int qsTileStyleValue = Integer.valueOf((String) newValue);
+diff --git a/src/com/android/settings/widget/SwitchBar.java b/src/com/android/settings/widget/SwitchBar.java
+index f8743d1fa4..7407e4afbe 100644
+--- a/src/com/android/settings/widget/SwitchBar.java
++++ b/src/com/android/settings/widget/SwitchBar.java
+@@ -24,6 +24,7 @@ import android.content.res.TypedArray;
+ import android.graphics.drawable.Drawable;
+ import android.os.Parcel;
+ import android.os.Parcelable;
++import android.provider.Settings;
+ import android.text.SpannableStringBuilder;
+ import android.text.TextUtils;
+ import android.text.style.TextAppearanceSpan;
+@@ -43,6 +44,7 @@ import androidx.annotation.VisibleForTesting;
+ 
+ import com.android.settings.R;
+ import com.android.settings.overlay.FeatureFactory;
++import com.android.settingslib.Utils;
+ import com.android.settingslib.RestrictedLockUtils;
+ import com.android.settingslib.core.instrumentation.MetricsFeatureProvider;
+ 
+@@ -61,6 +63,9 @@ public class SwitchBar extends LinearLayout implements CompoundButton.OnCheckedC
+         void onSwitchChanged(Switch switchView, boolean isChecked);
+     }
+ 
++    // Resurrection themes > Preference switch style
++    private static final int SWITCH_STYLE_ANDROID_4X = 14;
++
+     private static final int[] XML_ATTRIBUTES = {
+             R.attr.switchBarMarginStart,
+             R.attr.switchBarMarginEnd,
+@@ -133,6 +138,17 @@ public class SwitchBar extends LinearLayout implements CompoundButton.OnCheckedC
+         mSwitch.setFocusable(false);
+         mSwitch.setClickable(false);
+ 
++        if (Settings.System.getInt(context.getContentResolver(),
++                Settings.System.BERRY_SWITCH_STYLE, 0) == SWITCH_STYLE_ANDROID_4X) {
++            // As 4.x had it: the switch in its own colours on the title bar's
++            mBackgroundColor = Utils.getColorAttrDefaultColor(context,
++                    android.R.attr.colorPrimary);
++            mBackgroundActivatedColor = mBackgroundColor;
++            mTextView.setTextColor(Utils.getColorAttr(context, android.R.attr.textColorPrimary));
++            mSwitch.setThumbTintList(null);
++            mSwitch.setTrackTintList(null);
++        }
++
+         lp = (MarginLayoutParams) mSwitch.getLayoutParams();
+         lp.setMarginEnd(switchBarMarginEnd);
+         setBackgroundColor(mBackgroundColor);

@@ -1,0 +1,98 @@
+# PWD: frameworks/base
+#
+# RR's navigation bar treated the bar as button mode only when the twobutton/threebutton
+# overlay was enabled (read once). The built-in default three-button mode has no overlay, so
+# turning off the IME space there hid the back button until another style was picked. It now
+# follows the current navigation mode. Also: in gestural mode, the layout was set from any
+# tuner key (the inverse switch "1" became the layout); now only from the layout key.
+
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarInflaterView.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarInflaterView.java
+index a891181b025..15946f3f9f3 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarInflaterView.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarInflaterView.java
+@@ -184,7 +184,9 @@ public class NavigationBarInflaterView extends FrameLayout
+             mShowCursorKeys = TunerService.parseIntegerSwitch(newValue, false);
+             onLikelyDefaultLayoutChange();
+         }
+-        if (QuickStepContract.isGesturalMode(mNavBarMode)) {
++        // Only the layout setting is a layout: the other settings' values ("1" for the
++        // reversed layout) must not be applied as one in gesture mode
++        if (NAV_BAR_VIEWS.equals(key) && QuickStepContract.isGesturalMode(mNavBarMode)) {
+             setNavigationBarLayout(newValue);
+         }
+     }
+@@ -541,8 +543,8 @@ public class NavigationBarInflaterView extends FrameLayout
+     private boolean showDpadArrowKeys() {
+         return  mShowCursorKeys && ((Settings.System.getIntForUser(getContext().getContentResolver(),
+                 Settings.System.NAVIGATION_BAR_IME_SPACE, 1, UserHandle.USER_CURRENT) != 0)
+-                || (RRUtils.isThemeEnabled("com.android.internal.systemui.navbar.twobutton")
+-                || RRUtils.isThemeEnabled("com.android.internal.systemui.navbar.threebutton")));
++                // button modes, including the built-in default three-button mode (no overlay)
++                || !QuickStepContract.isGesturalMode(mNavBarMode));
+     }
+ }
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarView.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarView.java
+index 26308de212e..a2b31ff5b48 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarView.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarView.java
+@@ -141,7 +141,14 @@ public class NavigationBarView extends FrameLayout implements
+     private boolean mDockedStackExists;
+     private boolean mImeVisible;
+     private boolean mShowGestureNavbar;
+-    private boolean isButtonMode;
++    /**
++     * Two- or three-button navigation. Follows the current mode: the old check (whether the
++     * twobutton/threebutton overlay is enabled, read once) missed the built-in default
++     * three-button mode, so turning off the IME space there hid the back button.
++     */
++    private boolean isButtonMode() {
++        return !isGesturalMode(mNavBarMode);
++    }
+ 
+     private final SparseArray<ButtonDispatcher> mButtonDispatchers = new SparseArray<>();
+     private final ContextualButtonGroup mContextualButtonGroup;
+@@ -283,8 +290,6 @@ public class NavigationBarView extends FrameLayout implements
+         mNavBarMode = Dependency.get(NavigationModeController.class).addListener(this);
+         boolean isGesturalMode = isGesturalMode(mNavBarMode);
+         mShowGestureNavbar = RRUtils.shouldShowGestureNav(context);
+-        isButtonMode = RRUtils.isThemeEnabled("com.android.internal.systemui.navbar.twobutton")
+-                || RRUtils.isThemeEnabled("com.android.internal.systemui.navbar.threebutton");
+ 
+         // Set up the context group of buttons
+         mContextualButtonGroup = new ContextualButtonGroup(R.id.menu_container);
+@@ -663,7 +668,7 @@ public class NavigationBarView extends FrameLayout implements
+         mBarTransitions.reapplyDarkIntensity();
+ 
+         // right arrow overrules ime in 3 button mode cause there is not enough space
+-        if ((QuickStepContract.isLegacyMode(mNavBarMode) && showDpadArrowKeys()) || (!showIMESpace() && !isButtonMode)) {
++        if ((QuickStepContract.isLegacyMode(mNavBarMode) && showDpadArrowKeys()) || (!showIMESpace() && !isButtonMode())) {
+             mContextualButtonGroup.setButtonVisibility(R.id.ime_switcher, false);
+         }
+ 
+@@ -693,7 +698,7 @@ public class NavigationBarView extends FrameLayout implements
+         } else if (pinningActive) {
+             disableBack = disableRecent = false;
+         }
+-        if ((pinningActive && isGesturalMode(mNavBarMode)) || (!showIMESpace() && !isButtonMode)){
++        if ((pinningActive && isGesturalMode(mNavBarMode)) || (!showIMESpace() && !isButtonMode())){
+             disableBack = true;
+         }
+ 
+@@ -1082,7 +1087,7 @@ public class NavigationBarView extends FrameLayout implements
+                     : getResources().getDimensionPixelSize(
+                             com.android.internal.R.dimen.navigation_bar_height);
+             int finalHeight = mShowGestureNavbar ? height : 0;
+-            int frameHeight = showIMESpace() || isButtonMode ? getResources().getDimensionPixelSize(
++            int frameHeight = showIMESpace() || isButtonMode() ? getResources().getDimensionPixelSize(
+                     com.android.internal.R.dimen.navigation_bar_frame_height) : mShowGestureNavbar ?
+                             getResources().getDimensionPixelSize(
+                                     com.android.internal.R.dimen.navigation_bar_height) : 0;
+@@ -1317,6 +1322,6 @@ public class NavigationBarView extends FrameLayout implements
+     private boolean showDpadArrowKeys() {
+         return ((LineageSettings.System.getIntForUser(getContext().getContentResolver(),
+                 LineageSettings.System.NAVIGATION_BAR_MENU_ARROW_KEYS, 0, UserHandle.USER_CURRENT) != 0)
+-                && (showIMESpace() || isButtonMode));
++                && (showIMESpace() || isButtonMode()));
+     }
+ }

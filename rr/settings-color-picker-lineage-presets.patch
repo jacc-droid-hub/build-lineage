@@ -90,14 +90,14 @@ index 207c755551..b00884a0a4 100644
          android:layout_width="match_parent"
 diff --git a/res/values/rr_color_picker_lineage_strings.xml b/res/values/rr_color_picker_lineage_strings.xml
 new file mode 100644
-index 0000000000..88660b6dce
+index 0000000000..8933de55e1
 --- /dev/null
 +++ b/res/values/rr_color_picker_lineage_strings.xml
-@@ -0,0 +1,17 @@
+@@ -0,0 +1,19 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <!-- Colour picker: LineageOS's accent colours as quick choices -->
-+    <string name="color_picker_lineage_presets">LineageOS colours</string>
++    <string name="color_picker_lineage_presets">LineageOS and Holo colours</string>
 +    <string name="color_picker_lineage_default_light">LineageOS default (light theme)</string>
 +    <string name="color_picker_lineage_default_dark">LineageOS default (dark theme)</string>
 +    <string name="color_picker_lineage_blue">Blue</string>
@@ -110,9 +110,11 @@ index 0000000000..88660b6dce
 +    <string name="color_picker_lineage_purple">Purple</string>
 +    <string name="color_picker_lineage_brown">Brown</string>
 +    <string name="color_picker_lineage_black">Black</string>
++    <string name="color_picker_holo_blue_light">Holo blue (light)</string>
++    <string name="color_picker_holo_blue_dark">Holo blue (dark)</string>
 +</resources>
 diff --git a/src/net/margaritov/preference/colorpicker/ColorPickerDialog.java b/src/net/margaritov/preference/colorpicker/ColorPickerDialog.java
-index 709657a5fa..6d8be0ec71 100644
+index 709657a5fa..be31fbf341 100644
 --- a/src/net/margaritov/preference/colorpicker/ColorPickerDialog.java
 +++ b/src/net/margaritov/preference/colorpicker/ColorPickerDialog.java
 @@ -84,6 +84,7 @@ public class ColorPickerDialog extends AlertDialog implements ColorPickerView.On
@@ -123,13 +125,13 @@ index 709657a5fa..6d8be0ec71 100644
          if (mSetButton != null) {
              mSetButton.setOnClickListener(v -> {
                  String text = mHex.getText().toString();
-@@ -98,6 +99,63 @@ public class ColorPickerDialog extends AlertDialog implements ColorPickerView.On
+@@ -98,6 +99,67 @@ public class ColorPickerDialog extends AlertDialog implements ColorPickerView.On
          setView(layout);
      }
  
 +    /**
 +     * LineageOS's own accent colours: its default teal (light and dark theme shades) and
-+     * the ten accents from Styles. Tapping one loads it into the picker, to apply as is
++     * the ten accents from Styles; then Android 4.x's Holo blue (light and dark). Tapping one loads it into the picker, to apply as is
 +     * (tap the new colour) or adjust first.
 +     */
 +    private static final int[] LINEAGE_PRESETS = {
@@ -145,6 +147,8 @@ index 709657a5fa..6d8be0ec71 100644
 +        0xff673ab7, // purple
 +        0xff996a5a, // brown
 +        0xff212121, // black
++        0xff33b5e5, // Holo blue, light (Android 4.x, holo_blue_light)
++        0xff0099cc, // Holo blue, dark (Android 4.x, holo_blue_dark)
 +    };
 +    private static final int[] LINEAGE_PRESET_NAMES = {
 +        R.string.color_picker_lineage_default_light,
@@ -159,6 +163,8 @@ index 709657a5fa..6d8be0ec71 100644
 +        R.string.color_picker_lineage_purple,
 +        R.string.color_picker_lineage_brown,
 +        R.string.color_picker_lineage_black,
++        R.string.color_picker_holo_blue_light,
++        R.string.color_picker_holo_blue_dark,
 +    };
 +
 +    private void addLineagePresets(View layout) {

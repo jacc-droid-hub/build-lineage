@@ -1,0 +1,63 @@
+# PWD: frameworks/base
+#
+# Three SystemUI crashes seen on RR-Q:
+# - status bar weather: QS_TILES is null until the tiles are first edited (after a data wipe)
+# - tuner upgrade reset RR's own "system:" settings to null; ones with validators reject it
+# - dumpsys: dumpBarTransitions on a navigation bar that is not there (yet)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/rr/statusbarweather/StatusBarWeather.java b/packages/SystemUI/src/com/android/systemui/rr/statusbarweather/StatusBarWeather.java
+index f6dc2da6901..7268bb742e4 100644
+--- a/packages/SystemUI/src/com/android/systemui/rr/statusbarweather/StatusBarWeather.java
++++ b/packages/SystemUI/src/com/android/systemui/rr/statusbarweather/StatusBarWeather.java
+@@ -181,8 +181,10 @@ public class StatusBarWeather extends TextView implements
+         updateFontSize();
+         if (onChange && mStatusBarWeatherEnabled == 0) {
+             // Disable OmniJaws if tile isn't used either
+-            String[] tiles = Settings.Secure.getStringForUser(resolver,
+-                    Settings.Secure.QS_TILES, UserHandle.USER_CURRENT).split(",");
++            // QS_TILES is unset until the tiles are first edited (e.g. after a data wipe)
++            final String tileSpec = Settings.Secure.getStringForUser(resolver,
++                    Settings.Secure.QS_TILES, UserHandle.USER_CURRENT);
++            String[] tiles = tileSpec != null ? tileSpec.split(",") : new String[0];
+             boolean weatherTileEnabled = Arrays.asList(tiles).contains("weather");
+             Log.d(TAG, "Weather tile enabled " + weatherTileEnabled);
+             if (!weatherTileEnabled  && !isLockscreenWeatherEnabled()) {
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBar.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBar.java
+index 04d2c171b42..ebe02d32bb1 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBar.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBar.java
+@@ -3549,6 +3549,10 @@ public class StatusBar extends SystemUI implements DemoMode,
+ 
+     static void dumpBarTransitions(PrintWriter pw, String var, BarTransitions transitions) {
+         pw.print("  "); pw.print(var); pw.print(".BarTransitions.mMode=");
++        if (transitions == null) { // e.g. no navigation bar view (yet)
++            pw.println("null");
++            return;
++        }
+         pw.println(BarTransitions.modeToString(transitions.getMode()));
+     }
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/tuner/TunerServiceImpl.java b/packages/SystemUI/src/com/android/systemui/tuner/TunerServiceImpl.java
+index 5d2170c3f54..a46fecdbce4 100644
+--- a/packages/SystemUI/src/com/android/systemui/tuner/TunerServiceImpl.java
++++ b/packages/SystemUI/src/com/android/systemui/tuner/TunerServiceImpl.java
+@@ -400,10 +400,17 @@ public class TunerServiceImpl extends TunerService {
+         mContext.sendBroadcast(intent);
+ 
+         for (String key : mTunableLookup.keySet()) {
+-            if (ArrayUtils.contains(RESET_BLACKLIST, key) || isLineageSetting(key)) {
++            // RR's own settings ("system:") are not tuner state; clearing them would undo the
++            // user's RR tools choices, and those with validators reject null (a crash)
++            if (ArrayUtils.contains(RESET_BLACKLIST, key) || isLineageSetting(key)
++                    || isSystem(key)) {
+                 continue;
+             }
+-            setValue(key, null);
++            try {
++                setValue(key, null);
++            } catch (IllegalArgumentException e) {
++                android.util.Log.w("TunerService", "Couldn't clear " + key, e);
++            }
+         }
+     }
+ 

@@ -1,0 +1,129 @@
+# PWD: frameworks/base
+#
+# While charging, the battery percentage can be drawn in a colour (green by default) instead of
+# having a bolt next to it: status_bar_battery_charging_color_enabled and
+# status_bar_battery_charging_color (Settings.System).
+# Settings half: rr/statusbar-battery-charging-color-settings.
+
+diff --git a/core/java/android/provider/Settings.java b/core/java/android/provider/Settings.java
+index be7ee890d02..bb3b3675302 100644
+--- a/core/java/android/provider/Settings.java
++++ b/core/java/android/provider/Settings.java
+@@ -3601,6 +3601,21 @@ public final class Settings {
+          */
+         public static final String FORCE_OPAQUE_SYSTEM_BARS = "force_opaque_system_bars";
+ 
++        /**
++         * Whether the battery percentage changes colour while charging (instead of showing the
++         * charging symbol)
++         * @hide
++         */
++        public static final String STATUS_BAR_BATTERY_CHARGING_COLOR_ENABLED =
++                "status_bar_battery_charging_color_enabled";
++
++        /**
++         * The battery percentage's colour while charging
++         * @hide
++         */
++        public static final String STATUS_BAR_BATTERY_CHARGING_COLOR =
++                "status_bar_battery_charging_color";
++
+         /**
+          * Adjustment to auto-brightness to make it generally more (>0.0 <1.0)
+          * or less (<0.0 >-1.0) bright.
+diff --git a/packages/SystemUI/src/com/android/systemui/BatteryMeterView.java b/packages/SystemUI/src/com/android/systemui/BatteryMeterView.java
+index 05614238f6b..97cb53f5a71 100644
+--- a/packages/SystemUI/src/com/android/systemui/BatteryMeterView.java
++++ b/packages/SystemUI/src/com/android/systemui/BatteryMeterView.java
+@@ -86,6 +86,11 @@ public class BatteryMeterView extends LinearLayout implements
+             "system:" + Settings.System.STATUS_BAR_BATTERY_TEXT_CHARGING;
+     public static final String SHOW_BATTERY_SYMBOL =
+             "system:" + Settings.System.SHOW_BATTERY_SYMBOL;
++    private static final String CHARGING_COLOR_ENABLED =
++            "system:" + Settings.System.STATUS_BAR_BATTERY_CHARGING_COLOR_ENABLED;
++    private static final String CHARGING_COLOR =
++            "system:" + Settings.System.STATUS_BAR_BATTERY_CHARGING_COLOR;
++    private static final int CHARGING_COLOR_DEFAULT = 0xff00e000;
+ 
+     @Retention(SOURCE)
+     @IntDef({MODE_DEFAULT, MODE_ON, MODE_OFF, MODE_ESTIMATE})
+@@ -121,6 +126,9 @@ public class BatteryMeterView extends LinearLayout implements
+     private DualToneHandler mDualToneHandler;
+     private int mUser;
+     private boolean mShowSymbol;
++    // Charging shown by the percentage's colour instead of the symbol
++    private boolean mChargingColorEnabled;
++    private int mChargingColor = CHARGING_COLOR_DEFAULT;
+ 
+     /**
+      * Whether we should use colors that adapt based on wallpaper/the scrim behind quick settings.
+@@ -251,6 +259,8 @@ public class BatteryMeterView extends LinearLayout implements
+                 .addTunable(this, STATUS_BAR_BATTERY_STYLE,
+                                   STATUS_BAR_SHOW_BATTERY_PERCENT,
+                                   SHOW_BATTERY_SYMBOL,
++                                  CHARGING_COLOR_ENABLED,
++                                  CHARGING_COLOR,
+                                   STATUS_BAR_BATTERY_TEXT_CHARGING);
+         mIsSubscribedForTunerUpdates = true;
+     }
+@@ -327,6 +337,14 @@ public class BatteryMeterView extends LinearLayout implements
+                         TunerService.parseIntegerSwitch(newValue, false);
+                 updatePercentView();
+                 break;
++            case CHARGING_COLOR_ENABLED:
++                mChargingColorEnabled = TunerService.parseIntegerSwitch(newValue, false);
++                updatePercentView();
++                break;
++            case CHARGING_COLOR:
++                mChargingColor = TunerService.parseInteger(newValue, CHARGING_COLOR_DEFAULT);
++                updatePercentText();
++                break;
+             default:
+                 break;
+         }
+@@ -406,7 +424,17 @@ public class BatteryMeterView extends LinearLayout implements
+         }
+     }
+ 
++    private void updatePercentTextColor() {
++        if (mBatteryPercentView == null) return;
++        if (mCharging && mChargingColorEnabled) {
++            mBatteryPercentView.setTextColor(mChargingColor);
++        } else if (mTextColor != 0) {
++            mBatteryPercentView.setTextColor(mTextColor);
++        }
++    }
++
+     private void setPercentTextAtCurrentLevel() {
++        updatePercentTextColor();
+         String text = NumberFormat.getPercentInstance().format(mLevel / 100f);
+         // Use the high voltage symbol ⚡ (u26A1 unicode) but prevent the system
+         // to load its emoji colored variant with the uFE0E flag
+@@ -426,7 +454,7 @@ public class BatteryMeterView extends LinearLayout implements
+                 }
+             });
+         } else {
+-            if (mShowSymbol) {
++            if (mShowSymbol && !mChargingColorEnabled) {
+                 batteryPercentViewSetText(mChargeIndicator + text);
+             } else {
+                 mBatteryPercentView.setText(text);
+@@ -462,7 +490,6 @@ public class BatteryMeterView extends LinearLayout implements
+                 if (mPercentageStyleId != 0) { // Only set if specified as attribute
+                     mBatteryPercentView.setTextAppearance(mPercentageStyleId);
+                 }
+-                if (mTextColor != 0) mBatteryPercentView.setTextColor(mTextColor);
+                 updatePercentText();
+                 addView(mBatteryPercentView,
+                         new ViewGroup.LayoutParams(
+@@ -570,9 +597,7 @@ public class BatteryMeterView extends LinearLayout implements
+         mDrawable.setColors(foregroundColor, backgroundColor, singleToneColor);
+         mXDrawable.setColors(foregroundColor, backgroundColor);
+         mTextColor = singleToneColor;
+-        if (mBatteryPercentView != null) {
+-            mBatteryPercentView.setTextColor(singleToneColor);
+-        }
++        updatePercentTextColor();
+     }
+ 
+     public void dump(FileDescriptor fd, PrintWriter pw, String[] args) {

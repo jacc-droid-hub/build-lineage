@@ -4,7 +4,8 @@
 # overlay or Styles & wallpapers) instead of always Roboto, for every item that has its own
 # font: status bar and QS clocks, lock screen clock, date, owner info and text clock, network
 # traffic, carrier and weather labels, and the Settings header. Adds
-# RRFontHelper.getSystemDefaultTypeface(). Settings half: rr/text-style-everywhere-settings.
+# RRFontHelper.getSystemDefaultTypeface(). The lock screen date started out in Comic Sans; it
+# is "Normal" now too. Settings half: rr/text-style-everywhere-settings.
 
 diff --git a/core/java/com/android/internal/util/rr/RRFontHelper.java b/core/java/com/android/internal/util/rr/RRFontHelper.java
 index 88b4d0db72a..a55c39d4689 100644
@@ -59,12 +60,24 @@ index 52ba88237db..d413ba0fdc1 100644
          }
          if (lockClockFont == 1) {
 diff --git a/packages/SystemUI/src/com/android/keyguard/KeyguardStatusView.java b/packages/SystemUI/src/com/android/keyguard/KeyguardStatusView.java
-index 54a4f574c77..52d5d236ccf 100644
+index 54a4f574c77..872d6685cda 100644
 --- a/packages/SystemUI/src/com/android/keyguard/KeyguardStatusView.java
 +++ b/packages/SystemUI/src/com/android/keyguard/KeyguardStatusView.java
-@@ -439,7 +439,8 @@ public class KeyguardStatusView extends GridLayout implements
+@@ -382,7 +382,7 @@ public class KeyguardStatusView extends GridLayout implements
+ 
+     private int getLockDateFont() {
+         return Settings.System.getInt(mContext.getContentResolver(),
+-                Settings.System.LOCK_DATE_FONTS, 32);
++                Settings.System.LOCK_DATE_FONTS, 0);
+     }
+ 
+     private int getLockClockSize() {
+@@ -437,9 +437,10 @@ public class KeyguardStatusView extends GridLayout implements
+     private void refreshLockDateFont() {
+         final Resources res = getContext().getResources();
          boolean isPrimary = UserHandle.getCallingUserId() == UserHandle.USER_OWNER;
-         int lockDateFont = isPrimary ? getLockDateFont() : 32;
+-        int lockDateFont = isPrimary ? getLockDateFont() : 32;
++        int lockDateFont = isPrimary ? getLockDateFont() : 0;
          if (lockDateFont == 0) {
 -            mKeyguardSlice.setViewsTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
 +            // Normal (default): the font the system is set to

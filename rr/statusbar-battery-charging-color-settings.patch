@@ -1,0 +1,44 @@
+# PWD: packages/apps/Settings
+#
+# Settings half of rr/statusbar-battery-charging-color-framework: switch and colour picker in
+# Resurrection settings > Battery style.
+
+diff --git a/res/values/rr_battery_charging_color_strings.xml b/res/values/rr_battery_charging_color_strings.xml
+new file mode 100644
+index 0000000000..9498174405
+--- /dev/null
++++ b/res/values/rr_battery_charging_color_strings.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <!-- Charging shown by the battery percentage's colour -->
++    <string name="battery_charging_color_enabled_title">Colour the percentage while charging</string>
++    <string name="battery_charging_color_enabled_summary">Used instead of the charging symbol</string>
++    <string name="battery_charging_color_title">Charging colour</string>
++</resources>
+diff --git a/res/xml/rr_batterystyle.xml b/res/xml/rr_batterystyle.xml
+index 87ab5b73e3..2e9d49e06b 100644
+--- a/res/xml/rr_batterystyle.xml
++++ b/res/xml/rr_batterystyle.xml
+@@ -64,6 +64,21 @@
+             android:dependency="status_bar_battery_text_charging"
+             android:defaultValue="false" />
+ 
++        <com.android.settings.rr.Preferences.SystemSettingSwitchPreference
++            android:key="status_bar_battery_charging_color_enabled"
++            android:icon="@drawable/rr_charging_icon"
++            android:title="@string/battery_charging_color_enabled_title"
++            android:summary="@string/battery_charging_color_enabled_summary"
++            android:dependency="status_bar_battery_text_charging"
++            android:defaultValue="false" />
++
++        <com.android.settings.rr.Preferences.SystemSettingColorPickerPreference
++            android:key="status_bar_battery_charging_color"
++            android:icon="@drawable/rr_color_icon"
++            android:title="@string/battery_charging_color_title"
++            android:dependency="status_bar_battery_charging_color_enabled"
++            android:defaultValue="0xff00e000" />
++
+     </PreferenceCategory>
+ 
+ </PreferenceScreen>

@@ -1,0 +1,74 @@
+# PWD: frameworks/base
+#
+# With the battery icon hidden and only the percentage shown, the gap between the status icons
+# and the text was the 6 dp meant for a battery icon, plus the bolt's own blank edge (about
+# 9.5 dp on screen against 4.5 dp between the other icons). The status icons' end padding drops
+# to 3 dp in that style and goes back when another battery style is picked.
+
+diff --git a/packages/SystemUI/res/values/rr_dimens.xml b/packages/SystemUI/res/values/rr_dimens.xml
+index c3b7f815ad9..ddd1ea6fe89 100644
+--- a/packages/SystemUI/res/values/rr_dimens.xml
++++ b/packages/SystemUI/res/values/rr_dimens.xml
+@@ -188,6 +188,9 @@
+      <!-- Width of the big battery circle icon in the status bar. -->
+     <dimen name="status_bar_battery_bigcircle_icon_width">20.5dp</dimen>
+ 
++    <!-- Gap between the status icons and a text-only battery (the icons' own spacing) -->
++    <dimen name="signal_cluster_battery_text_padding">3dp</dimen>
++
+     <!-- App lock -->
+     <dimen name="applock_icon_dimension">54dp</dimen>
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/BatteryMeterView.java b/packages/SystemUI/src/com/android/systemui/BatteryMeterView.java
+index 97cb53f5a71..d6272a7aaa8 100644
+--- a/packages/SystemUI/src/com/android/systemui/BatteryMeterView.java
++++ b/packages/SystemUI/src/com/android/systemui/BatteryMeterView.java
+@@ -498,17 +498,48 @@ public class BatteryMeterView extends LinearLayout implements
+             }
+             if (mBatteryStyle == BATTERY_STYLE_HIDDEN) {
+                 mBatteryPercentView.setPaddingRelative(0, 0, 0, 0);
++                // Text only: no icon to keep clear of, so sit as close as the icons do
++                setIconsBatteryPadding(R.dimen.signal_cluster_battery_text_padding);
+             } else {
+                 Resources res = getContext().getResources();
+                 mBatteryPercentView.setPaddingRelative(
+                         res.getDimensionPixelSize(R.dimen.battery_level_padding_end), 0, 0, 0);
+             }
++            if (mBatteryStyle != BATTERY_STYLE_HIDDEN) {
++                setIconsBatteryPadding(0);
++            }
+         } else {
+             removeBatteryPercentView();
++            setIconsBatteryPadding(0);
+         }
+         updatePercentText();
+     }
+ 
++    /**
++     * The status icons before the battery end with room for a battery icon
++     * (signal_cluster_battery_padding). With the percentage alone that gap looks too wide, so
++     * use paddingRes instead (0 = the layout's own padding).
++     */
++    private void setIconsBatteryPadding(int paddingRes) {
++        if (!(getParent() instanceof ViewGroup)) return;
++        ViewGroup parent = (ViewGroup) getParent();
++        int index = parent.indexOfChild(this);
++        if (index <= 0) return;
++        View icons = parent.getChildAt(index - 1);
++        if (icons.getId() != R.id.statusIcons) return;
++        Object saved = icons.getTag(R.id.statusIcons);
++        if (saved == null) {
++            saved = icons.getPaddingEnd();
++            icons.setTag(R.id.statusIcons, saved);
++        }
++        int end = paddingRes == 0 ? (Integer) saved
++                : getResources().getDimensionPixelSize(paddingRes);
++        if (icons.getPaddingEnd() != end) {
++            icons.setPaddingRelative(icons.getPaddingStart(), icons.getPaddingTop(), end,
++                    icons.getPaddingBottom());
++        }
++    }
++
+     private void batteryPercentViewSetText(CharSequence text) {
+         CharSequence currentText = mBatteryPercentView.getText();
+         if (!currentText.toString().equals(text.toString())) {

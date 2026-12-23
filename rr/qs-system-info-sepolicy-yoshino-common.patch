@@ -1,0 +1,22 @@
+# PWD: device/sony/yoshino-common
+#
+# QS system info (RR-Q SystemUI, platform_app) reads the GPU clock and load from kgsl
+# sysfs and the overall CPU load from /proc/stat. Only RR-Q shows these readings, so the
+# rules live here rather than in the device tree. Goes with rr/qs-system-info-multiple-framework.
+
+diff --git a/sepolicy/vendor/platform_app.te b/sepolicy/vendor/platform_app.te
+index 4146243..ab5e588 100644
+--- a/sepolicy/vendor/platform_app.te
++++ b/sepolicy/vendor/platform_app.te
+@@ -10,3 +10,11 @@ get_prop(platform_app, vendor_semc_version_cust_active_prop)
+ # This is a performance optimization that allows platform apps to bypass the FUSE layer
+ allow platform_app sdcard_posix_contextmount_type:dir create_dir_perms;
+ allow platform_app sdcard_posix_contextmount_type:file create_file_perms;
++
++# QS system info (RR-Q SystemUI) reads the GPU clock and load
++allow platform_app sysfs_kgsl:dir search;
++allow platform_app sysfs_kgsl:lnk_file read;
++allow platform_app sysfs_kgsl:file r_file_perms;
++
++# QS system info (RR-Q SystemUI) reads the overall CPU load
++allow platform_app proc_stat:file r_file_perms;

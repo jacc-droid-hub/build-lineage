@@ -1,0 +1,91 @@
+# PWD: packages/apps/Settings
+#
+# RR's theme pages show the preview phone on its side, so it takes less of the screen's height.
+# About phone > Android version hides it too when previews are turned off.
+
+diff --git a/res/drawable/ic_phone.xml b/res/drawable/ic_phone.xml
+index cf19784d75..5773ca39eb 100644
+--- a/res/drawable/ic_phone.xml
++++ b/res/drawable/ic_phone.xml
+@@ -12,10 +12,12 @@
+     limitations under the License.
+ -->
+ <vector xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:width="450dp"
+-    android:height="900dp"
+-    android:viewportWidth="450"
+-    android:viewportHeight="900">
++    android:width="900dp"
++    android:height="450dp"
++    android:viewportWidth="900"
++    android:viewportHeight="450">
++  <!-- on its side, the top at the left: the previews take half the height -->
++  <group android:translateY="450" android:rotation="-90">
+   <path
+       android:pathData="M365.5,884.4h-281C43.4,884.4 10,851 10,809.9V88.6c0,-41.1 33.4,-74.5 74.5,-74.5h281c41.1,0 74.5,33.4 74.5,74.5v721.3C440,851 406.6,884.4 365.5,884.4z"
+       android:strokeWidth="14"
+@@ -24,4 +26,5 @@
+   <path
+       android:fillColor="@color/ambient_light_body_color"
+       android:pathData="M281.6,58H168.4c-15.5,0 -28.1,-12.6 -28.1,-28.1V9h169.5v20.9C309.7,45.4 297.2,58 281.6,58z"/>
++  </group>
+ </vector>
+diff --git a/res/values/rr_dimens.xml b/res/values/rr_dimens.xml
+index dbb6f9551f..7139b49316 100644
+--- a/res/values/rr_dimens.xml
++++ b/res/values/rr_dimens.xml
+@@ -202,13 +202,13 @@
+     <dimen name="changelog_header_big">22sp</dimen>
+     <dimen name="changelog_header_small">16sp</dimen>
+ 
+-    <dimen name="ambient_light_preview_imageview_marginHorizontal">4.5dp</dimen>
+-    <dimen name="ambient_light_preview_imageview_marginVertical">20dp</dimen>
++    <dimen name="ambient_light_preview_imageview_marginHorizontal">20dp</dimen>
++    <dimen name="ambient_light_preview_imageview_marginVertical">4.5dp</dimen>
+     <dimen name="ambient_light_preview_imageview_width">15dp</dimen>
+-    <dimen name="ambient_light_preview_layout_height">300dp</dimen>
+-    <dimen name="ambient_light_preview_layout_width">150dp</dimen>
++    <dimen name="ambient_light_preview_layout_height">130dp</dimen>
++    <dimen name="ambient_light_preview_layout_width">260dp</dimen>
+     <dimen name="ambient_light_preview_paddingHorizontal">50dp</dimen>
+-    <dimen name="ambient_light_preview_paddingVertical">30dp</dimen>
++    <dimen name="ambient_light_preview_paddingVertical">12dp</dimen>
+ 
+     <!-- Gesture Anywhere -->
+     <dimen name="ga_gesture_thumbnail_inset">8dip</dimen>
+diff --git a/src/com/android/settings/deviceinfo/firmwareversion/FirmwareVersionSettings.java b/src/com/android/settings/deviceinfo/firmwareversion/FirmwareVersionSettings.java
+index 90c3b56876..66cbc93018 100644
+--- a/src/com/android/settings/deviceinfo/firmwareversion/FirmwareVersionSettings.java
++++ b/src/com/android/settings/deviceinfo/firmwareversion/FirmwareVersionSettings.java
+@@ -18,8 +18,12 @@ package com.android.settings.deviceinfo.firmwareversion;
+ 
+ import android.app.settings.SettingsEnums;
+ import android.content.Context;
++import android.os.Bundle;
++import android.provider.Settings;
+ import android.provider.SearchIndexableResource;
+ 
++import androidx.preference.Preference;
++
+ import com.android.settings.R;
+ import com.android.settings.dashboard.DashboardFragment;
+ import com.android.settings.search.BaseSearchIndexProvider;
+@@ -37,6 +41,18 @@ public class FirmwareVersionSettings extends DashboardFragment {
+         return R.xml.firmware_version;
+     }
+ 
++    @Override
++    public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
++        super.onCreatePreferences(savedInstanceState, rootKey);
++        // The phone picture, when previews are turned off in Resurrection tools
++        final int anim = Settings.System.getInt(getContext().getContentResolver(),
++                Settings.System.RR_CONFIG_ANIM, 0);
++        final Preference picture = findPreference("about_rom");
++        if (picture != null && (anim == 1 || anim == 2)) {
++            getPreferenceScreen().removePreference(picture);
++        }
++    }
++
+     @Override
+     protected String getLogTag() {
+         return "FirmwareVersionSettings";

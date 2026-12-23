@@ -1,0 +1,388 @@
+# PWD: frameworks/base
+#
+# RR follow-up to base/classic-power-menu-framework.patch: on RR the classic menu follows RR's
+# Power dialog switches instead of Lineage's item list, which RR has no settings for: power off,
+# restart, airplane mode, sound, users, settings, assistant, screenshot, and RR's own flashlight,
+# screen record, on-the-go and logout. Lockdown and bug report are checked as on Lineage.
+# RR's row layout is the one of Android 10's grid menu, which came out as big centred tiles in
+# the list; the rows look like Android 8.0's now (Lineage kept the list layout).
+# The switch for the classic menu itself is in RR's Power dialog settings:
+# rr/classic-power-menu-rr-settings.
+
+diff --git a/core/res/res/layout/global_actions_item.xml b/core/res/res/layout/global_actions_item.xml
+index 3eab43e1fff..894dee63108 100644
+--- a/core/res/res/layout/global_actions_item.xml
++++ b/core/res/res/layout/global_actions_item.xml
+@@ -17,43 +17,45 @@
+ 
+ <!-- RelativeLayouts have an issue enforcing minimum heights, so just
+      work around this for now with LinearLayouts. -->
++<!-- One row of the list menu (LegacyGlobalActions), as in Android 8.0: icon, then the text -->
+ <LinearLayout
+     xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:layout_width="wrap_content"
++    android:layout_width="match_parent"
+     android:layout_height="wrap_content"
+-    android:layout_gravity="center"
+-    android:minWidth="92dp"
+-    android:minHeight="92dp"
+-    android:gravity="center"
+-    android:orientation="vertical"
+-    android:paddingEnd="8dip"
+-    android:paddingStart="8dip">
++    android:minHeight="56dp"
++    android:gravity="center_vertical"
++    android:orientation="horizontal"
++    android:paddingStart="?android:attr/dialogPreferredPadding"
++    android:paddingEnd="?android:attr/dialogPreferredPadding">
+ 
+     <ImageView
+         android:id="@+id/icon"
+         android:layout_width="24dp"
+         android:layout_height="24dp"
+-        android:layout_gravity="center"
++        android:layout_marginEnd="32dp"
+         android:scaleType="center"/>
+ 
+-    <TextView
+-        android:id="@+id/message"
+-        android:layout_width="wrap_content"
++    <LinearLayout
++        android:layout_width="0dp"
+         android:layout_height="wrap_content"
+-        android:layout_gravity="top|center_horizontal"
+-        android:paddingTop="10dp"
+-        android:gravity="center"
+-        android:textSize="12sp"
+-        android:textAppearance="?android:attr/textAppearanceSmall"
+-        />
+-
+-    <TextView
+-        android:id="@+id/status"
+-        android:layout_width="wrap_content"
+-        android:layout_height="wrap_content"
+-        android:layout_gravity="top|center_horizontal"
+-        android:gravity="center"
+-        android:textColor="?android:attr/textColorTertiary"
+-        android:textAppearance="?android:attr/textAppearanceSmall"
+-        />
++        android:layout_weight="1"
++        android:orientation="vertical">
++
++        <TextView
++            android:id="@+id/message"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:ellipsize="end"
++            android:maxLines="2"
++            android:textAppearance="?android:attr/textAppearanceListItem"
++            />
++
++        <TextView
++            android:id="@+id/status"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:textAppearance="?android:attr/textAppearanceListItemSecondary"
++            android:textColor="?android:attr/textColorSecondary"
++            />
++    </LinearLayout>
+ </LinearLayout>
+diff --git a/services/core/java/com/android/server/policy/LegacyGlobalActions.java b/services/core/java/com/android/server/policy/LegacyGlobalActions.java
+index 11460f1c432..2794b44f345 100644
+--- a/services/core/java/com/android/server/policy/LegacyGlobalActions.java
++++ b/services/core/java/com/android/server/policy/LegacyGlobalActions.java
+@@ -39,6 +39,7 @@ import com.android.server.policy.WindowManagerPolicy.WindowManagerFuncs;
+ import android.app.ActivityManager;
+ import android.app.ActivityThread;
+ import android.content.BroadcastReceiver;
++import android.content.ContentResolver;
+ import android.content.Context;
+ import android.content.DialogInterface;
+ import android.content.Intent;
+@@ -46,6 +47,9 @@ import android.content.IntentFilter;
+ import android.content.pm.UserInfo;
+ import android.database.ContentObserver;
+ import android.graphics.drawable.Drawable;
++import android.hardware.camera2.CameraAccessException;
++import android.hardware.camera2.CameraCharacteristics;
++import android.hardware.camera2.CameraManager;
+ import android.media.AudioManager;
+ import android.net.ConnectivityManager;
+ import android.os.Build;
+@@ -66,6 +70,7 @@ import android.telephony.ServiceState;
+ import android.telephony.TelephonyManager;
+ import android.util.ArraySet;
+ import android.util.Log;
++import android.view.ContextThemeWrapper;
+ import android.view.LayoutInflater;
+ import android.view.View;
+ import android.view.ViewGroup;
+@@ -290,12 +295,8 @@ class LegacyGlobalActions implements DialogInterface.OnDismissListener, DialogIn
+ 
+         // Lineage: the items picked in Power menu settings (as SystemUI's menu uses them), with
+         // power off and restart always first, then the advanced restart targets if enabled
+-        final String userActions = LineageSettings.Secure.getStringForUser(
+-                mContext.getContentResolver(), LineageSettings.Secure.POWER_MENU_ACTIONS,
+-                UserHandle.USER_CURRENT);
+-        if (userActions != null) {
+-            defaultActions = userActions.split("\\|");
+-        }
++        // RR: its Power menu settings switch items on and off one by one (rrShows) instead of
++        // Lineage's list, which has no settings screen here
+         // Lineage's Advanced restart, or RR's own switch for it (RR shows it while locked too;
+         // unset, it follows RR's config_powermenuadvanceddefault, absent on Lineage)
+         final int rrAdvancedDefaultId = mContext.getResources().getIdentifier(
+@@ -310,9 +311,16 @@ class LegacyGlobalActions implements DialogInterface.OnDismissListener, DialogIn
+         }
+         if (!mRestartMenu) {
+             // Main menu: Restart opens the restart submenu when advanced restart is on
+-            mItems.add(new PowerAction(mContext, mWindowManagerFuncs));
+-            mItems.add(advanced ? new RestartMenuAction()
+-                    : new RestartAction(mContext, mWindowManagerFuncs));
++            final ContentResolver cr = mContext.getContentResolver();
++            final int user = ActivityManager.getCurrentUser();
++            if (Settings.System.getIntForUser(cr, Settings.System.POWERMENU_POWER, 1, user) == 1) {
++                mItems.add(new PowerAction(mContext, mWindowManagerFuncs));
++            }
++            if (Settings.Secure.getIntForUser(cr, Settings.Secure.REBOOT_IN_POWER_MENU, 1, user)
++                    != 0) {
++                mItems.add(advanced ? new RestartMenuAction()
++                        : new RestartAction(mContext, mWindowManagerFuncs));
++            }
+             addedKeys.add(GLOBAL_ACTION_KEY_POWER);
+             addedKeys.add(GLOBAL_ACTION_KEY_RESTART);
+         } else {
+@@ -339,6 +347,12 @@ class LegacyGlobalActions implements DialogInterface.OnDismissListener, DialogIn
+ 
+         for (int i = 0; i < defaultActions.length; i++) {
+             String actionKey = defaultActions[i];
++            if (!rrShows(actionKey)) {
++                continue;
++            }
++            if (RR_KEY_TORCH.equals(actionKey)) {
++                rrTrackTorch();
++            }
+             if (addedKeys.contains(actionKey)) {
+                 // If we already have added this, don't add it again.
+                 continue;
+@@ -357,7 +371,7 @@ class LegacyGlobalActions implements DialogInterface.OnDismissListener, DialogIn
+                     mItems.add(mSilentModeAction);
+                 }
+             } else if (GLOBAL_ACTION_KEY_USERS.equals(actionKey)) {
+-                if (SystemProperties.getBoolean("fw.power_user_switcher", false)) {
++                if (true) { // RR: rrShows checked its Users switch
+                     addUsersToMenu(mItems);
+                 }
+             } else if (GLOBAL_ACTION_KEY_SETTINGS.equals(actionKey)) {
+@@ -378,6 +392,18 @@ class LegacyGlobalActions implements DialogInterface.OnDismissListener, DialogIn
+                 mItems.add(new RestartAction(mContext, mWindowManagerFuncs));
+             } else if (GLOBAL_ACTION_KEY_SCREENSHOT.equals(actionKey)) {
+                 mItems.add(new ScreenshotAction());
++            } else if (RR_KEY_LOGOUT.equals(actionKey)) {
++                mItems.add(new RrAction(R.drawable.ic_logout, null,
++                        mContext.getText(R.string.global_action_logout), this::rrLogout));
++            } else if (RR_KEY_SCREENRECORD.equals(actionKey)) {
++                mItems.add(new RrAction(R.drawable.ic_lock_screenrecord, null,
++                        systemUiText("global_action_screenrecord"), this::rrScreenRecord));
++            } else if (RR_KEY_ONTHEGO.equals(actionKey)) {
++                mItems.add(new RrAction(R.drawable.ic_lock_onthego, null,
++                        systemUiText("global_action_onthego"), this::rrOnTheGo));
++            } else if (RR_KEY_TORCH.equals(actionKey)) {
++                mItems.add(new RrAction(0, systemUiIcon("ic_lock_torch"),
++                        systemUiText("quick_settings_flashlight_label"), this::rrToggleTorch));
+             } else {
+                 Log.e(TAG, "Invalid global action key " + actionKey);
+             }
+@@ -390,15 +416,20 @@ class LegacyGlobalActions implements DialogInterface.OnDismissListener, DialogIn
+             mItems.add(getEmergencyAction());
+         }
+ 
+-        mAdapter = new ActionsAdapter(mContext, mItems,
++        // The UI context has the system theme and UI radius overlays, mContext doesn't; and a
++        // new theme each time, for one that was changed since the last time
++        final Context uiContext = new ContextThemeWrapper(
++                ActivityThread.currentActivityThread().getSystemUiContext(),
++                com.android.internal.R.style.Theme_DeviceDefault_System);
++        mAdapter = new ActionsAdapter(uiContext, mItems,
+                 () -> mDeviceProvisioned, () -> mKeyguardShowing);
+ 
+-        AlertController.AlertParams params = new AlertController.AlertParams(mContext);
++        AlertController.AlertParams params = new AlertController.AlertParams(uiContext);
+         params.mAdapter = mAdapter;
+         params.mOnClickListener = this;
+         params.mForceInverseBackground = true;
+ 
+-        ActionsDialog dialog = new ActionsDialog(mContext, params);
++        ActionsDialog dialog = new ActionsDialog(uiContext, params);
+         dialog.setCanceledOnTouchOutside(false); // Handled by the custom class.
+ 
+         dialog.getListView().setItemsCanFocus(true);
+@@ -588,6 +619,168 @@ class LegacyGlobalActions implements DialogInterface.OnDismissListener, DialogIn
+         }
+     }
+ 
++    /**
++     * RR: whether its Power menu settings show this item (the same switches its own menu
++     * reads; items the classic menu doesn't have are left out).
++     */
++    private boolean rrShows(String key) {
++        final ContentResolver cr = mContext.getContentResolver();
++        final int user = ActivityManager.getCurrentUser();
++        switch (key) {
++            case GLOBAL_ACTION_KEY_AIRPLANE:
++                return Settings.System.getIntForUser(cr, Settings.System.POWERMENU_AIRPLANE, 0,
++                        user) == 1;
++            case GLOBAL_ACTION_KEY_SILENT:
++                return Settings.System.getIntForUser(cr, Settings.System.POWERMENU_SOUNDPANEL, 0,
++                        user) == 1;
++            case GLOBAL_ACTION_KEY_USERS:
++                return Settings.System.getIntForUser(cr, Settings.System.POWERMENU_USERS, 0,
++                        user) == 1;
++            case GLOBAL_ACTION_KEY_SETTINGS:
++                return Settings.System.getIntForUser(cr, Settings.System.POWERMENU_SETTINGS, 0,
++                        user) != 0;
++            case GLOBAL_ACTION_KEY_VOICEASSIST:
++            case GLOBAL_ACTION_KEY_ASSIST:
++                return Settings.System.getIntForUser(cr, Settings.System.POWERMENU_ASSIST, 0,
++                        user) != 0;
++            case GLOBAL_ACTION_KEY_SCREENSHOT:
++                return Settings.Secure.getIntForUser(cr, Settings.Secure.SCREENSHOT_IN_POWER_MENU,
++                        1, user) != 0;
++            case GLOBAL_ACTION_KEY_POWER:
++            case GLOBAL_ACTION_KEY_RESTART:
++            case GLOBAL_ACTION_KEY_LOCKDOWN:
++            case GLOBAL_ACTION_KEY_BUGREPORT:
++                return true; // always first, or checked below as on Lineage
++            case RR_KEY_LOGOUT:
++                return user != UserHandle.USER_SYSTEM && Settings.System.getIntForUser(cr,
++                        Settings.System.POWERMENU_LOGOUT, 0, user) == 1;
++            case RR_KEY_SCREENRECORD:
++                return Settings.System.getIntForUser(cr,
++                        Settings.System.GLOBAL_ACTIONS_SCREENRECORD, 0, user) == 1;
++            case RR_KEY_ONTHEGO:
++                return Settings.System.getIntForUser(cr,
++                        Settings.System.GLOBAL_ACTIONS_ONTHEGO, 0, user) == 1;
++            case RR_KEY_TORCH:
++                return Settings.System.getIntForUser(cr, Settings.System.POWERMENU_TORCH, 0,
++                        user) != 0;
++            default:
++                return false; // recovery (part of Advanced restart here) and unknown ones
++        }
++    }
++
++    // RR's own items, as SystemUI's menu has them
++    private static final String RR_KEY_LOGOUT = "logout";
++    private static final String RR_KEY_SCREENRECORD = "screenrecord";
++    private static final String RR_KEY_ONTHEGO = "onthego";
++    private static final String RR_KEY_TORCH = "torch";
++    private static final String SYSTEMUI = "com.android.systemui";
++
++    private boolean mTorchOn;
++    private boolean mTorchTracked;
++
++    private final class RrAction extends SinglePressAction {
++        private final Runnable mRun;
++
++        RrAction(int iconResId, Drawable icon, CharSequence message, Runnable run) {
++            super(iconResId, icon, message);
++            mRun = run;
++        }
++
++        @Override
++        public void onPress() {
++            mRun.run();
++        }
++
++        @Override
++        public boolean showDuringKeyguard() {
++            return true;
++        }
++
++        @Override
++        public boolean showBeforeProvisioning() {
++            return false;
++        }
++    }
++
++    /** A string of SystemUI's, where RR keeps these items' names (translated there already). */
++    private CharSequence systemUiText(String name) {
++        try {
++            final Context c = mContext.createPackageContext(SYSTEMUI, 0);
++            return c.getText(c.getResources().getIdentifier(name, "string", SYSTEMUI));
++        } catch (Exception e) {
++            Log.w(TAG, "No SystemUI string " + name, e);
++            return name;
++        }
++    }
++
++    private Drawable systemUiIcon(String name) {
++        try {
++            final Context c = mContext.createPackageContext(SYSTEMUI, 0);
++            return c.getResources().getDrawable(
++                    c.getResources().getIdentifier(name, "drawable", SYSTEMUI),
++                    mContext.getTheme());
++        } catch (Exception e) {
++            Log.w(TAG, "No SystemUI icon " + name, e);
++            return null;
++        }
++    }
++
++    private void rrLogout() {
++        // After the dialog is gone
++        mHandler.postDelayed(() -> {
++            try {
++                final int user = ActivityManager.getCurrentUser();
++                ActivityManager.getService().switchUser(UserHandle.USER_SYSTEM);
++                ActivityManager.getService().stopUser(user, true /* force */, null);
++            } catch (RemoteException e) {
++                Log.e(TAG, "Couldn't log out", e);
++            }
++        }, 500);
++    }
++
++    private void rrScreenRecord() {
++        mContext.startActivityAsUser(new Intent()
++                .setClassName(SYSTEMUI, "com.android.systemui.screenrecord.ScreenRecordDialog")
++                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), UserHandle.CURRENT);
++    }
++
++    private void rrOnTheGo() {
++        mContext.startServiceAsUser(new Intent("start")
++                .setClassName(SYSTEMUI, "com.android.systemui.rr.onthego.OnTheGoService"),
++                UserHandle.CURRENT);
++    }
++
++    /** Follows the torch from the first time the menu opens, whoever switches it. */
++    private void rrTrackTorch() {
++        if (mTorchTracked) return;
++        mTorchTracked = true;
++        mContext.getSystemService(CameraManager.class).registerTorchCallback(
++                new CameraManager.TorchCallback() {
++                    @Override
++                    public void onTorchModeChanged(String cameraId, boolean enabled) {
++                        mTorchOn = enabled;
++                    }
++                }, mHandler);
++    }
++
++    private void rrToggleTorch() {
++        final CameraManager cm = mContext.getSystemService(CameraManager.class);
++        try {
++            for (String id : cm.getCameraIdList()) {
++                final CameraCharacteristics c = cm.getCameraCharacteristics(id);
++                final Boolean flash = c.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
++                final Integer facing = c.get(CameraCharacteristics.LENS_FACING);
++                if (flash != null && flash && facing != null
++                        && facing == CameraCharacteristics.LENS_FACING_BACK) {
++                    cm.setTorchMode(id, !mTorchOn);
++                    return;
++                }
++            }
++        } catch (CameraAccessException | IllegalArgumentException e) {
++            Log.w(TAG, "Couldn't switch the torch", e);
++        }
++    }
++
+     private Action getSettingsAction() {
+         return new SinglePressAction(com.android.internal.R.drawable.ic_settings,
+                 R.string.global_action_settings) {

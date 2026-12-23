@@ -63,9 +63,12 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `fix-setLocked-signature` | `system/libhidl` |
 | `fix-veritykeyid-with-openssl3` | `build/make` |
 | `full-username-in-build-number` | `build/make` |
+| `global-unknown-sources-framework` | `frameworks/base` |
+| `global-unknown-sources-settings` | `packages/apps/Settings` |
 | `iptables-wait-for-xtables-lock-by-default` | `external/iptables` |
 | `lineageparts-seekbar-step-buttons` | `packages/apps/LineageParts` |
 | `livedisplay-sdm-saturation-threshold` | `hardware/lineage/livedisplay` |
+| `live-wallpaper-black-until-unlock` | `frameworks/base` |
 | `livedisplay-sdm-factory-calibration` | `hardware/lineage/livedisplay` |
 | `low-battery-shutdown-countdown` | `frameworks/base` |
 | `make-hidl_enum_values-inline` | `system/tools/hidl` |
@@ -91,6 +94,7 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `setupdesign-fillcontentlayout-max-size-setter` | `external/setupdesign` |
 | `show-adb-root-option` | `packages/apps/Settings` |
 | `suppress-bool-operation-warning` | `system/tools/hidl` |
+| `systemui-legacy-recents-builtin` | `frameworks/base` |
 | `systemui-skip-wallpaper-reveal-unless-display-sized` | `frameworks/base` |
 | `systemui-stock-size-unlock-pattern` | `frameworks/base` |
 | `telephony-sony-somchook-apn-profile` | `frameworks/opt/telephony` |
@@ -140,6 +144,8 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `bar-colors-framework` | `frameworks/base` |
 | `bar-colors-settings` | `packages/apps/Settings` |
 | `classic-power-menu-rr-reboot` | `frameworks/base` |
+| `classic-power-menu-rr-settings` | `packages/apps/Settings` |
+| `classic-power-menu-rr-switches` | `frameworks/base` |
 | `configurable_fp_base` | `frameworks/base` |
 | `configurable_fp_lineage-sdk` | `lineage-sdk` |
 | `configurable_fp_Settings` | `packages/apps/Settings` |
@@ -148,16 +154,44 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `firewall-lan-netd` | `system/netd` |
 | `firewall-lan-Settings` | `packages/apps/Settings` |
 | `fix-custom-apn-script` | `vendor/rr` |
+| `fix-navbar-button-mode` | `frameworks/base` |
 | `fix-qstilehost-isstock-npe` | `frameworks/base` |
 | `fix-customtile-npe` | `frameworks/base` |
+| `fix-systemui-crashes` | `frameworks/base` |
+| `lock-screen-fixes-framework` | `frameworks/base` |
+| `lock-screen-fixes-settings` | `packages/apps/Settings` |
 | `microg-fake-signinginfo` | `frameworks/base` |
 | `qs-system-info-multiple-framework` | `frameworks/base` |
 | `qs-system-info-multiple-settings` | `packages/apps/Settings` |
+| `qs-system-info-sepolicy-edo-common` | `device/sony/edo-common` |
+| `qs-system-info-sepolicy-nile-common` | `device/sony/nile-common` |
+| `qs-system-info-sepolicy-tama-common` | `device/sony/tama-common` |
+| `qs-system-info-sepolicy-yoshino-common` | `device/sony/yoshino-common` |
+| `recents-style-framework` | `frameworks/base` |
+| `recents-style-settings` | `packages/apps/Settings` |
 | `remove-updater` | `vendor/rr` |
 | `settings-color-picker-lineage-presets` | `packages/apps/Settings` |
 | `settings-keep-animation-scales` | `packages/apps/Settings` |
+| `settings-landscape-preview` | `packages/apps/Settings` |
+| `settings-lineage-search-bar` | `packages/apps/Settings` |
+| `settings-lineage-search-bar-results` | `packages/apps/SettingsIntelligence` |
+| `settings-seekbar-buttons` | `packages/apps/Settings` |
 | `settings-volte-vowifi-icon-preview` | `packages/apps/Settings` |
+| `slim-recents-split-screen` | `frameworks/opt/slimrecent` |
+| `styles-android-4x-framework` | `frameworks/base` |
+| `styles-android-4x-overlays` | `packages/overlays/Resurrection` |
+| `styles-android-4x-settings` | `packages/apps/Settings` |
+| `styles-android-4x-vendor` | `vendor/rr` |
+| `statusbar-battery-charging-color-framework` | `frameworks/base` |
+| `statusbar-battery-charging-color-settings` | `packages/apps/Settings` |
+| `statusbar-battery-text-spacing` | `frameworks/base` |
+| `statusbar-edge-padding-framework` | `frameworks/base` |
+| `statusbar-scale-contents-framework` | `frameworks/base` |
+| `statusbar-scale-contents-overlays` | `packages/overlays/Resurrection` |
+| `statusbar-scale-contents-settings` | `packages/apps/Settings` |
+| `statusbar-scale-contents-vendor` | `vendor/rr` |
 | `systemui-wallpaper-reveal-use-stop-duration` | `frameworks/base` |
+| `ui-radius-rectangle-overlays` | `packages/overlays/Resurrection` |
 | `text-style-everywhere-framework` | `frameworks/base` |
 | `text-style-everywhere-settings` | `packages/apps/Settings` |
 | `update-kernel-clang-for-host-cc` | `vendor/rr` |
@@ -172,6 +206,8 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `sdm845-display-signal-default-mode` | `hardware/qcom-caf/sdm845/display` |
 | `sm8250-display-colormetadata-size-for-sony-blobs` | `hardware/qcom-caf/sm8250/display` |
 | `sm8250-display-fix-newer-clang-compile-error` | `hardware/qcom-caf/sm8250/display` |
+| `sony-modemconfig-fall-back-to-generic-ims` | `hardware/sony/SonyOpenTelephony` |
+| `sony-modemconfig-no-notification` | `hardware/sony/SonyOpenTelephony` |
 
 ## `rr-asb/`
 

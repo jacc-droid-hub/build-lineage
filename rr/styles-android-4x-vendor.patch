@@ -1,0 +1,40 @@
+# PWD: vendor/rr
+#
+# Builds the Android 4.x overlays (rr/styles-android-4x-overlays): the KitKat navbar style
+# and the KitKat status bar icons.
+
+diff --git a/config/rr.mk b/config/rr.mk
+index aeddbfbf..0db196b7 100644
+--- a/config/rr.mk
++++ b/config/rr.mk
+@@ -95,6 +95,8 @@ PRODUCT_PACKAGES += \
+     RRClearSystemUIOverlay \
+     RRClearSystem2Overlay \
+     RRClearSystemUI2Overlay \
++    HoloSystemOverlay \
++    HoloSystemUIOverlay \
+     PitchBlackSystemOverlay \
+     PitchBlackSystemUIOverlay \
+     SolarizedDarkSystemOverlay \
+@@ -114,7 +116,12 @@ PRODUCT_PACKAGES += \
+     NavbarAsusOverlay \
+     NavbarOnePlusOverlay \
+     NavbarOneUiOverlay \
+-    NavbarTecnoCamonOverlay
++    NavbarTecnoCamonOverlay \
++    NavbarKitKatOverlay
++
++# Status bar icon styles (Android 4.x)
++PRODUCT_PACKAGES += \
++    StatusbarIconsKitKatOverlay
+ 
+ # QS header styles
+ PRODUCT_PACKAGES += \
+@@ -175,6 +182,7 @@ PRODUCT_PACKAGES += \
+     MD2SwitchNormal \
+     StockishSwitch \
+     FluidSwitch \
++    HoloSwitch \
+     ContainedSwitchNormal \
+     TelegramSwitchNormal
+ 

@@ -1,0 +1,80 @@
+# PWD: frameworks/base
+#
+# The status bar's edges as in Android 8 on phones with square corners. RR's status bar logo took
+# its padding (6dp left, 7dp right) even when it's off: the status bar shows all its parts after
+# hiding them. And RR's extra padding for rounded corners is only for phones whose device tree
+# asks for it. The quick settings header used that padding as its side margin, so it has its own
+# now, of the same size.
+
+diff --git a/packages/SystemUI/res/values/dimens.xml b/packages/SystemUI/res/values/dimens.xml
+index aa697750612..e3f56bc4931 100644
+--- a/packages/SystemUI/res/values/dimens.xml
++++ b/packages/SystemUI/res/values/dimens.xml
+@@ -271,7 +271,7 @@
+     <dimen name="status_bar_icon_padding">0dp</dimen>
+ 
+     <!-- the padding on the start of the statusbar -->
+-    <dimen name="status_bar_padding_start">8dp</dimen>
++    <dimen name="status_bar_padding_start">6dp</dimen>
+ 
+     <!-- the padding on the end of the statusbar -->
+     <dimen name="status_bar_padding_end">8dp</dimen>
+@@ -977,7 +977,7 @@
+     <dimen name="bottom_padding">48dp</dimen>
+     <dimen name="edge_margin">8dp</dimen>
+ 
+-    <dimen name="rounded_corner_content_padding">21dp</dimen>
++    <dimen name="rounded_corner_content_padding">0dp</dimen>
+     <dimen name="nav_content_padding">0dp</dimen>
+     <dimen name="nav_quick_scrub_track_edge_padding">24dp</dimen>
+     <dimen name="nav_quick_scrub_track_thickness">10dp</dimen>
+diff --git a/packages/SystemUI/res/values/rr_dimens.xml b/packages/SystemUI/res/values/rr_dimens.xml
+index ddd1ea6fe89..051320add9a 100644
+--- a/packages/SystemUI/res/values/rr_dimens.xml
++++ b/packages/SystemUI/res/values/rr_dimens.xml
+@@ -55,7 +55,9 @@
+     <dimen name="quick_qs_drag_handle_height">5dp</dimen>
+ 
+     <!-- the padding on the start and the end of the statusbar -->
+-    <dimen name="status_bar_extra_padding">1dp</dimen>
++    <dimen name="status_bar_extra_padding">0dp</dimen>
++    <!-- Side margin of the collapsed quick settings on phones without rounded_corner_content_padding -->
++    <dimen name="qs_header_side_padding">21dp</dimen>
+ 
+     <dimen name="keyguard_security_fod_view_margin">140dp</dimen>
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/ScreenDecorations.java b/packages/SystemUI/src/com/android/systemui/ScreenDecorations.java
+index 21f3d3d90e7..560b6128e32 100644
+--- a/packages/SystemUI/src/com/android/systemui/ScreenDecorations.java
++++ b/packages/SystemUI/src/com/android/systemui/ScreenDecorations.java
+@@ -760,7 +760,10 @@ public class ScreenDecorations extends SystemUI implements Tunable,
+             fragmentHostManager.addTagListener(CollapsedStatusBarFragment.TAG,
+                     new SBTunablePaddingTagListener(status_bar_extra_padding, R.id.status_bar));
+             fragmentHostManager.addTagListener(QS.TAG,
+-                    new TunablePaddingTagListener(rounded_corner_content_padding, R.id.header));
++                    new TunablePaddingTagListener(rounded_corner_content_padding != 0
++                            ? rounded_corner_content_padding
++                            : mContext.getResources().getDimensionPixelSize(
++                                    R.dimen.qs_header_side_padding), R.id.header));
+         }
+     }
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/rr/logo/LogoImage.java b/packages/SystemUI/src/com/android/systemui/rr/logo/LogoImage.java
+index 6e7939e39aa..5693688f908 100644
+--- a/packages/SystemUI/src/com/android/systemui/rr/logo/LogoImage.java
++++ b/packages/SystemUI/src/com/android/systemui/rr/logo/LogoImage.java
+@@ -114,6 +114,14 @@ public abstract class LogoImage extends ImageView implements
+         }
+     }
+ 
++    @Override
++    public void setVisibility(int visibility) {
++        // The status bar shows all its parts after hiding them; without a logo this one's
++        // padding would be a gap at the edge
++        super.setVisibility(visibility == View.VISIBLE && (!mLogo || isLogoPosition())
++                ? View.GONE : visibility);
++    }
++
+     public void updateLogo() {
+         Drawable drawable = null;
+ 

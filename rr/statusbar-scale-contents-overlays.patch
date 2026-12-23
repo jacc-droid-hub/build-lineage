@@ -1,0 +1,107 @@
+# PWD: packages/overlays/Resurrection
+#
+# Two more Statusbar height choices between stock (24 dp) and Medium (34 dp), for
+# rr/statusbar-scale-contents-framework, where Medium's 1.42x icons can be too big:
+# StatusBar-Small (28 dp, about 1.17x) and StatusBar-Small-Medium (31 dp, about 1.29x).
+# Built by rr/statusbar-scale-contents-vendor.
+
+diff --git a/Gvm/GVM-SBH-S/Android.mk b/Gvm/GVM-SBH-S/Android.mk
+new file mode 100644
+index 0000000..2f7a10b
+--- /dev/null
++++ b/Gvm/GVM-SBH-S/Android.mk
+@@ -0,0 +1,13 @@
++LOCAL_PATH:= $(call my-dir)
++include $(CLEAR_VARS)
++
++LOCAL_MODULE_TAGS := optional
++
++LOCAL_RRO_THEME := GVM-SBH-S
++LOCAL_PACKAGE_NAME := GVM-SBH-S
++LOCAL_SDK_VERSION := current
++LOCAL_CERTIFICATE := platform
++LOCAL_PRODUCT_MODULE := true
++LOCAL_PRIVILEGED_MODULE := false
++
++include $(BUILD_RRO_PACKAGE)
+diff --git a/Gvm/GVM-SBH-S/AndroidManifest.xml b/Gvm/GVM-SBH-S/AndroidManifest.xml
+new file mode 100644
+index 0000000..7b9df63
+--- /dev/null
++++ b/Gvm/GVM-SBH-S/AndroidManifest.xml
+@@ -0,0 +1,13 @@
++<?xml version="1.0" encoding="utf-8"?>
++<manifest xmlns:android="http://schemas.android.com/apk/res/android"
++	package="com.gnonymous.gvisualmod.sbh_s"
++	android:versionCode="1"
++	android:versionName="1.0">
++    <overlay
++		android:priority="1"
++		android:targetPackage="android"
++		android:category="android.theme.customization.statusbar_height"/>
++	<application
++		android:label="StatusBar-Small"
++		android:hasCode="false"/>
++</manifest>
+diff --git a/Gvm/GVM-SBH-S/res/values/dimens.xml b/Gvm/GVM-SBH-S/res/values/dimens.xml
+new file mode 100644
+index 0000000..e983e90
+--- /dev/null
++++ b/Gvm/GVM-SBH-S/res/values/dimens.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <dimen name="status_bar_height">28dp</dimen>
++	<dimen name="status_bar_height_portrait">28dp</dimen>
++	<dimen name="status_bar_height_landscape">28dp</dimen>
++</resources>
+diff --git a/Gvm/GVM-SBH-SM/Android.mk b/Gvm/GVM-SBH-SM/Android.mk
+new file mode 100644
+index 0000000..6e45f9f
+--- /dev/null
++++ b/Gvm/GVM-SBH-SM/Android.mk
+@@ -0,0 +1,13 @@
++LOCAL_PATH:= $(call my-dir)
++include $(CLEAR_VARS)
++
++LOCAL_MODULE_TAGS := optional
++
++LOCAL_RRO_THEME := GVM-SBH-SM
++LOCAL_PACKAGE_NAME := GVM-SBH-SM
++LOCAL_SDK_VERSION := current
++LOCAL_CERTIFICATE := platform
++LOCAL_PRODUCT_MODULE := true
++LOCAL_PRIVILEGED_MODULE := false
++
++include $(BUILD_RRO_PACKAGE)
+diff --git a/Gvm/GVM-SBH-SM/AndroidManifest.xml b/Gvm/GVM-SBH-SM/AndroidManifest.xml
+new file mode 100644
+index 0000000..d27e62f
+--- /dev/null
++++ b/Gvm/GVM-SBH-SM/AndroidManifest.xml
+@@ -0,0 +1,13 @@
++<?xml version="1.0" encoding="utf-8"?>
++<manifest xmlns:android="http://schemas.android.com/apk/res/android"
++	package="com.gnonymous.gvisualmod.sbh_sm"
++	android:versionCode="1"
++	android:versionName="1.0">
++    <overlay
++		android:priority="1"
++		android:targetPackage="android"
++		android:category="android.theme.customization.statusbar_height"/>
++	<application
++		android:label="StatusBar-Small-Medium"
++		android:hasCode="false"/>
++</manifest>
+diff --git a/Gvm/GVM-SBH-SM/res/values/dimens.xml b/Gvm/GVM-SBH-SM/res/values/dimens.xml
+new file mode 100644
+index 0000000..660daf9
+--- /dev/null
++++ b/Gvm/GVM-SBH-SM/res/values/dimens.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <dimen name="status_bar_height">31dp</dimen>
++	<dimen name="status_bar_height_portrait">31dp</dimen>
++	<dimen name="status_bar_height_landscape">31dp</dimen>
++</resources>
