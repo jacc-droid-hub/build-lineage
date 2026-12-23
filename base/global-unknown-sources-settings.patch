@@ -1,0 +1,197 @@
+# PWD: packages/apps/Settings
+#
+# Settings: add hidden-API and global unknown-sources switches
+#
+# Developer options > "Allow hidden APIs for all apps" sets
+# Settings.Global.hidden_api_policy to "just warn", so apps (old live
+# wallpapers using RenderScript graphics, for example) can use non-SDK
+# APIs as on Android 8 and older. Off restores the default.
+#
+# Security > "Unknown sources" brings back the pre-Oreo global switch,
+# with the old warning. It sets Settings.Global
+# install_unknown_sources_global, which PackageInstaller reads to let any
+# app start an install without its own "Install unknown apps" grant. It
+# is hidden for non-admin users and when unknown sources are restricted.
+#
+# Needs the matching frameworks/base PackageInstaller change.
+
+diff --git a/res/values/classic_strings.xml b/res/values/classic_strings.xml
+new file mode 100644
+index 0000000..630d17a
+--- /dev/null
++++ b/res/values/classic_strings.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
++    <!-- Developer options: let all apps use hidden (non-SDK) APIs -->
++    <string name="classic_allow_hidden_apis_title">Allow hidden APIs for all apps</string>
++    <string name="classic_allow_hidden_apis_summary">Let apps use non-SDK system APIs like on Android 8 and older. Fixes some old apps and live wallpapers. Reopen an app for this to apply.</string>
++
++    <!-- Security: global unknown sources -->
++    <string name="classic_unknown_sources_title">Unknown sources</string>
++    <string name="classic_unknown_sources_summary">Allow installation of apps from unknown sources</string>
++    <string name="classic_unknown_sources_warning">Your phone and personal data are more vulnerable to attack by apps from unknown sources. With this on, any app can ask to install apps without its own permission. You agree that you are solely responsible for any damage to your phone or loss of data that may result from using these apps.</string>
++</resources>
+diff --git a/res/xml/development_settings.xml b/res/xml/development_settings.xml
+index 1e09404..4d7af6b 100644
+--- a/res/xml/development_settings.xml
++++ b/res/xml/development_settings.xml
+@@ -591,6 +591,11 @@
+             android:title="@string/inactive_apps_title"
+             android:fragment="com.android.settings.fuelgauge.InactiveApps" />
+ 
++        <SwitchPreference
++            android:key="allow_hidden_apis"
++            android:title="@string/classic_allow_hidden_apis_title"
++            android:summary="@string/classic_allow_hidden_apis_summary" />
++
+         <SwitchPreference
+             android:key="force_allow_on_external"
+             android:title="@string/force_allow_on_external"
+diff --git a/res/xml/security_dashboard_settings.xml b/res/xml/security_dashboard_settings.xml
+index 6a896ce..4dca043 100644
+--- a/res/xml/security_dashboard_settings.xml
++++ b/res/xml/security_dashboard_settings.xml
+@@ -114,6 +114,13 @@
+ 
+     </PreferenceCategory>
+ 
++    <SwitchPreference
++        android:order="45"
++        android:key="install_unknown_sources_global"
++        android:title="@string/classic_unknown_sources_title"
++        android:summary="@string/classic_unknown_sources_summary"
++        settings:controller="com.android.settings.security.UnknownSourcesPreferenceController" />
++
+     <Preference
+         android:order="50"
+         android:key="sim_lock_settings"
+diff --git a/src/com/android/settings/development/DevelopmentSettingsDashboardFragment.java b/src/com/android/settings/development/DevelopmentSettingsDashboardFragment.java
+index e24eafd..09de14b 100644
+--- a/src/com/android/settings/development/DevelopmentSettingsDashboardFragment.java
++++ b/src/com/android/settings/development/DevelopmentSettingsDashboardFragment.java
+@@ -516,6 +516,7 @@ public class DevelopmentSettingsDashboardFragment extends RestrictedDashboardFra
+         controllers.add(new AppsNotRespondingPreferenceController(context));
+         controllers.add(new NotificationChannelWarningsPreferenceController(context));
+         controllers.add(new AllowAppsOnExternalPreferenceController(context));
++        controllers.add(new HiddenApiPolicyPreferenceController(context));
+         controllers.add(new ResizableActivityPreferenceController(context));
+         controllers.add(new FreeformWindowsPreferenceController(context));
+         controllers.add(new DesktopModePreferenceController(context));
+diff --git a/src/com/android/settings/development/HiddenApiPolicyPreferenceController.java b/src/com/android/settings/development/HiddenApiPolicyPreferenceController.java
+new file mode 100644
+index 0000000..5f231bd
+--- /dev/null
++++ b/src/com/android/settings/development/HiddenApiPolicyPreferenceController.java
+@@ -0,0 +1,26 @@
++package com.android.settings.development;
++
++import android.content.Context;
++import android.content.pm.ApplicationInfo;
++import android.provider.Settings;
++
++/**
++ * Lets every app use hidden (non-SDK) framework APIs, as on Android 8 and older.
++ * Maps to Settings.Global.HIDDEN_API_POLICY: on = "just warn", off = default.
++ */
++public class HiddenApiPolicyPreferenceController extends GlobalSettingSwitchPreferenceController {
++
++    private static final String KEY = "allow_hidden_apis";
++
++    public HiddenApiPolicyPreferenceController(Context context) {
++        super(context, Settings.Global.HIDDEN_API_POLICY,
++                ApplicationInfo.HIDDEN_API_ENFORCEMENT_JUST_WARN,
++                ApplicationInfo.HIDDEN_API_ENFORCEMENT_DEFAULT,
++                ApplicationInfo.HIDDEN_API_ENFORCEMENT_DEFAULT);
++    }
++
++    @Override
++    public String getPreferenceKey() {
++        return KEY;
++    }
++}
+diff --git a/src/com/android/settings/security/UnknownSourcesPreferenceController.java b/src/com/android/settings/security/UnknownSourcesPreferenceController.java
+new file mode 100644
+index 0000000..b44d0fa
+--- /dev/null
++++ b/src/com/android/settings/security/UnknownSourcesPreferenceController.java
+@@ -0,0 +1,79 @@
++package com.android.settings.security;
++
++import android.app.AlertDialog;
++import android.content.Context;
++import android.os.UserManager;
++import android.provider.Settings;
++
++import androidx.preference.Preference;
++import androidx.preference.PreferenceScreen;
++import androidx.preference.SwitchPreference;
++
++import com.android.settings.R;
++import com.android.settings.core.TogglePreferenceController;
++
++/**
++ * The pre-Oreo global "Unknown sources" switch. When on, PackageInstaller lets any app
++ * (or an unknown source) start an install without its own "Install unknown apps" grant.
++ * The install confirmation screen is still shown.
++ */
++public class UnknownSourcesPreferenceController extends TogglePreferenceController {
++
++    /** Read by PackageInstaller; keep the two in sync. */
++    public static final String SETTING = "install_unknown_sources_global";
++
++    private SwitchPreference mSwitch;
++
++    public UnknownSourcesPreferenceController(Context context, String key) {
++        super(context, key);
++    }
++
++    @Override
++    public int getAvailabilityStatus() {
++        final UserManager um = mContext.getSystemService(UserManager.class);
++        if (!um.isAdminUser()
++                || um.hasUserRestriction(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES)
++                || um.hasUserRestriction(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY)) {
++            return DISABLED_FOR_USER;
++        }
++        return AVAILABLE;
++    }
++
++    @Override
++    public void displayPreference(PreferenceScreen screen) {
++        super.displayPreference(screen);
++        mSwitch = screen.findPreference(getPreferenceKey());
++    }
++
++    @Override
++    public boolean isChecked() {
++        return Settings.Global.getInt(mContext.getContentResolver(), SETTING, 0) != 0;
++    }
++
++    @Override
++    public boolean setChecked(boolean isChecked) {
++        if (!isChecked) {
++            return Settings.Global.putInt(mContext.getContentResolver(), SETTING, 0);
++        }
++        // Ask first, like the old switch did; only flip it once the user agrees.
++        final Context ctx = mSwitch != null ? mSwitch.getContext() : mContext;
++        new AlertDialog.Builder(ctx)
++                .setTitle(R.string.classic_unknown_sources_title)
++                .setIconAttribute(android.R.attr.alertDialogIcon)
++                .setMessage(R.string.classic_unknown_sources_warning)
++                .setPositiveButton(android.R.string.ok, (d, w) -> {
++                    Settings.Global.putInt(mContext.getContentResolver(), SETTING, 1);
++                    if (mSwitch != null) {
++                        mSwitch.setChecked(true);
++                    }
++                })
++                .setNegativeButton(android.R.string.cancel, null)
++                .show();
++        return false;
++    }
++
++    @Override
++    public void updateState(Preference preference) {
++        super.updateState(preference);
++    }
++}

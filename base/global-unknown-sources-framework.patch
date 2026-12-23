@@ -1,0 +1,68 @@
+# PWD: frameworks/base
+#
+# PackageInstaller: honour a global unknown-sources switch
+#
+# When Settings.Global install_unknown_sources_global is 1 (Settings >
+# Security > Unknown sources), any app, or an unknown source, may start
+# an install, as before Android 8:
+#
+# - InstallStart no longer aborts for apps that target O+ without
+#   declaring REQUEST_INSTALL_PACKAGES;
+# - PackageInstallerActivity skips the per-app "Install unknown apps"
+#   check and goes to the normal confirmation screen.
+#
+# User restrictions on installs and unknown sources still apply, and the
+# install confirmation is still shown. Off by default.
+
+diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/InstallStart.java b/packages/PackageInstaller/src/com/android/packageinstaller/InstallStart.java
+index 762a6a3..0e3920b 100644
+--- a/packages/PackageInstaller/src/com/android/packageinstaller/InstallStart.java
++++ b/packages/PackageInstaller/src/com/android/packageinstaller/InstallStart.java
+@@ -94,7 +94,8 @@ public class InstallStart extends Activity {
+                 // Invalid originating uid supplied. Abort install.
+                 mAbortInstall = true;
+             } else if (targetSdkVersion >= Build.VERSION_CODES.O && !declaresAppOpPermission(
+-                    originatingUid, Manifest.permission.REQUEST_INSTALL_PACKAGES)) {
++                    originatingUid, Manifest.permission.REQUEST_INSTALL_PACKAGES)
++                    && !PackageUtil.isUnknownSourcesAllowedGlobally(this)) {
+                 Log.e(LOG_TAG, "Requesting uid " + originatingUid + " needs to declare permission "
+                         + Manifest.permission.REQUEST_INSTALL_PACKAGES);
+                 mAbortInstall = true;
+diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/PackageInstallerActivity.java b/packages/PackageInstaller/src/com/android/packageinstaller/PackageInstallerActivity.java
+index 55ff591..858b4a5 100644
+--- a/packages/PackageInstaller/src/com/android/packageinstaller/PackageInstallerActivity.java
++++ b/packages/PackageInstaller/src/com/android/packageinstaller/PackageInstallerActivity.java
+@@ -459,6 +459,12 @@ public class PackageInstallerActivity extends AlertActivity {
+     }
+ 
+     private void handleUnknownSources() {
++        // Global "Unknown sources" switch (Settings > Security): any source may install,
++        // as before Android 8. The confirmation screen is still shown.
++        if (PackageUtil.isUnknownSourcesAllowedGlobally(this)) {
++            initiateInstall();
++            return;
++        }
+         if (mOriginatingPackage == null) {
+             Log.i(TAG, "No source found for package " + mPkgInfo.packageName);
+             showDialogInner(DLG_ANONYMOUS_SOURCE);
+diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/PackageUtil.java b/packages/PackageInstaller/src/com/android/packageinstaller/PackageUtil.java
+index 0e89f56..320ae66 100644
+--- a/packages/PackageInstaller/src/com/android/packageinstaller/PackageUtil.java
++++ b/packages/PackageInstaller/src/com/android/packageinstaller/PackageUtil.java
+@@ -187,4 +187,16 @@ public class PackageUtil {
+         }
+         return targetSdkVersion;
+     }
++
++    /** Settings.Global key written by Settings > Security > Unknown sources. */
++    public static final String SETTING_UNKNOWN_SOURCES_GLOBAL = "install_unknown_sources_global";
++
++    /**
++     * Whether the global "Unknown sources" switch is on, letting any app start an install
++     * without its own REQUEST_INSTALL_PACKAGES grant, as before Android 8.
++     */
++    public static boolean isUnknownSourcesAllowedGlobally(Context context) {
++        return android.provider.Settings.Global.getInt(context.getContentResolver(),
++                SETTING_UNKNOWN_SOURCES_GLOBAL, 0) != 0;
++    }
+ }
