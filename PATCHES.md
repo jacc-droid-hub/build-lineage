@@ -154,6 +154,7 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `firewall-lan-netd` | `system/netd` |
 | `firewall-lan-Settings` | `packages/apps/Settings` |
 | `fix-custom-apn-script` | `vendor/rr` |
+| `fix-multi-icon-pack` | `packages/overlays/Resurrection` |
 | `fix-navbar-button-mode` | `frameworks/base` |
 | `fix-qstilehost-isstock-npe` | `frameworks/base` |
 | `fix-customtile-npe` | `frameworks/base` |

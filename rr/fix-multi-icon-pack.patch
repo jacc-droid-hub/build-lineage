@@ -1,0 +1,34 @@
+# PWD: packages/overlays/Resurrection
+#
+# The Multi icon pack's status bar and quick settings icons. Its prebuilt overlay has extra fields
+# in the zip that signing it again turned into a broken file, which Android skipped at boot. Pack
+# its contents anew before signing.
+
+diff --git a/icons/IconPackMultiSystemUI/Android.mk b/icons/IconPackMultiSystemUI/Android.mk
+index 5b1c798..123dcb2 100644
+--- a/icons/IconPackMultiSystemUI/Android.mk
++++ b/icons/IconPackMultiSystemUI/Android.mk
+@@ -4,7 +4,6 @@ include $(CLEAR_VARS)
+ LOCAL_MODULE_TAGS := optional
+ 
+ LOCAL_MODULE := IconPackMultiSystemUIOverlay
+-LOCAL_SRC_FILES := $(LOCAL_MODULE).apk
+ LOCAL_MODULE_CLASS := APPS
+ LOCAL_SDK_VERSION := current
+ LOCAL_CERTIFICATE := platform
+@@ -12,4 +11,15 @@ LOCAL_PRODUCT_MODULE := true
+ LOCAL_PRIVILEGED_MODULE := false
+ LOCAL_DEX_PREOPT := false
+ 
++# The prebuilt has extra fields in its zip that signing it again turns into a broken file,
++# which Android then skips. Pack its contents anew first.
++icon_pack_repacked := $(call local-intermediates-dir)/repacked/$(LOCAL_MODULE).apk
++$(icon_pack_repacked): $(LOCAL_PATH)/$(LOCAL_MODULE).apk $(SOONG_ZIP)
++	@echo "Repack: $@"
++	$(hide) rm -rf $(dir $@) && mkdir -p $(dir $@)/contents
++	$(hide) unzip -qo $< -d $(dir $@)/contents -x 'META-INF/*'
++	$(hide) $(SOONG_ZIP) -o $@ -s resources.arsc -C $(dir $@)/contents -D $(dir $@)/contents
++LOCAL_PREBUILT_MODULE_FILE := $(icon_pack_repacked)
++icon_pack_repacked :=
++
+ include $(BUILD_PREBUILT)
