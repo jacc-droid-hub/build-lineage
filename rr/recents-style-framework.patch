@@ -1,0 +1,861 @@
+# PWD: frameworks/base
+#
+# Recents style: the launcher's recents (Android 10) or SystemUI's own Oreo recents, picked in
+# Settings (persist.sys.recents_style, read at boot: 0 launcher, 1 SystemUI; SystemUI's by
+# default when SystemUI has them, see base/systemui-legacy-recents-builtin). With SystemUI's,
+# system_server registers SystemUI's RecentsActivity as the recents component, SystemUI does not
+# bind the launcher's overview service, and navigation is kept at 3 buttons (gestures and
+# 2-button need the launcher). Slim recents, when on, still win.
+# Oreo recents get RR Pie's extras: a floating clear-all button with six positions, a memory bar,
+# and the layout as a setting (stack of cards, grid, Android Go; read when SystemUI starts).
+# The memory bar is a full-width bar, used memory on the left and free on the right, with colours
+# for both and for the text; it can sit at the bottom. The Clear all text has a row of its own
+# beside it, can always show and can also sit at the bottom.
+# Settings half: rr/recents-style-settings.
+
+diff --git a/core/java/android/provider/Settings.java b/core/java/android/provider/Settings.java
+index bc87c915f7e..be7ee890d02 100644
+--- a/core/java/android/provider/Settings.java
++++ b/core/java/android/provider/Settings.java
+@@ -5328,6 +5328,99 @@ public final class Settings {
+         /** @hide */
+         private static final Validator USE_SLIM_RECENTS_VALIDATOR = BOOLEAN_VALIDATOR;
+ 
++        /**
++         * Oreo recents: show a floating clear-all button
++         * @hide
++         */
++        public static final String SHOW_CLEAR_ALL_RECENTS = "show_clear_all_recents";
++
++        /** @hide */
++        private static final Validator SHOW_CLEAR_ALL_RECENTS_VALIDATOR = BOOLEAN_VALIDATOR;
++
++        /**
++         * Oreo recents: where the clear-all button sits: 0 top right, 1 top left, 2 top centre,
++         * 3 bottom right, 4 bottom left, 5 bottom centre
++         * @hide
++         */
++        public static final String RECENTS_CLEAR_ALL_LOCATION = "recents_clear_all_location";
++
++        /** @hide */
++        private static final Validator RECENTS_CLEAR_ALL_LOCATION_VALIDATOR =
++                new SettingsValidators.InclusiveIntegerRangeValidator(0, 5);
++
++        /**
++         * Oreo recents: show a free memory bar
++         * @hide
++         */
++        public static final String SYSTEMUI_RECENTS_MEM_DISPLAY = "systemui_recents_mem_display";
++
++        /** @hide */
++        private static final Validator SYSTEMUI_RECENTS_MEM_DISPLAY_VALIDATOR = BOOLEAN_VALIDATOR;
++
++        /**
++         * Oreo recents: put the memory bar at the bottom instead of the top
++         * @hide
++         */
++        public static final String RECENTS_MEMBAR_BOTTOM = "recents_membar_bottom";
++
++        /** @hide */
++        private static final Validator RECENTS_MEMBAR_BOTTOM_VALIDATOR = BOOLEAN_VALIDATOR;
++
++        /**
++         * Oreo recents: colour of the used part of the memory bar
++         * @hide
++         */
++        public static final String RECENTS_MEMBAR_USED_COLOR = "recents_membar_used_color";
++
++        /** @hide */
++        private static final Validator RECENTS_MEMBAR_USED_COLOR_VALIDATOR = ANY_INTEGER_VALIDATOR;
++
++        /**
++         * Oreo recents: colour of the free part of the memory bar
++         * @hide
++         */
++        public static final String RECENTS_MEMBAR_FREE_COLOR = "recents_membar_free_color";
++
++        /** @hide */
++        private static final Validator RECENTS_MEMBAR_FREE_COLOR_VALIDATOR = ANY_INTEGER_VALIDATOR;
++
++        /**
++         * Oreo recents: colour of the memory bar's text
++         * @hide
++         */
++        public static final String RECENTS_MEMBAR_TEXT_COLOR = "recents_membar_text_color";
++
++        /** @hide */
++        private static final Validator RECENTS_MEMBAR_TEXT_COLOR_VALIDATOR = ANY_INTEGER_VALIDATOR;
++
++        /**
++         * Oreo recents: keep the Clear all text (used when the floating button is off) showing, not only at the top of the stack
++         * @hide
++         */
++        public static final String RECENTS_CLEAR_ALL_TEXT_ALWAYS = "recents_clear_all_text_always";
++
++        /** @hide */
++        private static final Validator RECENTS_CLEAR_ALL_TEXT_ALWAYS_VALIDATOR = BOOLEAN_VALIDATOR;
++
++        /**
++         * Oreo recents: put the Clear all text at the bottom instead of above the apps
++         * @hide
++         */
++        public static final String RECENTS_CLEAR_ALL_TEXT_BOTTOM = "recents_clear_all_text_bottom";
++
++        /** @hide */
++        private static final Validator RECENTS_CLEAR_ALL_TEXT_BOTTOM_VALIDATOR = BOOLEAN_VALIDATOR;
++
++        /**
++         * Oreo recents layout: 0 stack of cards, 1 grid, 2 Android Go list
++         * @hide
++         */
++        public static final String RECENTS_LAYOUT_STYLE = "recents_layout_style";
++
++        /** @hide */
++        private static final Validator RECENTS_LAYOUT_STYLE_VALIDATOR =
++                new SettingsValidators.InclusiveIntegerRangeValidator(0, 2);
++
+         /**
+          * Amount of apps to show in recents
+          * @hide
+@@ -8283,6 +8376,16 @@ public final class Settings {
+             LOCKSCREEN_WEATHER_STYLE,
+             TOAST_ANIMATION,
+             USE_SLIM_RECENTS,
++            SHOW_CLEAR_ALL_RECENTS,
++            RECENTS_CLEAR_ALL_LOCATION,
++            SYSTEMUI_RECENTS_MEM_DISPLAY,
++            RECENTS_MEMBAR_BOTTOM,
++            RECENTS_MEMBAR_USED_COLOR,
++            RECENTS_MEMBAR_FREE_COLOR,
++            RECENTS_MEMBAR_TEXT_COLOR,
++            RECENTS_CLEAR_ALL_TEXT_ALWAYS,
++            RECENTS_CLEAR_ALL_TEXT_BOTTOM,
++            RECENTS_LAYOUT_STYLE,
+             RECENTS_MAX_APPS,
+             RECENT_PANEL_GRAVITY,
+             RECENT_PANEL_SCALE_FACTOR,
+@@ -8550,6 +8653,16 @@ public final class Settings {
+             PRIVATE_SETTINGS.add(LOCKSCREEN_WEATHER_STYLE);
+             PRIVATE_SETTINGS.add(TOAST_ANIMATION);
+             PRIVATE_SETTINGS.add(USE_SLIM_RECENTS);
++            PRIVATE_SETTINGS.add(SHOW_CLEAR_ALL_RECENTS);
++            PRIVATE_SETTINGS.add(RECENTS_CLEAR_ALL_LOCATION);
++            PRIVATE_SETTINGS.add(SYSTEMUI_RECENTS_MEM_DISPLAY);
++            PRIVATE_SETTINGS.add(RECENTS_MEMBAR_BOTTOM);
++            PRIVATE_SETTINGS.add(RECENTS_MEMBAR_USED_COLOR);
++            PRIVATE_SETTINGS.add(RECENTS_MEMBAR_FREE_COLOR);
++            PRIVATE_SETTINGS.add(RECENTS_MEMBAR_TEXT_COLOR);
++            PRIVATE_SETTINGS.add(RECENTS_CLEAR_ALL_TEXT_ALWAYS);
++            PRIVATE_SETTINGS.add(RECENTS_CLEAR_ALL_TEXT_BOTTOM);
++            PRIVATE_SETTINGS.add(RECENTS_LAYOUT_STYLE);
+             PRIVATE_SETTINGS.add(RECENTS_MAX_APPS);
+             PRIVATE_SETTINGS.add(RECENT_PANEL_GRAVITY);
+             PRIVATE_SETTINGS.add(RECENT_PANEL_SCALE_FACTOR);
+@@ -8819,6 +8932,16 @@ public final class Settings {
+             VALIDATORS.put(LOCKSCREEN_WEATHER_STYLE,LOCKSCREEN_WEATHER_STYLE_VALIDATOR);
+             VALIDATORS.put(TOAST_ANIMATION,TOAST_ANIMATION_VALIDATOR);
+             VALIDATORS.put(USE_SLIM_RECENTS, USE_SLIM_RECENTS_VALIDATOR);
++            VALIDATORS.put(SHOW_CLEAR_ALL_RECENTS, SHOW_CLEAR_ALL_RECENTS_VALIDATOR);
++            VALIDATORS.put(RECENTS_CLEAR_ALL_LOCATION, RECENTS_CLEAR_ALL_LOCATION_VALIDATOR);
++            VALIDATORS.put(SYSTEMUI_RECENTS_MEM_DISPLAY, SYSTEMUI_RECENTS_MEM_DISPLAY_VALIDATOR);
++            VALIDATORS.put(RECENTS_MEMBAR_BOTTOM, RECENTS_MEMBAR_BOTTOM_VALIDATOR);
++            VALIDATORS.put(RECENTS_MEMBAR_USED_COLOR, RECENTS_MEMBAR_USED_COLOR_VALIDATOR);
++            VALIDATORS.put(RECENTS_MEMBAR_FREE_COLOR, RECENTS_MEMBAR_FREE_COLOR_VALIDATOR);
++            VALIDATORS.put(RECENTS_MEMBAR_TEXT_COLOR, RECENTS_MEMBAR_TEXT_COLOR_VALIDATOR);
++            VALIDATORS.put(RECENTS_CLEAR_ALL_TEXT_ALWAYS, RECENTS_CLEAR_ALL_TEXT_ALWAYS_VALIDATOR);
++            VALIDATORS.put(RECENTS_CLEAR_ALL_TEXT_BOTTOM, RECENTS_CLEAR_ALL_TEXT_BOTTOM_VALIDATOR);
++            VALIDATORS.put(RECENTS_LAYOUT_STYLE, RECENTS_LAYOUT_STYLE_VALIDATOR);
+             VALIDATORS.put(RECENTS_MAX_APPS, RECENTS_MAX_APPS_VALIDATOR);
+             VALIDATORS.put(RECENT_PANEL_GRAVITY, RECENT_PANEL_GRAVITY_VALIDATOR);
+             VALIDATORS.put(RECENT_PANEL_SCALE_FACTOR, RECENT_PANEL_SCALE_FACTOR_VALIDATOR);
+diff --git a/core/java/com/android/internal/util/rr/RecentsStyle.java b/core/java/com/android/internal/util/rr/RecentsStyle.java
+new file mode 100644
+index 00000000000..921d2def0ef
+--- /dev/null
++++ b/core/java/com/android/internal/util/rr/RecentsStyle.java
+@@ -0,0 +1,52 @@
++package com.android.internal.util.rr;
++
++import android.content.ComponentName;
++import android.content.Context;
++import android.content.pm.PackageManager;
++import android.os.SystemProperties;
++
++/**
++ * Which recents the system uses: the launcher's (Android 10, Quickstep) or SystemUI's own
++ * Oreo-style recents. SystemUI's only exist in a SystemUI built with legacy recents
++ * (SystemUIWithLegacyRecents); there they are the default, as that build intends.
++ *
++ * The choice is the property persist.sys.recents_style (0 launcher, 1 SystemUI), not a
++ * setting: system_server reads it at boot while holding the window manager lock, where the
++ * settings provider can't be called. A change takes effect after a reboot.
++ */
++public final class RecentsStyle {
++    public static final int LAUNCHER = 0;
++    public static final int SYSTEMUI = 1;
++
++    public static final String PROPERTY = "persist.sys.recents_style";
++
++    /** SystemUI's Oreo recents activity (the legacy recents build declares it). */
++    public static final ComponentName SYSTEMUI_RECENTS = new ComponentName(
++            "com.android.systemui", "com.android.systemui.recents.RecentsActivity");
++
++    private RecentsStyle() {}
++
++    /** Whether the installed SystemUI has its own (legacy) recents. */
++    public static boolean hasSystemUiRecents(Context context) {
++        try {
++            context.getPackageManager().getActivityInfo(SYSTEMUI_RECENTS,
++                    PackageManager.MATCH_SYSTEM_ONLY | PackageManager.MATCH_DIRECT_BOOT_AWARE
++                            | PackageManager.MATCH_DIRECT_BOOT_UNAWARE);
++            return true;
++        } catch (PackageManager.NameNotFoundException e) {
++            return false;
++        }
++    }
++
++    /** The chosen style, defaulting to SystemUI's when SystemUI has them. */
++    public static int get(Context context) {
++        final boolean has = hasSystemUiRecents(context);
++        final int style = SystemProperties.getInt(PROPERTY, has ? SYSTEMUI : LAUNCHER);
++        return style == SYSTEMUI && has ? SYSTEMUI : LAUNCHER;
++    }
++
++    /** True when SystemUI's Oreo recents are in use (gestures and 2-button need the launcher's). */
++    public static boolean useSystemUiRecents(Context context) {
++        return get(context) == SYSTEMUI;
++    }
++}
+diff --git a/packages/SystemUI/legacy/recents/res/drawable/recents_clear_all_button_bg.xml b/packages/SystemUI/legacy/recents/res/drawable/recents_clear_all_button_bg.xml
+new file mode 100644
+index 00000000000..1bc58fed6ea
+--- /dev/null
++++ b/packages/SystemUI/legacy/recents/res/drawable/recents_clear_all_button_bg.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<ripple xmlns:android="http://schemas.android.com/apk/res/android"
++    android:color="#40ffffff">
++    <item>
++        <shape android:shape="oval">
++            <solid android:color="?android:attr/colorAccent" />
++        </shape>
++    </item>
++</ripple>
+diff --git a/packages/SystemUI/legacy/recents/res/drawable/recents_ic_clear_all.xml b/packages/SystemUI/legacy/recents/res/drawable/recents_ic_clear_all.xml
+new file mode 100644
+index 00000000000..efd451e797e
+--- /dev/null
++++ b/packages/SystemUI/legacy/recents/res/drawable/recents_ic_clear_all.xml
+@@ -0,0 +1,9 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="#ffffffff"
++        android:pathData="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z" />
++</vector>
+diff --git a/packages/SystemUI/legacy/recents/res/layout/recents.xml b/packages/SystemUI/legacy/recents/res/layout/recents.xml
+index ae89631219f..1e789b25a41 100644
+--- a/packages/SystemUI/legacy/recents/res/layout/recents.xml
++++ b/packages/SystemUI/legacy/recents/res/layout/recents.xml
+@@ -41,4 +41,8 @@
+         android:layout_gravity="center_horizontal|bottom"
+         android:scaleType="fitXY"
+         android:src="@drawable/recents_lower_gradient" />
++
++    <!-- RR: memory bar and clear-all button -->
++    <include layout="@layout/recents_membar" />
++    <include layout="@layout/recents_clear_all_button" />
+ </FrameLayout>
+diff --git a/packages/SystemUI/legacy/recents/res/layout/recents_clear_all_button.xml b/packages/SystemUI/legacy/recents/res/layout/recents_clear_all_button.xml
+new file mode 100644
+index 00000000000..1808a0bf6b3
+--- /dev/null
++++ b/packages/SystemUI/legacy/recents/res/layout/recents_clear_all_button.xml
+@@ -0,0 +1,14 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- RR: floating clear-all button for the Oreo recents; placed by RecentsView -->
++<ImageButton
++    xmlns:android="http://schemas.android.com/apk/res/android"
++    android:id="@+id/recents_clear_all_button"
++    android:layout_width="@dimen/recents_clear_all_button_size"
++    android:layout_height="@dimen/recents_clear_all_button_size"
++    android:background="@drawable/recents_clear_all_button_bg"
++    android:elevation="@dimen/recents_clear_all_button_elevation"
++    android:src="@drawable/recents_ic_clear_all"
++    android:tint="@android:color/white"
++    android:scaleType="center"
++    android:contentDescription="@string/recents_stack_action_button_label"
++    android:visibility="gone" />
+diff --git a/packages/SystemUI/legacy/recents/res/layout/recents_membar.xml b/packages/SystemUI/legacy/recents/res/layout/recents_membar.xml
+new file mode 100644
+index 00000000000..a9b0b6ac3fd
+--- /dev/null
++++ b/packages/SystemUI/legacy/recents/res/layout/recents_membar.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- RR: memory bar for the Oreo recents; placed by RecentsView -->
++<com.android.systemui.recents.views.MemoryBarView
++    xmlns:android="http://schemas.android.com/apk/res/android"
++    android:id="@+id/recents_membar"
++    android:layout_width="match_parent"
++    android:layout_height="@dimen/recents_membar_height"
++    android:layout_gravity="top"
++    android:visibility="gone" />
+diff --git a/packages/SystemUI/legacy/recents/res/values/rr_recents.xml b/packages/SystemUI/legacy/recents/res/values/rr_recents.xml
+new file mode 100644
+index 00000000000..0263aa205ce
+--- /dev/null
++++ b/packages/SystemUI/legacy/recents/res/values/rr_recents.xml
+@@ -0,0 +1,17 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <!-- RR: Oreo recents clear-all button and memory bar -->
++    <dimen name="recents_clear_all_button_size">54dp</dimen>
++    <dimen name="recents_clear_all_button_elevation">8dp</dimen>
++    <dimen name="recents_clear_all_button_margin">32dp</dimen>
++    <dimen name="recents_membar_height">21dp</dimen>
++    <dimen name="recents_membar_side_margin">10dp</dimen>
++    <dimen name="recents_membar_gap">3dp</dimen>
++    <dimen name="recents_membar_text_padding">4dp</dimen>
++    <dimen name="recents_membar_text_size">14sp</dimen>
++    <!-- Added to the space above the cards when the Clear all text always shows there -->
++    <dimen name="recents_clear_all_text_extra_space">12dp</dimen>
++    <!-- %1$s an amount of memory -->
++    <string name="recents_memory_used">%1$s used</string>
++    <string name="recents_memory_free">%1$s free</string>
++</resources>
+diff --git a/packages/SystemUI/legacy/recents/src/com/android/systemui/recents/RecentsConfiguration.java b/packages/SystemUI/legacy/recents/src/com/android/systemui/recents/RecentsConfiguration.java
+index ee53734d175..36f0d1543ae 100644
+--- a/packages/SystemUI/legacy/recents/src/com/android/systemui/recents/RecentsConfiguration.java
++++ b/packages/SystemUI/legacy/recents/src/com/android/systemui/recents/RecentsConfiguration.java
+@@ -22,6 +22,8 @@ import android.content.res.Configuration;
+ import android.content.res.Resources;
+ 
+ import android.os.SystemProperties;
++import android.os.UserHandle;
++import android.provider.Settings;
+ 
+ import com.android.systemui.R;
+ import com.android.systemui.recents.misc.SystemServicesProxy;
+@@ -92,7 +94,16 @@ public class RecentsConfiguration {
+         svelteLevel = res.getInteger(R.integer.recents_svelte_level);
+         isGridEnabled = SystemProperties.getBoolean("ro.recents.grid", false);
+         isLowRamDevice = ActivityManager.isLowRamDeviceStatic();
+-        dragToSplitEnabled = !isLowRamDevice;
++        // RR: the layout can be picked (0 stack of cards, 1 grid, 2 Android Go); read once,
++        // so a change needs a SystemUI restart. Unset keeps the device's own layout.
++        switch (Settings.System.getIntForUser(mAppContext.getContentResolver(),
++                Settings.System.RECENTS_LAYOUT_STYLE, -1, UserHandle.USER_CURRENT)) {
++            case 0: isGridEnabled = false; isLowRamDevice = false; break;
++            case 1: isGridEnabled = true; isLowRamDevice = false; break;
++            case 2: isGridEnabled = false; isLowRamDevice = true; break;
++        }
++        // Split screen by dragging stays available unless the device really is low on RAM
++        dragToSplitEnabled = !ActivityManager.isLowRamDeviceStatic();
+ 
+         float screenDensity = context.getResources().getDisplayMetrics().density;
+         smallestWidth = ssp.getDeviceSmallestWidth();
+diff --git a/packages/SystemUI/legacy/recents/src/com/android/systemui/recents/views/MemoryBarView.java b/packages/SystemUI/legacy/recents/src/com/android/systemui/recents/views/MemoryBarView.java
+new file mode 100644
+index 00000000000..e0ccf4a659e
+--- /dev/null
++++ b/packages/SystemUI/legacy/recents/src/com/android/systemui/recents/views/MemoryBarView.java
+@@ -0,0 +1,75 @@
++package com.android.systemui.recents.views;
++
++import android.app.ActivityManager;
++import android.content.Context;
++import android.graphics.Canvas;
++import android.graphics.Paint;
++import android.graphics.Typeface;
++import android.text.format.Formatter;
++import android.util.AttributeSet;
++import android.view.View;
++
++import com.android.systemui.R;
++
++/**
++ * RR: the memory bar of the Oreo recents, as older ROMs drew it: a thick bar filled with the used
++ * memory, "2.7 GB used" at its start and "1.2 GB free" at its end.
++ */
++public class MemoryBarView extends View {
++
++    private final Paint mBarPaint = new Paint();
++    private final Paint mTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
++    private final int mTextPadding;
++    private int mUsedColor;
++    private int mFreeColor;
++    private float mUsedFraction;
++    private String mUsedText = "";
++    private String mFreeText = "";
++
++    public MemoryBarView(Context context, AttributeSet attrs) {
++        super(context, attrs);
++        mTextPadding = getResources().getDimensionPixelSize(R.dimen.recents_membar_text_padding);
++        mTextPaint.setTextSize(getResources().getDimension(R.dimen.recents_membar_text_size));
++        mTextPaint.setTypeface(Typeface.create(getResources().getString(
++                com.android.internal.R.string.config_bodyFontFamily), Typeface.NORMAL));
++    }
++
++    void setColors(int used, int free, int text) {
++        mUsedColor = used;
++        mFreeColor = free;
++        mTextPaint.setColor(text);
++        invalidate();
++    }
++
++    void update() {
++        ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
++        getContext().getSystemService(ActivityManager.class).getMemoryInfo(info);
++        final long used = info.totalMem - info.availMem;
++        mUsedFraction = info.totalMem > 0 ? (float) used / info.totalMem : 0f;
++        mUsedText = getResources().getString(R.string.recents_memory_used,
++                Formatter.formatShortFileSize(getContext(), used));
++        mFreeText = getResources().getString(R.string.recents_memory_free,
++                Formatter.formatShortFileSize(getContext(), info.availMem));
++        setContentDescription(mUsedText + ", " + mFreeText);
++        invalidate();
++    }
++
++    @Override
++    protected void onDraw(Canvas canvas) {
++        final int w = getWidth();
++        final int h = getHeight();
++        final boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
++        final float split = rtl ? w * (1f - mUsedFraction) : w * mUsedFraction;
++        // Two rects side by side, so translucent colours don't add up
++        mBarPaint.setColor(rtl ? mFreeColor : mUsedColor);
++        canvas.drawRect(0, 0, split, h, mBarPaint);
++        mBarPaint.setColor(rtl ? mUsedColor : mFreeColor);
++        canvas.drawRect(split, 0, w, h, mBarPaint);
++
++        final float baseline = (h - mTextPaint.descent() - mTextPaint.ascent()) / 2f;
++        mTextPaint.setTextAlign(Paint.Align.LEFT);
++        canvas.drawText(rtl ? mFreeText : mUsedText, mTextPadding, baseline, mTextPaint);
++        mTextPaint.setTextAlign(Paint.Align.RIGHT);
++        canvas.drawText(rtl ? mUsedText : mFreeText, w - mTextPadding, baseline, mTextPaint);
++    }
++}
+diff --git a/packages/SystemUI/legacy/recents/src/com/android/systemui/recents/views/RecentsView.java b/packages/SystemUI/legacy/recents/src/com/android/systemui/recents/views/RecentsView.java
+index e60ffba435f..515790943d4 100644
+--- a/packages/SystemUI/legacy/recents/src/com/android/systemui/recents/views/RecentsView.java
++++ b/packages/SystemUI/legacy/recents/src/com/android/systemui/recents/views/RecentsView.java
+@@ -24,8 +24,15 @@ import android.animation.ValueAnimator;
+ import android.animation.ValueAnimator.AnimatorUpdateListener;
+ import android.annotation.Nullable;
+ import android.app.ActivityOptions;
++import android.content.ContentResolver;
+ import android.content.Context;
++import android.database.ContentObserver;
++import android.net.Uri;
++import android.os.UserHandle;
++import android.provider.Settings;
++import android.view.Gravity;
+ import android.content.res.ColorStateList;
++import android.content.res.Resources;
+ import android.graphics.Canvas;
+ import android.graphics.Color;
+ import android.graphics.Point;
+@@ -128,6 +135,30 @@ public class RecentsView extends FrameLayout {
+ 
+     private boolean mAwaitingFirstLayout = true;
+ 
++    // RR: floating clear-all button and free memory bar (they live in the activity layout)
++    private static final int CLEAR_ALL_BOTTOM_RIGHT = 3;
++    private View mClearAllButton;
++    private MemoryBarView mMemBar;
++    private boolean mShowClearAll;
++    private int mClearAllLocation = CLEAR_ALL_BOTTOM_RIGHT;
++    private boolean mShowMemBar;
++    private boolean mMemBarBottom;
++    private boolean mClearAllTextBottom;
++    // Read by TaskStackView, which decides when the Clear all text shows
++    static boolean sClearAllTextAlways;
++    // Extra space TaskStackLayoutAlgorithm keeps above the cards: for the memory bar, and for the
++    // Clear all text when it always shows there
++    static int sMemBarTopSpace;
++    static int sClearAllTopSpace;
++    private boolean mHasTasks;
++    private final ContentObserver mRrSettingsObserver = new ContentObserver(new Handler()) {
++        @Override
++        public void onChange(boolean selfChange, Uri uri) {
++            readRrSettings();
++        }
++    };
++    private final Runnable mUpdateMemory = this::updateMemoryStatus;
++
+     @ViewDebug.ExportedProperty(category="recents")
+     Rect mSystemInsets = new Rect();
+     private int mDividerSize;
+@@ -213,6 +244,7 @@ public class RecentsView extends FrameLayout {
+                 mStackActionButton.setShadowLayer(mStackButtonShadowRadius,
+                         mStackButtonShadowDistance.x, mStackButtonShadowDistance.y,
+                         mStackButtonShadowColor);
++
+             }
+         }
+ 
+@@ -280,6 +312,8 @@ public class RecentsView extends FrameLayout {
+         } else {
+             showEmptyView(R.string.recents_empty_message);
+         }
++        mHasTasks = stack.getTaskCount() > 0;
++        updateRrViews();
+     }
+ 
+     /**
+@@ -405,6 +439,28 @@ public class RecentsView extends FrameLayout {
+         EventBus.getDefault().register(this, RecentsActivity.EVENT_BUS_PRIORITY + 1);
+         EventBus.getDefault().register(mTouchHandler, RecentsActivity.EVENT_BUS_PRIORITY + 2);
+         super.onAttachedToWindow();
++
++        View parent = (View) getParent();
++        mClearAllButton = parent.findViewById(R.id.recents_clear_all_button);
++        mMemBar = parent.findViewById(R.id.recents_membar);
++        if (mClearAllButton != null) {
++            mClearAllButton.setOnClickListener(v ->
++                    EventBus.getDefault().send(new DismissAllTaskViewsEvent()));
++        }
++        ContentResolver resolver = mContext.getContentResolver();
++        for (String key : new String[] { Settings.System.SHOW_CLEAR_ALL_RECENTS,
++                Settings.System.RECENTS_CLEAR_ALL_LOCATION,
++                Settings.System.SYSTEMUI_RECENTS_MEM_DISPLAY,
++                Settings.System.RECENTS_MEMBAR_BOTTOM,
++                Settings.System.RECENTS_MEMBAR_USED_COLOR,
++                Settings.System.RECENTS_MEMBAR_FREE_COLOR,
++                Settings.System.RECENTS_MEMBAR_TEXT_COLOR,
++                Settings.System.RECENTS_CLEAR_ALL_TEXT_ALWAYS,
++                Settings.System.RECENTS_CLEAR_ALL_TEXT_BOTTOM }) {
++            resolver.registerContentObserver(Settings.System.getUriFor(key), false,
++                    mRrSettingsObserver, UserHandle.USER_ALL);
++        }
++        readRrSettings();
+     }
+ 
+     @Override
+@@ -412,6 +468,116 @@ public class RecentsView extends FrameLayout {
+         super.onDetachedFromWindow();
+         EventBus.getDefault().unregister(this);
+         EventBus.getDefault().unregister(mTouchHandler);
++        mContext.getContentResolver().unregisterContentObserver(mRrSettingsObserver);
++        mHandler.removeCallbacks(mUpdateMemory);
++    }
++
++    private void readRrSettings() {
++        ContentResolver resolver = mContext.getContentResolver();
++        mShowClearAll = Settings.System.getIntForUser(resolver,
++                Settings.System.SHOW_CLEAR_ALL_RECENTS, 1, UserHandle.USER_CURRENT) != 0;
++        mClearAllLocation = Settings.System.getIntForUser(resolver,
++                Settings.System.RECENTS_CLEAR_ALL_LOCATION, CLEAR_ALL_BOTTOM_RIGHT,
++                UserHandle.USER_CURRENT);
++        mShowMemBar = Settings.System.getIntForUser(resolver,
++                Settings.System.SYSTEMUI_RECENTS_MEM_DISPLAY, 0, UserHandle.USER_CURRENT) != 0;
++        mMemBarBottom = Settings.System.getIntForUser(resolver,
++                Settings.System.RECENTS_MEMBAR_BOTTOM, 0, UserHandle.USER_CURRENT) != 0;
++        if (mMemBar != null) {
++            mMemBar.setColors(
++                    Settings.System.getIntForUser(resolver,
++                            Settings.System.RECENTS_MEMBAR_USED_COLOR, 0xffffffff,
++                            UserHandle.USER_CURRENT),
++                    Settings.System.getIntForUser(resolver,
++                            Settings.System.RECENTS_MEMBAR_FREE_COLOR, 0xff888888,
++                            UserHandle.USER_CURRENT),
++                    Settings.System.getIntForUser(resolver,
++                            Settings.System.RECENTS_MEMBAR_TEXT_COLOR, 0xff000000,
++                            UserHandle.USER_CURRENT));
++        }
++        sClearAllTextAlways = Settings.System.getIntForUser(resolver,
++                Settings.System.RECENTS_CLEAR_ALL_TEXT_ALWAYS, 0, UserHandle.USER_CURRENT) != 0;
++        mClearAllTextBottom = Settings.System.getIntForUser(resolver,
++                Settings.System.RECENTS_CLEAR_ALL_TEXT_BOTTOM, 0, UserHandle.USER_CURRENT) != 0;
++        Resources res = getResources();
++        sMemBarTopSpace = mShowMemBar && !mMemBarBottom
++                ? res.getDimensionPixelSize(R.dimen.recents_membar_height)
++                        + res.getDimensionPixelSize(R.dimen.recents_membar_gap) : 0;
++        sClearAllTopSpace = sClearAllTextAlways && !mShowClearAll && !mClearAllTextBottom
++                ? res.getDimensionPixelSize(R.dimen.recents_clear_all_text_extra_space) : 0;
++        if (mShowClearAll) {
++            // The floating button replaces the stock one above the stack
++            hideStackActionButton(0, false /* translate */);
++        } else if (sClearAllTextAlways && mHasTasks) {
++            showStackActionButton(0, false /* translate */);
++        }
++        requestLayout();
++        updateRrViews();
++    }
++
++    /** Places and shows or hides the clear-all button and the memory bar. */
++    private void updateRrViews() {
++        if (mClearAllButton != null) {
++            if (mShowClearAll && mHasTasks) {
++                FrameLayout.LayoutParams lp =
++                        (FrameLayout.LayoutParams) mClearAllButton.getLayoutParams();
++                int margin = getResources().getDimensionPixelSize(
++                        R.dimen.recents_clear_all_button_margin);
++                boolean top = mClearAllLocation <= 2;
++                int horizontal;
++                switch (mClearAllLocation % 3) {
++                    case 1: horizontal = Gravity.LEFT; break;
++                    case 2: horizontal = Gravity.CENTER_HORIZONTAL; break;
++                    default: horizontal = Gravity.RIGHT; break;
++                }
++                lp.gravity = (top ? Gravity.TOP : Gravity.BOTTOM) | horizontal;
++                lp.leftMargin = margin + mSystemInsets.left;
++                lp.rightMargin = margin + mSystemInsets.right;
++                // Clear the status bar (and the memory bar) at the top, the nav bar (and the
++                // memory bar) below
++                lp.topMargin = mSystemInsets.top + margin * 2;
++                lp.bottomMargin = mSystemInsets.bottom + margin + bottomMemBarSpace();
++                mClearAllButton.setLayoutParams(lp);
++                mClearAllButton.setVisibility(View.VISIBLE);
++            } else {
++                mClearAllButton.setVisibility(View.GONE);
++            }
++        }
++        if (mMemBar != null) {
++            if (mShowMemBar) {
++                // Right under the status bar, or right above the nav bar
++                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mMemBar.getLayoutParams();
++                final int side = getResources().getDimensionPixelSize(
++                        R.dimen.recents_membar_side_margin);
++                final int gap = getResources().getDimensionPixelSize(R.dimen.recents_membar_gap);
++                lp.gravity = mMemBarBottom ? Gravity.BOTTOM : Gravity.TOP;
++                lp.setMargins(side + mSystemInsets.left, mSystemInsets.top + gap,
++                        side + mSystemInsets.right, mSystemInsets.bottom + gap);
++                mMemBar.setLayoutParams(lp);
++                mMemBar.setVisibility(View.VISIBLE);
++                updateMemoryStatus();
++            } else {
++                mMemBar.setVisibility(View.GONE);
++            }
++        }
++    }
++
++    /** Room the memory bar takes at the bottom, for what sits above it there. */
++    private int bottomMemBarSpace() {
++        return !mShowMemBar || !mMemBarBottom ? 0
++                : getResources().getDimensionPixelSize(R.dimen.recents_membar_height)
++                        + getResources().getDimensionPixelSize(R.dimen.recents_membar_gap);
++    }
++
++    /** The Clear all text sits at the bottom (Android Go layout, or picked in settings). */
++    private boolean stackButtonAtBottom() {
++        return LegacyRecentsImpl.getConfiguration().isLowRamDevice || mClearAllTextBottom;
++    }
++
++    private void updateMemoryStatus() {
++        if (mMemBar != null && mMemBar.getVisibility() == View.VISIBLE) {
++            mMemBar.update();
++        }
+     }
+ 
+     /**
+@@ -497,6 +663,7 @@ public class RecentsView extends FrameLayout {
+     public WindowInsets onApplyWindowInsets(WindowInsets insets) {
+         mSystemInsets.set(insets.getSystemWindowInsetsAsRect());
+         mTaskStackView.setSystemInsets(mSystemInsets);
++        updateRrViews();
+         requestLayout();
+         return insets;
+     }
+@@ -712,6 +879,9 @@ public class RecentsView extends FrameLayout {
+             // Animate the background away only if we are dismissing Recents to home
+             animateBackgroundScrim(0f, DEFAULT_UPDATE_SCRIM_DURATION);
+         }
++        // RR: the freed memory shows up once the dismissed apps are gone
++        mHandler.removeCallbacks(mUpdateMemory);
++        mHandler.postDelayed(mUpdateMemory, 500);
+     }
+ 
+     public final void onBusEvent(ShowStackActionButtonEvent event) {
+@@ -734,13 +904,17 @@ public class RecentsView extends FrameLayout {
+      * Shows the stack action button.
+      */
+     private void showStackActionButton(final int duration, final boolean translate) {
++        if (mShowClearAll) {
++            // RR: the floating clear-all button is shown instead
++            return;
++        }
+         final ReferenceCountedTrigger postAnimationTrigger = new ReferenceCountedTrigger();
+         if (mStackActionButton.getVisibility() == View.INVISIBLE) {
+             mStackActionButton.setVisibility(View.VISIBLE);
+             mStackActionButton.setAlpha(0f);
+             if (translate) {
+                 mStackActionButton.setTranslationY(mStackActionButton.getMeasuredHeight() *
+-                        (LegacyRecentsImpl.getConfiguration().isLowRamDevice ? 1 : -0.25f));
++                        (stackButtonAtBottom() ? 1 : -0.25f));
+             } else {
+                 mStackActionButton.setTranslationY(0f);
+             }
+@@ -779,7 +953,7 @@ public class RecentsView extends FrameLayout {
+         if (mStackActionButton.getVisibility() == View.VISIBLE) {
+             if (translate) {
+                 mStackActionButton.animate().translationY(mStackActionButton.getMeasuredHeight()
+-                        * (LegacyRecentsImpl.getConfiguration().isLowRamDevice ? 1 : -0.25f));
++                        * (stackButtonAtBottom() ? 1 : -0.25f));
+             }
+             mStackActionButton.animate()
+                     .alpha(0f)
+@@ -894,20 +1068,32 @@ public class RecentsView extends FrameLayout {
+     Rect getStackActionButtonBoundsFromStackLayout() {
+         Rect actionButtonRect = new Rect(
+                 mTaskStackView.mLayoutAlgorithm.getStackActionButtonRect());
+-        int left, top;
+-        if (LegacyRecentsImpl.getConfiguration().isLowRamDevice) {
++        final int width = mStackActionButton.getMeasuredWidth();
++        final int height = mStackActionButton.getMeasuredHeight();
++        // Its text ends where the cards end
++        int left = isLayoutRtl()
++                ? actionButtonRect.left - mStackActionButton.getPaddingLeft()
++                : actionButtonRect.right + mStackActionButton.getPaddingRight() - width;
++        int top;
++        if (stackButtonAtBottom()) {
+             Rect windowRect = LegacyRecentsImpl.getSystemServices().getWindowRect();
+-            int spaceLeft = windowRect.width() - mSystemInsets.left - mSystemInsets.right;
+-            left = (spaceLeft - mStackActionButton.getMeasuredWidth()) / 2 + mSystemInsets.left;
+-            top = windowRect.height() - (mStackActionButton.getMeasuredHeight()
+-                    + mSystemInsets.bottom + mStackActionButton.getPaddingBottom() / 2);
++            if (!mClearAllTextBottom) {
++                int spaceLeft = windowRect.width() - mSystemInsets.left - mSystemInsets.right;
++                left = (spaceLeft - width) / 2 + mSystemInsets.left;
++            }
++            top = windowRect.height() - (height + mSystemInsets.bottom
++                    + mStackActionButton.getPaddingBottom() / 2) - bottomMemBarSpace();
+         } else {
+-            left = isLayoutRtl()
+-                ? actionButtonRect.left - mStackActionButton.getPaddingLeft()
+-                : actionButtonRect.right + mStackActionButton.getPaddingRight()
+-                        - mStackActionButton.getMeasuredWidth();
+-            top = actionButtonRect.top +
+-                (actionButtonRect.height() - mStackActionButton.getMeasuredHeight()) / 2;
++            top = actionButtonRect.top + (actionButtonRect.height() - height) / 2;
++            // RR: always showing, so centred in the space above the cards instead of over them
++            int cardsTop = mTaskStackView.mLayoutAlgorithm.mStackRect.top;
++            if (sClearAllTopSpace > 0 && !mTaskStackView.useGridLayout()) {
++                top = (actionButtonRect.top + cardsTop - height) / 2;
++            }
++            if (sMemBarTopSpace > 0) {
++                top = Math.max(top, mSystemInsets.top + sMemBarTopSpace
++                        - mStackActionButton.getPaddingTop());
++            }
+         }
+         actionButtonRect.set(left, top, left + mStackActionButton.getMeasuredWidth(),
+                 top + mStackActionButton.getMeasuredHeight());
+diff --git a/packages/SystemUI/legacy/recents/src/com/android/systemui/recents/views/TaskStackLayoutAlgorithm.java b/packages/SystemUI/legacy/recents/src/com/android/systemui/recents/views/TaskStackLayoutAlgorithm.java
+index 58a3f12c465..afa8af25548 100644
+--- a/packages/SystemUI/legacy/recents/src/com/android/systemui/recents/views/TaskStackLayoutAlgorithm.java
++++ b/packages/SystemUI/legacy/recents/src/com/android/systemui/recents/views/TaskStackLayoutAlgorithm.java
+@@ -389,7 +389,9 @@ public class TaskStackLayoutAlgorithm {
+         // Compute the stack bounds
+         mStackBottomOffset = mSystemInsets.bottom + bottomMargin;
+         mStackRect.set(taskStackBounds);
+-        mStackRect.top += topMargin;
++        // RR: room for the memory bar, and for the Clear all text when it always shows
++        topMargin += RecentsView.sClearAllTopSpace;
++        mStackRect.top += topMargin + RecentsView.sMemBarTopSpace;
+ 
+         // The stack action button will take the full un-padded header space above the stack
+         mStackActionButtonRect.set(mStackRect.left, mStackRect.top - topMargin,
+diff --git a/packages/SystemUI/legacy/recents/src/com/android/systemui/recents/views/TaskStackView.java b/packages/SystemUI/legacy/recents/src/com/android/systemui/recents/views/TaskStackView.java
+index b89218c81a9..e77a0826a47 100644
+--- a/packages/SystemUI/legacy/recents/src/com/android/systemui/recents/views/TaskStackView.java
++++ b/packages/SystemUI/legacy/recents/src/com/android/systemui/recents/views/TaskStackView.java
+@@ -1644,8 +1644,9 @@ public class TaskStackView extends FrameLayout implements TaskStack.TaskStackCal
+             relayoutTaskViewsOnNextFrame(animation);
+         }
+ 
+-        // In grid layout, the stack action button always remains visible.
+-        if (mEnterAnimationComplete && !useGridLayout()) {
++        // In grid layout, the stack action button always remains visible (RR: and when the
++        // Clear all text is set to always show)
++        if (mEnterAnimationComplete && !useGridLayout() && !RecentsView.sClearAllTextAlways) {
+             if (LegacyRecentsImpl.getConfiguration().isLowRamDevice) {
+                 // Show stack button when user drags down to show older tasks on low ram devices
+                 if (mStack.getTaskCount() > 0 && !mStackActionButtonVisible
+@@ -2195,6 +2196,13 @@ public class TaskStackView extends FrameLayout implements TaskStack.TaskStackCal
+     }
+ 
+     private void updateStackActionButtonVisibility() {
++        if (RecentsView.sClearAllTextAlways) {
++            // RR: always showing while there are apps
++            EventBus.getDefault().send(mStack.getTaskCount() > 0
++                    ? new ShowStackActionButtonEvent(false /* translate */)
++                    : new HideStackActionButtonEvent());
++            return;
++        }
+         if (LegacyRecentsImpl.getConfiguration().isLowRamDevice) {
+             return;
+         }
+diff --git a/packages/SystemUI/src/com/android/systemui/recents/OverviewProxyService.java b/packages/SystemUI/src/com/android/systemui/recents/OverviewProxyService.java
+index 16f0b15be24..495a1b4fe8a 100644
+--- a/packages/SystemUI/src/com/android/systemui/recents/OverviewProxyService.java
++++ b/packages/SystemUI/src/com/android/systemui/recents/OverviewProxyService.java
+@@ -761,7 +761,10 @@ public class OverviewProxyService implements CallbackController<OverviewProxyLis
+     }
+ 
+     private void updateEnabledState() {
+-        mIsEnabled = mContext.getPackageManager().resolveServiceAsUser(mQuickStepIntent,
++        // RR: with SystemUI's own (Oreo) recents, recents and the navigation bar stay with
++        // SystemUI; the launcher's recents service is not used
++        mIsEnabled = !com.android.internal.util.rr.RecentsStyle.useSystemUiRecents(mContext)
++                && mContext.getPackageManager().resolveServiceAsUser(mQuickStepIntent,
+                 MATCH_SYSTEM_ONLY,
+                 ActivityManagerWrapper.getInstance().getCurrentUserId()) != null;
+     }
+diff --git a/packages/SystemUI/src/com/android/systemui/recents/Recents.java b/packages/SystemUI/src/com/android/systemui/recents/Recents.java
+index 731119a71d0..0fe7e83ffca 100644
+--- a/packages/SystemUI/src/com/android/systemui/recents/Recents.java
++++ b/packages/SystemUI/src/com/android/systemui/recents/Recents.java
+@@ -169,7 +169,12 @@ public class Recents extends SystemUI implements CommandQueue.Callbacks, TunerSe
+         } else {
+             if (mDefaultImpl == null) {
+                 newCreated = true;
+-                final String clsName = mContext.getString(R.string.config_recentsComponent);
++                // RR: the build's recents (legacy ones in SystemUIWithLegacyRecents) only when
++                // chosen; otherwise the launcher's, through the overview proxy
++                final String clsName =
++                        com.android.internal.util.rr.RecentsStyle.useSystemUiRecents(mContext)
++                        ? mContext.getString(R.string.config_recentsComponent)
++                        : OverviewProxyRecentsImpl.class.getName();
+                 if (clsName == null || clsName.length() == 0) {
+                     throw new RuntimeException("No recents component configured", null);
+                 }
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationModeController.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationModeController.java
+index b65d1e3651f..fa10fef2fc0 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationModeController.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationModeController.java
+@@ -271,6 +271,13 @@ public class NavigationModeController implements Dumpable {
+     public void updateCurrentInteractionMode(boolean notify) {
+         mCurrentUserContext = getCurrentUserContext();
+         int mode = getCurrentInteractionMode(mCurrentUserContext);
++        if (mode != NAV_BAR_MODE_3BUTTON
++                && com.android.internal.util.rr.RecentsStyle.useSystemUiRecents(mContext)) {
++            // RR: gestures and 2-button navigation are the launcher's recents; SystemUI's
++            // Oreo recents need the 3 buttons. Switching the overlay calls us back.
++            Log.i(TAG, "SystemUI recents in use, switching to 3-button navigation");
++            setModeOverlay(NAV_BAR_MODE_3BUTTON_OVERLAY, USER_CURRENT);
++        }
+         mMode = mode;
+         mUiOffloadThread.submit(() -> {
+             Settings.Secure.putString(mCurrentUserContext.getContentResolver(),
+diff --git a/services/core/java/com/android/server/wm/RecentTasks.java b/services/core/java/com/android/server/wm/RecentTasks.java
+index 0d803c97536..32f056deec7 100644
+--- a/services/core/java/com/android/server/wm/RecentTasks.java
++++ b/services/core/java/com/android/server/wm/RecentTasks.java
+@@ -358,8 +358,11 @@ class RecentTasks {
+      * any dependent services (like SystemUI) is started.
+      */
+     void loadRecentsComponent(Resources res) {
+-        final String rawRecentsComponent = res.getString(
+-                com.android.internal.R.string.config_recentsComponentName);
++        // RR: SystemUI's own (Oreo) recents when chosen and present, else the launcher's
++        final String rawRecentsComponent =
++                com.android.internal.util.rr.RecentsStyle.useSystemUiRecents(mService.mContext)
++                ? com.android.internal.util.rr.RecentsStyle.SYSTEMUI_RECENTS.flattenToString()
++                : res.getString(com.android.internal.R.string.config_recentsComponentName);
+         if (TextUtils.isEmpty(rawRecentsComponent)) {
+             return;
+         }

@@ -38,7 +38,6 @@ Both manifest sets hold the same files except for microG:
 |---|---|
 | `roomservice.xml` | the device, kernel and vendor repos, XperiaModules (XperiaParts and the shared Sony code), Cromite, and this repo |
 | `clang-update-17.1.xml` | newer clang (r383902b1, r416183b1) next to the stock one, for the kernels |
-| `legacyrecents.xml` | `vendor/extra`: SystemUI with the vertical legacy recents |
 | `removal_manifest.xml` | drops the macOS prebuilts |
 | `microg.xml` (17.1) / `microg-pin.xml` (RR-Q) | microG `vendor/partner_gms` pinned to `0594cee`; newer revisions don't boot on Android 10 |
 
@@ -177,6 +176,11 @@ bash build-lineage/applyPatches.sh
 
 `--clean` runs `git reset --hard` and `git clean` in every repo a patch touches. Commit or save
 any of your own changes in those repos first.
+
+Trees set up before the Oreo recents moved into SystemUI itself still have
+`.repo/local_manifests/legacyrecents.xml` (`vendor/extra`). Delete it before syncing: SystemUI
+has the Oreo recents built in now, and `vendor/extra` would swap in an older SystemUI build
+with a stale permissions file.
 
 ## Credits
 

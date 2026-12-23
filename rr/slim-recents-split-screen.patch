@@ -1,0 +1,134 @@
+# PWD: frameworks/opt/slimrecent
+#
+# Split screen from Slim recents. Long-pressing recents (with the "Split screen" key action)
+# did nothing: splitPrimaryTask was a stub. It now docks the running app and opens the panel to
+# pick the other one. Docking from the panel (a card's split button, or dragging cards) left
+# the docked app full screen: the divider only sizes it to half once a recents activity reports
+# the docked task and its first draw, which the Oreo recents do and this panel did not. Now it
+# tells the divider itself.
+
+diff --git a/src/com/android/systemui/slimrecent/RecentController.java b/src/com/android/systemui/slimrecent/RecentController.java
+index a936b42..014ab08 100644
+--- a/src/com/android/systemui/slimrecent/RecentController.java
++++ b/src/com/android/systemui/slimrecent/RecentController.java
+@@ -25,6 +25,7 @@ import android.app.ActivityManager;
+ import android.app.ActivityManagerNative;
+ import android.app.ActivityManager.MemoryInfo;
+ import android.app.ActivityOptions;
++import android.app.ActivityTaskManager;
+ import android.app.IActivityManager;
+ import android.app.KeyguardManager;
+ import android.animation.Animator;
+@@ -100,6 +101,7 @@ import com.android.systemui.shared.system.ActivityManagerWrapper;
+ import com.android.systemui.shared.system.ActivityOptionsCompat;
+ import com.android.systemui.slimrecent.icons.IconsHandler;
+ import com.android.systemui.SysUiServiceProvider;
++import com.android.systemui.stackdivider.Divider;
+ import com.android.systemui.statusbar.phone.StatusBar;
+ 
+ import static com.android.systemui.statusbar.phone.StatusBar.SYSTEM_DIALOG_REASON_RECENT_APPS;
+@@ -506,43 +508,70 @@ public class RecentController implements RecentPanelView.OnExitListener,
+     @Override
+     public boolean splitPrimaryTask(int stackCreateMode, Rect initialBounds,
+                                     int metricsDockAction) {
+-        /* TODO
+-        SystemServicesProxy ssp = SystemServicesProxy.getInstance(mContext);
++        // RR: dock the running app (long press on recents), then let the user pick the
++        // other app from this panel
+         ActivityManager.RunningTaskInfo runningTask =
+                 ActivityManagerWrapper.getInstance().getRunningTask();
+-        if (runningTask == null) {
++        if (runningTask == null
++                || ActivityManagerWrapper.getInstance().isScreenPinningActive()) {
+             return false;
+         }
+         final int activityType = runningTask.configuration.windowConfiguration.getActivityType();
+-        boolean screenPinningActive = ActivityManagerWrapper.getInstance().isScreenPinningActive();
+-        boolean isRunningTaskInHomeOrRecentsStack =
+-                activityType == ACTIVITY_TYPE_HOME || activityType == ACTIVITY_TYPE_RECENTS;
+-        if (isRunningTaskInHomeOrRecentsStack || screenPinningActive) {
++        if (activityType == ACTIVITY_TYPE_HOME || activityType == ACTIVITY_TYPE_RECENTS) {
+             return false;
+         }
+-        int createMode = ActivityManager.SPLIT_SCREEN_CREATE_MODE_TOP_OR_LEFT;
+-        Point realSize = new Point();
+-        mContext.getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY)
+-                .getRealSize(realSize);
+-        boolean isLandscape = mContext.getResources().getConfiguration().orientation ==
+-                Configuration.ORIENTATION_LANDSCAPE;
+-        // dock the stack to half the screen
+-        Rect initialBounds = new Rect(0, 0, isLandscape ? (int)(realSize.x/2) : realSize.x,
+-                isLandscape ? realSize.y : (int)(realSize.y/2));
+-        if (ssp.setTaskWindowingModeSplitScreenPrimary(runningTask.id, createMode, initialBounds)) {
+-            if (!isShowing()) {
+-                showRecents();
++        if (!runningTask.supportsSplitScreenMultiWindow) {
++            android.widget.Toast.makeText(mContext,
++                    com.android.systemui.R.string.dock_non_resizeble_failed_to_dock_text,
++                    android.widget.Toast.LENGTH_SHORT).show();
++            return false;
++        }
++        if (initialBounds == null) {
++            Point realSize = new Point();
++            mContext.getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY)
++                    .getRealSize(realSize);
++            initialBounds = new Rect(0, 0, realSize.x, realSize.y);
++        }
++        try {
++            // showRecents false: the system's recents activity is the launcher's or SystemUI's
++            // Oreo one, not this panel; home fills the other half until an app is picked
++            if (!ActivityTaskManager.getService().setTaskWindowingModeSplitScreenPrimary(
++                    runningTask.id, stackCreateMode, true /* toTop */, false /* animate */,
++                    initialBounds, false /* showRecents */)) {
++                return false;
+             }
+-            return true;
++        } catch (RemoteException e) {
++            Log.w(TAG, "Could not dock task " + runningTask.id, e);
++            return false;
+         }
+-        */
+-        return false;
++        notifyDividerDocked();
++        if (!isShowing()) {
++            showRecents();
++        }
++        return true;
++    }
++
++    /**
++     * After docking, the divider sizes the docked app to half the screen once a recents
++     * activity tells it it has docked a task and drawn. This panel is no activity, so tell it
++     * ourselves, as the Oreo recents do (DockedTopTaskEvent, then the first draw).
++     */
++    protected void notifyDividerDocked() {
++        final Divider divider = SysUiServiceProvider.getComponent(mContext, Divider.class);
++        if (divider == null) {
++            return;
++        }
++        mHandler.post(() -> {
++            divider.onDockedTopTask();
++            mHandler.post(divider::onRecentsDrawn);
++        });
+     }
+ 
+     protected void startTaskinMultiWindow(int id) {
+         final ActivityOptions options =
+                 ActivityOptionsCompat.makeSplitScreenOptions(true/*dockTopLeft*/);
+         if (ActivityManagerWrapper.getInstance().startActivityFromRecents(id, options)) {
++            notifyDividerDocked();
+             openLastApptoBottom();
+         }
+    }
+diff --git a/src/com/android/systemui/slimrecent/RecentPanelView.java b/src/com/android/systemui/slimrecent/RecentPanelView.java
+index 348aec7..ccbffec 100644
+--- a/src/com/android/systemui/slimrecent/RecentPanelView.java
++++ b/src/com/android/systemui/slimrecent/RecentPanelView.java
+@@ -491,6 +491,7 @@ public class RecentPanelView {
+                             int newTaskid = card.task.persistentTaskId;
+                             mIam.startActivityFromRecents((finalPos > initPos)
+                                     ? taskid : newTaskid, options.toBundle());
++                            mController.notifyDividerDocked();
+                             /*after we docked our main app, on the other side of the screen we
+                             open the app we dragged the main app over*/
+                             try {

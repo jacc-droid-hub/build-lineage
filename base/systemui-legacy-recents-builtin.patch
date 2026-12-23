@@ -1,0 +1,38 @@
+# PWD: frameworks/base
+#
+# Build the Oreo (legacy) recents into SystemUI itself, so they no longer need the
+# SystemUIWithLegacyRecents build from vendor/extra (legacyrecents.xml). Lineage 17.1 then
+# uses them as before; RR-Q offers them next to the launcher's recents
+# (rr/recents-style-framework). The old module stays defined but is no longer installed.
+
+diff --git a/packages/SystemUI/Android.bp b/packages/SystemUI/Android.bp
+index d17fe0ac339..4682cb361ae 100644
+--- a/packages/SystemUI/Android.bp
++++ b/packages/SystemUI/Android.bp
+@@ -145,7 +145,16 @@ android_app {
+     static_libs: [
+         "SystemUI-core",
+     ],
+-    resource_dirs: [],
++    // The Oreo (legacy) recents are built in, so SystemUI can offer them next to the
++    // launcher's; they used to need a separate SystemUIWithLegacyRecents build
++    srcs: [
++        "legacy/recents/src/**/*.java",
++        "legacy/recents/src/**/I*.aidl",
++    ],
++    resource_dirs: [
++        "legacy/recents/res",
++    ],
++    manifest: "legacy/recents/AndroidManifest.xml",
+ 
+     platform_apis: true,
+     product_specific: true,
+@@ -153,7 +162,7 @@ android_app {
+     privileged: true,
+ 
+     optimize: {
+-        proguard_flags_files: ["proguard.flags"],
++        proguard_flags_files: ["proguard.flags", "legacy/recents/proguard.flags"],
+     },
+ 
+     libs: [

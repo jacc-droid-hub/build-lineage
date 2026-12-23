@@ -1,0 +1,332 @@
+# PWD: packages/apps/Settings
+#
+# Settings half of rr/recents-style-framework: in Resurrection settings > Recents, the recents
+# style choice (launcher's or SystemUI's; offers a reboot, since it is read at boot) and an Oreo
+# recents category (layout, floating clear-all button and its position, Clear all text always
+# shown / at the bottom, memory bar with its colours and position), shown only when SystemUI has
+# its own recents and enabled only while they are in use. System navigation greys out gestures
+# and 2-button navigation while SystemUI's recents are in use.
+
+diff --git a/res/values/rr_recents_style_strings.xml b/res/values/rr_recents_style_strings.xml
+new file mode 100644
+index 0000000000..ebd60986f3
+--- /dev/null
++++ b/res/values/rr_recents_style_strings.xml
+@@ -0,0 +1,78 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <!-- Recents style: the launcher's (Android 10) or SystemUI's own (Oreo) -->
++    <string name="recents_style_category">Recents style</string>
++    <string name="recents_style_title">Recents</string>
++    <string name="recents_style_launcher">Launcher (Android 10)</string>
++    <string name="recents_style_systemui">SystemUI (Oreo)</string>
++    <string name="recents_style_reboot_title">Reboot needed</string>
++    <string name="recents_style_reboot_message">The new recents are used after a reboot. Gesture and 2-button navigation need the launcher\'s recents, so SystemUI\'s switch the navigation bar to 3 buttons.</string>
++    <string name="recents_style_reboot_now">Reboot now</string>
++    <string name="recents_style_reboot_later">Later</string>
++    <string name="recents_style_needs_launcher">Needs the launcher\'s recents (Recents style in Resurrection settings)</string>
++
++    <!-- Oreo recents options -->
++    <string name="oreo_recents_category">Oreo recents</string>
++    <string name="oreo_recents_category_off_summary">Only with SystemUI recents</string>
++    <string name="show_clear_all_recents_button_title">Floating clear all button</string>
++    <string name="show_clear_all_recents_button_summary">A round button in place of the Clear all text above the apps</string>
++    <string name="recents_clear_all_location_title">Clear all location</string>
++    <string name="recents_clear_all_location_top_right">Top right</string>
++    <string name="recents_clear_all_location_top_left">Top left</string>
++    <string name="recents_clear_all_location_top_center">Top center</string>
++    <string name="recents_clear_all_location_bottom_right">Bottom right</string>
++    <string name="recents_clear_all_location_bottom_left">Bottom left</string>
++    <string name="recents_clear_all_location_bottom_center">Bottom center</string>
++    <string name="recents_show_membar_title">Memory bar</string>
++    <string name="recents_show_membar_summary">A bar with used and free memory under the status bar</string>
++    <string name="recents_clear_all_text_always_title">Always show Clear all</string>
++    <string name="recents_clear_all_text_always_summary">Keep the Clear all text showing, not only when scrolled to the newest apps. Without the floating button</string>
++    <string name="recents_clear_all_text_bottom_title">Clear all at the bottom</string>
++    <string name="recents_clear_all_text_bottom_summary">Put the Clear all text at the bottom instead of above the apps. Without the floating button</string>
++    <string name="recents_membar_used_color_title">Used memory colour</string>
++    <string name="recents_membar_free_color_title">Free memory colour</string>
++    <string name="recents_membar_text_color_title">Memory bar text colour</string>
++    <string name="recents_membar_bottom_title">Memory bar at the bottom</string>
++    <string name="recents_membar_bottom_summary">Put the memory bar at the bottom instead of the top</string>
++    <string name="recents_layout_style_title">Layout</string>
++    <string name="recents_layout_stack">Stack of cards</string>
++    <string name="recents_layout_grid">Grid</string>
++    <string name="recents_layout_go">Android Go</string>
++
++    <string-array name="recents_style_entries" translatable="false">
++        <item>@string/recents_style_launcher</item>
++        <item>@string/recents_style_systemui</item>
++    </string-array>
++    <string-array name="recents_style_values" translatable="false">
++        <item>0</item>
++        <item>1</item>
++    </string-array>
++
++    <string-array name="recents_clear_all_location_entries" translatable="false">
++        <item>@string/recents_clear_all_location_top_right</item>
++        <item>@string/recents_clear_all_location_top_left</item>
++        <item>@string/recents_clear_all_location_top_center</item>
++        <item>@string/recents_clear_all_location_bottom_right</item>
++        <item>@string/recents_clear_all_location_bottom_left</item>
++        <item>@string/recents_clear_all_location_bottom_center</item>
++    </string-array>
++    <string-array name="recents_clear_all_location_values" translatable="false">
++        <item>0</item>
++        <item>1</item>
++        <item>2</item>
++        <item>3</item>
++        <item>4</item>
++        <item>5</item>
++    </string-array>
++
++    <string-array name="recents_layout_style_entries" translatable="false">
++        <item>@string/recents_layout_stack</item>
++        <item>@string/recents_layout_grid</item>
++        <item>@string/recents_layout_go</item>
++    </string-array>
++    <string-array name="recents_layout_style_values" translatable="false">
++        <item>0</item>
++        <item>1</item>
++        <item>2</item>
++    </string-array>
++</resources>
+diff --git a/res/xml/rr_recents.xml b/res/xml/rr_recents.xml
+index 21b5e83ccc..15e6d00ab5 100644
+--- a/res/xml/rr_recents.xml
++++ b/res/xml/rr_recents.xml
+@@ -27,6 +27,91 @@
+         android:key="animation"
+         android:layout="@layout/rr_recents_animation" />
+ 
++    <PreferenceCategory
++        android:key="recents_style_category"
++        android:title="@string/recents_style_category">
++
++        <ListPreference
++            android:key="recents_style"
++            android:title="@string/recents_style_title"
++            android:entries="@array/recents_style_entries"
++            android:entryValues="@array/recents_style_values"
++            android:persistent="false" />
++
++    </PreferenceCategory>
++
++    <PreferenceCategory
++        android:key="recents_ui_oreo_recents_category"
++        android:title="@string/oreo_recents_category">
++
++        <com.android.settings.rr.Preferences.SystemSettingListPreference
++            android:key="recents_layout_style"
++            android:title="@string/recents_layout_style_title"
++            android:entries="@array/recents_layout_style_entries"
++            android:entryValues="@array/recents_layout_style_values"
++            android:summary="%s"
++            android:defaultValue="0" />
++
++        <com.android.settings.rr.Preferences.SystemSettingSwitchPreference
++            android:key="show_clear_all_recents"
++            android:title="@string/show_clear_all_recents_button_title"
++            android:summary="@string/show_clear_all_recents_button_summary"
++            android:defaultValue="true" />
++
++        <com.android.settings.rr.Preferences.SystemSettingListPreference
++            android:key="recents_clear_all_location"
++            android:title="@string/recents_clear_all_location_title"
++            android:entries="@array/recents_clear_all_location_entries"
++            android:entryValues="@array/recents_clear_all_location_values"
++            android:summary="%s"
++            android:defaultValue="3"
++            android:dependency="show_clear_all_recents" />
++
++        <com.android.settings.rr.Preferences.SystemSettingSwitchPreference
++            android:key="recents_clear_all_text_always"
++            android:title="@string/recents_clear_all_text_always_title"
++            android:summary="@string/recents_clear_all_text_always_summary"
++            android:defaultValue="false" />
++
++        <com.android.settings.rr.Preferences.SystemSettingSwitchPreference
++            android:key="recents_clear_all_text_bottom"
++            android:title="@string/recents_clear_all_text_bottom_title"
++            android:summary="@string/recents_clear_all_text_bottom_summary"
++            android:defaultValue="false" />
++
++        <com.android.settings.rr.Preferences.SystemSettingSwitchPreference
++            android:key="systemui_recents_mem_display"
++            android:title="@string/recents_show_membar_title"
++            android:summary="@string/recents_show_membar_summary"
++            android:defaultValue="false" />
++
++        <com.android.settings.rr.Preferences.SystemSettingColorPickerPreference
++            android:key="recents_membar_used_color"
++            android:title="@string/recents_membar_used_color_title"
++            android:defaultValue="0xffffffff"
++            android:dependency="systemui_recents_mem_display" />
++
++        <com.android.settings.rr.Preferences.SystemSettingColorPickerPreference
++            android:key="recents_membar_free_color"
++            android:title="@string/recents_membar_free_color_title"
++            android:defaultValue="0xff888888"
++            android:dependency="systemui_recents_mem_display" />
++
++        <com.android.settings.rr.Preferences.SystemSettingColorPickerPreference
++            android:key="recents_membar_text_color"
++            android:title="@string/recents_membar_text_color_title"
++            android:defaultValue="0xff000000"
++            android:dependency="systemui_recents_mem_display" />
++
++        <com.android.settings.rr.Preferences.SystemSettingSwitchPreference
++            android:key="recents_membar_bottom"
++            android:title="@string/recents_membar_bottom_title"
++            android:summary="@string/recents_membar_bottom_summary"
++            android:defaultValue="false"
++            android:dependency="systemui_recents_mem_display" />
++
++    </PreferenceCategory>
++
+     <PreferenceCategory
+         android:key="alternative_recents_category"
+         android:title="@string/alternative_recents_category">
+diff --git a/src/com/android/settings/gestures/SystemNavigationGestureSettings.java b/src/com/android/settings/gestures/SystemNavigationGestureSettings.java
+index 6203981811..40a33880ed 100644
+--- a/src/com/android/settings/gestures/SystemNavigationGestureSettings.java
++++ b/src/com/android/settings/gestures/SystemNavigationGestureSettings.java
+@@ -178,20 +178,25 @@ public class SystemNavigationGestureSettings extends RadioButtonPickerFragment {
+     protected List<? extends CandidateInfo> getCandidates() {
+         final Context c = getContext();
+         List<CandidateInfoExtra> candidates = new ArrayList<>();
++        // RR: SystemUI's Oreo recents only work with the 3 buttons
++        final boolean launcherRecents =
++                !com.android.internal.util.rr.RecentsStyle.useSystemUiRecents(c);
+ 
+         if (SystemNavigationPreferenceController.isOverlayPackageAvailable(c,
+                 NAV_BAR_MODE_GESTURAL_OVERLAY)) {
+             candidates.add(new CandidateInfoExtra(
+                     c.getText(R.string.edge_to_edge_navigation_title),
+-                    c.getText(R.string.edge_to_edge_navigation_summary),
+-                    KEY_SYSTEM_NAV_GESTURAL, true /* enabled */));
++                    launcherRecents ? c.getText(R.string.edge_to_edge_navigation_summary)
++                            : c.getText(R.string.recents_style_needs_launcher),
++                    KEY_SYSTEM_NAV_GESTURAL, launcherRecents /* enabled */));
+         }
+         if (SystemNavigationPreferenceController.isOverlayPackageAvailable(c,
+                 NAV_BAR_MODE_2BUTTON_OVERLAY)) {
+             candidates.add(new CandidateInfoExtra(
+                     c.getText(R.string.swipe_up_to_switch_apps_title),
+-                    c.getText(R.string.swipe_up_to_switch_apps_summary),
+-                    KEY_SYSTEM_NAV_2BUTTONS, true /* enabled */));
++                    launcherRecents ? c.getText(R.string.swipe_up_to_switch_apps_summary)
++                            : c.getText(R.string.recents_style_needs_launcher),
++                    KEY_SYSTEM_NAV_2BUTTONS, launcherRecents /* enabled */));
+         }
+         if (SystemNavigationPreferenceController.isOverlayPackageAvailable(c,
+                 NAV_BAR_MODE_3BUTTON_OVERLAY)) {
+diff --git a/src/com/android/settings/rr/RecentsSettings.java b/src/com/android/settings/rr/RecentsSettings.java
+index ce2439105f..a04b76a264 100644
+--- a/src/com/android/settings/rr/RecentsSettings.java
++++ b/src/com/android/settings/rr/RecentsSettings.java
+@@ -14,6 +14,12 @@
+ package com.android.settings.rr;
+ 
+ import android.app.Activity;
++import android.app.AlertDialog;
++import android.os.PowerManager;
++import android.os.SystemProperties;
++import androidx.preference.ListPreference;
++import androidx.preference.PreferenceCategory;
++import com.android.internal.util.rr.RecentsStyle;
+ import android.content.Context;
+ import android.content.Intent;
+ import android.content.Context;
+@@ -52,7 +58,14 @@ public class RecentsSettings extends SettingsPreferenceFragment implements
+ 
+    private SystemSettingMasterSwitchPreference mSlimRecents;
+    private static final String SLIM_RECENTS_KEY = "use_slim_recents";
++   private static final String RECENTS_STYLE_KEY = "recents_style";
++   private static final String RECENTS_LAYOUT_STYLE_KEY = "recents_layout_style";
++   private static final String SHOW_CLEAR_ALL_KEY = "show_clear_all_recents";
++   private static final String CLEAR_ALL_TEXT_ALWAYS_KEY = "recents_clear_all_text_always";
++   private static final String CLEAR_ALL_TEXT_BOTTOM_KEY = "recents_clear_all_text_bottom";
+    private Context mContext;
++   private ListPreference mRecentsStyle;
++   private PreferenceCategory mOreoRecentsCategory;
+ 
+     @Override
+     public void onCreate(Bundle savedInstanceState) {
+@@ -60,6 +73,7 @@ public class RecentsSettings extends SettingsPreferenceFragment implements
+         addPreferencesFromResource(R.xml.rr_recents);
+         mContext = getActivity();
+         mSlimRecents = (SystemSettingMasterSwitchPreference) findPreference(SLIM_RECENTS_KEY);
++        setupRecentsStyle();
+         int backKeyLongPress = getResources().getInteger(
+                 com.android.internal.R.integer.config_longPressOnBackKeyBehavior);
+         int backKeyDoubleTap = getResources().getInteger(
+@@ -132,8 +146,68 @@ public class RecentsSettings extends SettingsPreferenceFragment implements
+      public void onResume() {
+          super.onResume();
+      }
++    /** Recents style (launcher or SystemUI) and the Oreo recents options. */
++    private void setupRecentsStyle() {
++        mRecentsStyle = (ListPreference) findPreference(RECENTS_STYLE_KEY);
++        mOreoRecentsCategory =
++                (PreferenceCategory) findPreference("recents_ui_oreo_recents_category");
++        if (!RecentsStyle.hasSystemUiRecents(mContext)) {
++            // This SystemUI has no recents of its own
++            removePreference("recents_style_category");
++            removePreference("recents_ui_oreo_recents_category");
++            mRecentsStyle = null;
++            return;
++        }
++        mRecentsStyle.setValue(String.valueOf(RecentsStyle.get(mContext)));
++        mRecentsStyle.setSummary(mRecentsStyle.getEntry());
++        mRecentsStyle.setOnPreferenceChangeListener(this);
++        findPreference(RECENTS_LAYOUT_STYLE_KEY).setOnPreferenceChangeListener(this);
++        // The Clear all text options are for when the floating button is off
++        Preference fab = findPreference(SHOW_CLEAR_ALL_KEY);
++        fab.setOnPreferenceChangeListener(this);
++        updateClearAllTextPrefs(((androidx.preference.TwoStatePreference) fab).isChecked());
++        updateOreoRecentsCategory(RecentsStyle.get(mContext));
++    }
++
++    private void updateClearAllTextPrefs(boolean fab) {
++        findPreference(CLEAR_ALL_TEXT_ALWAYS_KEY).setEnabled(!fab);
++        findPreference(CLEAR_ALL_TEXT_BOTTOM_KEY).setEnabled(!fab);
++    }
++
++    private void updateOreoRecentsCategory(int style) {
++        final boolean oreo = style == RecentsStyle.SYSTEMUI;
++        mOreoRecentsCategory.setEnabled(oreo);
++        mOreoRecentsCategory.setSummary(oreo ? null
++                : getString(R.string.oreo_recents_category_off_summary));
++    }
++
+     @Override
+     public boolean onPreferenceChange(Preference preference, Object newValue) {
++        if (preference == mRecentsStyle) {
++            final int style = Integer.parseInt((String) newValue);
++            if (style == RecentsStyle.get(mContext)) {
++                return true;
++            }
++            SystemProperties.set(RecentsStyle.PROPERTY, String.valueOf(style));
++            mRecentsStyle.setValue((String) newValue);
++            mRecentsStyle.setSummary(mRecentsStyle.getEntry());
++            updateOreoRecentsCategory(style);
++            new AlertDialog.Builder(mContext)
++                    .setTitle(R.string.recents_style_reboot_title)
++                    .setMessage(R.string.recents_style_reboot_message)
++                    .setPositiveButton(R.string.recents_style_reboot_now, (d, w) ->
++                            mContext.getSystemService(PowerManager.class).reboot(null))
++                    .setNegativeButton(R.string.recents_style_reboot_later, null)
++                    .show();
++            return false; // value set above
++        } else if (SHOW_CLEAR_ALL_KEY.equals(preference.getKey())) {
++            updateClearAllTextPrefs((Boolean) newValue);
++            return true;
++        } else if (RECENTS_LAYOUT_STYLE_KEY.equals(preference.getKey())) {
++            // Read once when SystemUI starts
++            com.android.settings.rr.utils.RRUtils.showSystemUiRestartDialog(mContext);
++            return true;
++        }
+         return false;
+     }
+ 
