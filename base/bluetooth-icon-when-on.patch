@@ -1,0 +1,34 @@
+# PWD: frameworks/base
+#
+# Shows a Bluetooth icon in the status bar whenever Bluetooth is on. The icon with the dots still means
+# connected.
+
+diff --git a/packages/SystemUI/res/drawable/stat_sys_data_bluetooth.xml b/packages/SystemUI/res/drawable/stat_sys_data_bluetooth.xml
+new file mode 100644
+index 00000000000..46da9c9fc6f
+--- /dev/null
++++ b/packages/SystemUI/res/drawable/stat_sys_data_bluetooth.xml
+@@ -0,0 +1,9 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="17dp"
++    android:height="17dp"
++    android:viewportWidth="24.0"
++    android:viewportHeight="24.0">
++    <path
++        android:fillColor="@android:color/white"
++        android:pathData="M17.71,7.71L12,2h-1v7.59L6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 11,14.41L11,22h1l5.71,-5.71 -4.3,-4.29 4.3,-4.29zM13,5.83l1.88,1.88L13,9.59L13,5.83zM14.88,16.29L13,18.17v-3.76l1.88,1.88z"/>
++</vector>
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarPolicy.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarPolicy.java
+index 8e3b0243fea..154412a9abb 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarPolicy.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarPolicy.java
+@@ -433,6 +433,9 @@ public class PhoneStatusBarPolicy
+                 contentDescription = mContext.getString(
+                         R.string.accessibility_bluetooth_connected);
+                 bluetoothVisible = mBluetooth.isBluetoothEnabled();
++            } else if (mBluetooth.isBluetoothEnabled()) {
++                iconId = R.drawable.stat_sys_data_bluetooth;
++                bluetoothVisible = true;
+             }
+         }
+ 

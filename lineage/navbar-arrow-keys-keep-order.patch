@@ -1,0 +1,16 @@
+# PWD: frameworks/base
+#
+# The keyboard arrow keys in the navigation bar keep their order when the button layout is inverted.
+
+diff --git a/packages/SystemUI/res/layout/navigation_layout.xml b/packages/SystemUI/res/layout/navigation_layout.xml
+index 2fb4fcd3df1..cca5b53a5ed 100644
+--- a/packages/SystemUI/res/layout/navigation_layout.xml
++++ b/packages/SystemUI/res/layout/navigation_layout.xml
+@@ -52,6 +52,7 @@
+ 
+         <FrameLayout
+             android:id="@+id/dpad_group"
++            android:layoutDirection="locale"
+             android:layout_width="match_parent"
+             android:layout_height="match_parent"
+             android:clipChildren="false" />

@@ -1,0 +1,382 @@
+# PWD: lineage-sdk
+#
+# More battery light colors:
+# - Charging shows the speed (can be turned off): dim when slow, full at 1 A into the battery, then
+#   towards the fast charging color, reached at 3 A.
+# - Nearly full: charging at 90% and up.
+# - Charge limit reached: solid. Uses the charge limit of XperiaParts.
+# - Plugged in, not charging for another reason such as heat: blinks.
+# - Plugged in, losing charge: blinks. Uses the battery current, because a weak charger or cable still
+#   reports "charging".
+# The kernel has to report current_now as positive while charging and negative while discharging.
+
+diff --git a/api/lineage_current.txt b/api/lineage_current.txt
+index 370e7f17..c593a7bb 100644
+--- a/api/lineage_current.txt
++++ b/api/lineage_current.txt
+@@ -787,10 +787,16 @@ package lineageos.providers {
+     field public static final java.lang.String BACK_WAKE_SCREEN = "back_wake_screen";
+     field public static final java.lang.String BATTERY_LIGHT_BRIGHTNESS_LEVEL = "battery_light_brightness_level";
+     field public static final java.lang.String BATTERY_LIGHT_BRIGHTNESS_LEVEL_ZEN = "battery_light_brightness_level_zen";
++    field public static final java.lang.String BATTERY_LIGHT_CHARGE_LIMIT_COLOR = "battery_light_charge_limit_color";
++    field public static final java.lang.String BATTERY_LIGHT_CHARGE_SPEED = "battery_light_charge_speed";
++    field public static final java.lang.String BATTERY_LIGHT_DISCHARGING_COLOR = "battery_light_discharging_color";
+     field public static final java.lang.String BATTERY_LIGHT_ENABLED = "battery_light_enabled";
++    field public static final java.lang.String BATTERY_LIGHT_FAST_COLOR = "battery_light_fast_color";
+     field public static final java.lang.String BATTERY_LIGHT_FULL_COLOR = "battery_light_full_color";
++    field public static final java.lang.String BATTERY_LIGHT_HIGH_COLOR = "battery_light_high_color";
+     field public static final java.lang.String BATTERY_LIGHT_LOW_COLOR = "battery_light_low_color";
+     field public static final java.lang.String BATTERY_LIGHT_MEDIUM_COLOR = "battery_light_medium_color";
++    field public static final java.lang.String BATTERY_LIGHT_NOT_CHARGING_COLOR = "battery_light_not_charging_color";
+     field public static final java.lang.String BATTERY_LIGHT_PULSE = "battery_light_pulse";
+     field public static final java.lang.String BERRY_CURRENT_ACCENT = "berry_current_accent";
+     field public static final java.lang.String BERRY_DARK_OVERLAY = "berry_dark_overlay";
+diff --git a/sdk/src/java/lineageos/providers/LineageSettings.java b/sdk/src/java/lineageos/providers/LineageSettings.java
+index 3d3bd07b..c6729ed0 100644
+--- a/sdk/src/java/lineageos/providers/LineageSettings.java
++++ b/sdk/src/java/lineageos/providers/LineageSettings.java
+@@ -1350,6 +1350,62 @@ public final class LineageSettings {
+         public static final Validator BATTERY_LIGHT_MEDIUM_COLOR_VALIDATOR =
+                 sColorValidator;
+ 
++        /**
++         * What color to use for the battery LED while charging - nearly full
++         */
++        public static final String BATTERY_LIGHT_HIGH_COLOR = "battery_light_high_color";
++
++        /** @hide */
++        public static final Validator BATTERY_LIGHT_HIGH_COLOR_VALIDATOR =
++                sColorValidator;
++
++        /**
++         * What color to use for the battery LED while plugged in, but discharging
++         */
++        public static final String BATTERY_LIGHT_DISCHARGING_COLOR = "battery_light_discharging_color";
++
++        /** @hide */
++        public static final Validator BATTERY_LIGHT_DISCHARGING_COLOR_VALIDATOR =
++                sColorValidator;
++
++        /**
++         * What color to use for the battery LED while plugged in, but not charging
++         */
++        public static final String BATTERY_LIGHT_NOT_CHARGING_COLOR = "battery_light_not_charging_color";
++
++        /** @hide */
++        public static final Validator BATTERY_LIGHT_NOT_CHARGING_COLOR_VALIDATOR =
++                sColorValidator;
++
++        /**
++         * What color to use for the battery LED while plugged in and the charge limit is reached
++         */
++        public static final String BATTERY_LIGHT_CHARGE_LIMIT_COLOR = "battery_light_charge_limit_color";
++
++        /** @hide */
++        public static final Validator BATTERY_LIGHT_CHARGE_LIMIT_COLOR_VALIDATOR =
++                sColorValidator;
++
++        /**
++         * What color to use for the battery LED while charging fast. Slower
++         * charging mixes it with the medium color.
++         */
++        public static final String BATTERY_LIGHT_FAST_COLOR = "battery_light_fast_color";
++
++        /** @hide */
++        public static final Validator BATTERY_LIGHT_FAST_COLOR_VALIDATOR =
++                sColorValidator;
++
++        /**
++         * Whether the battery LED shows the charging speed: dim when slow, towards the fast charging
++         * color when fast. The value is boolean (1 or 0).
++         */
++        public static final String BATTERY_LIGHT_CHARGE_SPEED = "battery_light_charge_speed";
++
++        /** @hide */
++        public static final Validator BATTERY_LIGHT_CHARGE_SPEED_VALIDATOR =
++                sBooleanValidator;
++
+         /**
+          * What color to use for the battery LED while charging - full
+          */
+@@ -2182,6 +2238,12 @@ public final class LineageSettings {
+                 LineageSettings.System.BATTERY_LIGHT_LOW_COLOR,
+                 LineageSettings.System.BATTERY_LIGHT_MEDIUM_COLOR,
+                 LineageSettings.System.BATTERY_LIGHT_FULL_COLOR,
++                LineageSettings.System.BATTERY_LIGHT_HIGH_COLOR,
++                LineageSettings.System.BATTERY_LIGHT_DISCHARGING_COLOR,
++                LineageSettings.System.BATTERY_LIGHT_NOT_CHARGING_COLOR,
++                LineageSettings.System.BATTERY_LIGHT_CHARGE_LIMIT_COLOR,
++                LineageSettings.System.BATTERY_LIGHT_FAST_COLOR,
++                LineageSettings.System.BATTERY_LIGHT_CHARGE_SPEED,
+                 LineageSettings.System.ENABLE_MWI_NOTIFICATION,
+                 LineageSettings.System.PROXIMITY_ON_WAKE,
+                 LineageSettings.System.ENABLE_FORWARD_LOOKUP,
+@@ -2321,6 +2383,18 @@ public final class LineageSettings {
+             VALIDATORS.put(BATTERY_LIGHT_LOW_COLOR, BATTERY_LIGHT_LOW_COLOR_VALIDATOR);
+             VALIDATORS.put(BATTERY_LIGHT_MEDIUM_COLOR, BATTERY_LIGHT_MEDIUM_COLOR_VALIDATOR);
+             VALIDATORS.put(BATTERY_LIGHT_FULL_COLOR, BATTERY_LIGHT_FULL_COLOR_VALIDATOR);
++            VALIDATORS.put(BATTERY_LIGHT_HIGH_COLOR,
++                    BATTERY_LIGHT_HIGH_COLOR_VALIDATOR);
++            VALIDATORS.put(BATTERY_LIGHT_DISCHARGING_COLOR,
++                    BATTERY_LIGHT_DISCHARGING_COLOR_VALIDATOR);
++            VALIDATORS.put(BATTERY_LIGHT_NOT_CHARGING_COLOR,
++                    BATTERY_LIGHT_NOT_CHARGING_COLOR_VALIDATOR);
++            VALIDATORS.put(BATTERY_LIGHT_CHARGE_LIMIT_COLOR,
++                    BATTERY_LIGHT_CHARGE_LIMIT_COLOR_VALIDATOR);
++            VALIDATORS.put(BATTERY_LIGHT_FAST_COLOR,
++                    BATTERY_LIGHT_FAST_COLOR_VALIDATOR);
++            VALIDATORS.put(BATTERY_LIGHT_CHARGE_SPEED,
++                    BATTERY_LIGHT_CHARGE_SPEED_VALIDATOR);
+             VALIDATORS.put(ENABLE_MWI_NOTIFICATION, ENABLE_MWI_NOTIFICATION_VALIDATOR);
+             VALIDATORS.put(POWER_MENU_LEGACY, POWER_MENU_LEGACY_VALIDATOR);
+             VALIDATORS.put(PROXIMITY_ON_WAKE, PROXIMITY_ON_WAKE_VALIDATOR);
+diff --git a/sdk/src/java/org/lineageos/internal/notification/LineageBatteryLights.java b/sdk/src/java/org/lineageos/internal/notification/LineageBatteryLights.java
+index 31ad0279..4060190f 100644
+--- a/sdk/src/java/org/lineageos/internal/notification/LineageBatteryLights.java
++++ b/sdk/src/java/org/lineageos/internal/notification/LineageBatteryLights.java
+@@ -26,6 +26,8 @@ import android.content.res.Resources;
+ import android.database.ContentObserver;
+ import android.os.BatteryManager;
+ import android.os.Handler;
++import android.os.SystemClock;
++import android.os.SystemProperties;
+ import android.os.UserHandle;
+ import android.provider.Settings.Global;
+ import android.util.Slog;
+@@ -51,10 +53,37 @@ public final class LineageBatteryLights {
+     private boolean mLedPulseEnabled;
+     private int mBatteryLowARGB;
+     private int mBatteryMediumARGB;
++    private int mBatteryHighARGB;
++    private int mBatteryDischargingARGB;
++    private int mBatteryNotChargingARGB;
++    private int mBatteryChargeLimitARGB;
++    private int mBatteryFastARGB;
++    private boolean mShowChargeSpeed;
+     private int mBatteryFullARGB;
+     private int mBatteryBrightnessLevel;
+     private int mBatteryBrightnessZenLevel;
+ 
++    // Blink times for plugged in but not charging or losing charge
++    private static final int WARNING_ON_MS = 1000;
++    private static final int WARNING_OFF_MS = 1000;
++
++    // XperiaParts' charge limit in percent, or "off". Charging starts again 5% below it.
++    private static final String CHARGE_LIMIT_PROP = "persist.sys.xperiaparts.charge_limit";
++    private static final int CHARGE_LIMIT_RESUME = 5;
++
++    // Charging speed: current into the battery and how bright the charging color is there
++    private static final int[] SPEED_MA = { 100, 450, 1000 };
++    private static final float[] SPEED_BRIGHTNESS = { 0.15f, 0.5f, 1f };
++    // Above the last one, the color changes to the fast charging color until this current
++    private static final int SPEED_FAST_MA = 3000;
++
++    // Discharge current that means the charger can't keep up, and how long it has to last
++    private static final int DRAIN_MIN_MA = 30;
++    private static final int DRAIN_END_MA = 10;
++    private static final long DRAIN_SETTLE_MS = 10 * 1000;
++    private boolean mDraining;
++    private long mDrainChangeTime;
++
+     private final Context mContext;
+ 
+     private NotificationManager mNotificationManager;
+@@ -110,13 +139,88 @@ public final class LineageBatteryLights {
+         return mHasBatteryLed;
+     }
+ 
+-    public void calcLights(LedValues ledValues, int level, int status, boolean low) {
++    /**
++     * With a weak charger or cable the status stays "charging" while the battery discharges, so look
++     * at the current: positive flows into the battery, negative out of it. A new direction has to
++     * last a moment, because the current jumps around when plugging in or under load.
++     */
++    private boolean isDraining(int status, boolean plugged, int currentMa) {
++        if (!plugged || status == BatteryManager.BATTERY_STATUS_FULL) {
++            mDraining = false;
++            mDrainChangeTime = 0;
++            return false;
++        }
++        final boolean draining = currentMa <= (mDraining ? -DRAIN_END_MA : -DRAIN_MIN_MA);
++        if (draining == mDraining) {
++            mDrainChangeTime = 0;
++        } else {
++            final long now = SystemClock.elapsedRealtime();
++            if (mDrainChangeTime == 0) {
++                mDrainChangeTime = now;
++            } else if (now - mDrainChangeTime >= DRAIN_SETTLE_MS) {
++                mDraining = draining;
++                mDrainChangeTime = 0;
++            }
++        }
++        return mDraining;
++    }
++
++    /**
++     * Not charging because of the charge limit, not because of heat or cold
++     */
++    private static boolean isAtChargeLimit(int level, int health) {
++        // "off" and unset give 0
++        final int limit = SystemProperties.getInt(CHARGE_LIMIT_PROP, 0);
++        return limit > 0 && level >= limit - CHARGE_LIMIT_RESUME
++                && health == BatteryManager.BATTERY_HEALTH_GOOD;
++    }
++
++    /**
++     * Charging color for a charging current: dim when slow, towards the fast charging color when fast
++     */
++    private int getSpeedColor(int currentMa) {
++        final int last = SPEED_MA.length - 1;
++        if ((mBatteryMediumARGB & 0xFFFFFF) == 0) {
++            // The user turned the light off for charging
++            return mBatteryMediumARGB;
++        }
++        if (currentMa >= SPEED_MA[last]) {
++            final float fast = Math.min(1f, (float) (currentMa - SPEED_MA[last])
++                    / (SPEED_FAST_MA - SPEED_MA[last]));
++            return mixColors(mBatteryMediumARGB, mBatteryFastARGB, fast);
++        }
++        float brightness = SPEED_BRIGHTNESS[0];
++        for (int i = 0; i < last; i++) {
++            if (currentMa > SPEED_MA[i]) {
++                brightness = SPEED_BRIGHTNESS[i] + (SPEED_BRIGHTNESS[i + 1] - SPEED_BRIGHTNESS[i])
++                        * Math.min(1f, (float) (currentMa - SPEED_MA[i])
++                                / (SPEED_MA[i + 1] - SPEED_MA[i]));
++            }
++        }
++        return mixColors(mBatteryMediumARGB & 0xFF000000, mBatteryMediumARGB, brightness);
++    }
++
++    private static int mixColors(int from, int to, float amount) {
++        int color = 0;
++        for (int shift = 0; shift <= 24; shift += 8) {
++            final int a = (from >> shift) & 0xFF;
++            final int b = (to >> shift) & 0xFF;
++            color |= Math.round(a + (b - a) * amount) << shift;
++        }
++        return color;
++    }
++
++    public void calcLights(LedValues ledValues, int level, int status, boolean low,
++            boolean plugged, int currentMa, int health) {
+         if (DEBUG) {
+             Slog.i(TAG, "calcLights input:"
+                     + " ledValues={ " + ledValues + " }"
+                     + " level=" + level
+                     + " status=" + status
+                     + " low=" + low
++                    + " plugged=" + plugged
++                    + " currentMa=" + currentMa
++                    + " health=" + health
+                     + " mCanAdjustBrightness=" + mCanAdjustBrightness
+                     + " mHALAdjustableBrightness=" + mHALAdjustableBrightness
+                     + " mMultiColorBatteryLed=" + mMultiColorBatteryLed
+@@ -133,6 +237,7 @@ public final class LineageBatteryLights {
+         ledValues.setEnabled(false);
+         ledValues.setColor(0);
+ 
++        final boolean draining = isDraining(status, plugged, currentMa);
+         if (!mLightEnabled) {
+             return;
+         }
+@@ -150,7 +255,22 @@ public final class LineageBatteryLights {
+         }
+         ledValues.setBrightness(brightness);
+ 
+-        if (low) {
++        if (mMultiColorBatteryLed && draining) {
++            // Plugged in, but the battery is discharging.
++            ledValues.setColor(mBatteryDischargingARGB);
++            ledValues.setPulsed(WARNING_ON_MS, WARNING_OFF_MS);
++        } else if (mMultiColorBatteryLed && plugged
++                && status == BatteryManager.BATTERY_STATUS_NOT_CHARGING) {
++            if (isAtChargeLimit(level, health)) {
++                // Plugged in and the charge limit is reached.
++                ledValues.setColor(mBatteryChargeLimitARGB);
++                ledValues.setSolid();
++            } else {
++                // Plugged in, but not charging (too hot...).
++                ledValues.setColor(mBatteryNotChargingARGB);
++                ledValues.setPulsed(WARNING_ON_MS, WARNING_OFF_MS);
++            }
++        } else if (low) {
+             if (status == BatteryManager.BATTERY_STATUS_CHARGING) {
+                 // Battery is charging and low.
+                 ledValues.setColor(mBatteryLowARGB);
+@@ -162,13 +282,18 @@ public final class LineageBatteryLights {
+             }
+         } else if (status == BatteryManager.BATTERY_STATUS_CHARGING
+                 || status == BatteryManager.BATTERY_STATUS_FULL) {
+-            if (status == BatteryManager.BATTERY_STATUS_FULL || level >= 90) {
+-                // Battery is full or charging and nearly full.
++            if (status == BatteryManager.BATTERY_STATUS_FULL) {
++                // Battery is full.
+                 ledValues.setColor(mBatteryFullARGB);
+                 ledValues.setSolid();
++            } else if (level >= 90) {
++                // Battery is charging and nearly full.
++                ledValues.setColor(mBatteryHighARGB);
++                ledValues.setSolid();
+             } else {
+                 // Battery is charging and not nearly full.
+-                ledValues.setColor(mBatteryMediumARGB);
++                ledValues.setColor(mMultiColorBatteryLed && mShowChargeSpeed
++                        ? getSpeedColor(currentMa) : mBatteryMediumARGB);
+                 ledValues.setSolid();
+             }
+         }
+@@ -228,6 +353,24 @@ public final class LineageBatteryLights {
+                 resolver.registerContentObserver(LineageSettings.System.getUriFor(
+                         LineageSettings.System.BATTERY_LIGHT_MEDIUM_COLOR), false, this,
+                         UserHandle.USER_ALL);
++                resolver.registerContentObserver(LineageSettings.System.getUriFor(
++                        LineageSettings.System.BATTERY_LIGHT_HIGH_COLOR), false, this,
++                        UserHandle.USER_ALL);
++                resolver.registerContentObserver(LineageSettings.System.getUriFor(
++                        LineageSettings.System.BATTERY_LIGHT_DISCHARGING_COLOR), false, this,
++                        UserHandle.USER_ALL);
++                resolver.registerContentObserver(LineageSettings.System.getUriFor(
++                        LineageSettings.System.BATTERY_LIGHT_NOT_CHARGING_COLOR), false, this,
++                        UserHandle.USER_ALL);
++                resolver.registerContentObserver(LineageSettings.System.getUriFor(
++                        LineageSettings.System.BATTERY_LIGHT_CHARGE_LIMIT_COLOR), false, this,
++                        UserHandle.USER_ALL);
++                resolver.registerContentObserver(LineageSettings.System.getUriFor(
++                        LineageSettings.System.BATTERY_LIGHT_FAST_COLOR), false, this,
++                        UserHandle.USER_ALL);
++                resolver.registerContentObserver(LineageSettings.System.getUriFor(
++                        LineageSettings.System.BATTERY_LIGHT_CHARGE_SPEED), false, this,
++                        UserHandle.USER_ALL);
+                 resolver.registerContentObserver(LineageSettings.System.getUriFor(
+                         LineageSettings.System.BATTERY_LIGHT_FULL_COLOR), false, this,
+                         UserHandle.USER_ALL);
+@@ -275,6 +418,29 @@ public final class LineageBatteryLights {
+                     LineageSettings.System.BATTERY_LIGHT_MEDIUM_COLOR, res.getInteger(
+                     com.android.internal.R.integer.config_notificationsBatteryMediumARGB),
+                     UserHandle.USER_CURRENT);
++            mBatteryHighARGB = LineageSettings.System.getIntForUser(resolver,
++                    LineageSettings.System.BATTERY_LIGHT_HIGH_COLOR, res.getInteger(
++                    com.android.internal.R.integer.config_notificationsBatteryHighARGB),
++                    UserHandle.USER_CURRENT);
++            mBatteryDischargingARGB = LineageSettings.System.getIntForUser(resolver,
++                    LineageSettings.System.BATTERY_LIGHT_DISCHARGING_COLOR, res.getInteger(
++                    com.android.internal.R.integer.config_notificationsBatteryDischargingARGB),
++                    UserHandle.USER_CURRENT);
++            mBatteryNotChargingARGB = LineageSettings.System.getIntForUser(resolver,
++                    LineageSettings.System.BATTERY_LIGHT_NOT_CHARGING_COLOR, res.getInteger(
++                    com.android.internal.R.integer.config_notificationsBatteryNotChargingARGB),
++                    UserHandle.USER_CURRENT);
++            mBatteryChargeLimitARGB = LineageSettings.System.getIntForUser(resolver,
++                    LineageSettings.System.BATTERY_LIGHT_CHARGE_LIMIT_COLOR, res.getInteger(
++                    com.android.internal.R.integer.config_notificationsBatteryChargeLimitARGB),
++                    UserHandle.USER_CURRENT);
++            mBatteryFastARGB = LineageSettings.System.getIntForUser(resolver,
++                    LineageSettings.System.BATTERY_LIGHT_FAST_COLOR, res.getInteger(
++                    com.android.internal.R.integer.config_notificationsBatteryFastARGB),
++                    UserHandle.USER_CURRENT);
++            mShowChargeSpeed = LineageSettings.System.getIntForUser(resolver,
++                    LineageSettings.System.BATTERY_LIGHT_CHARGE_SPEED,
++                    1, UserHandle.USER_CURRENT) != 0;
+             mBatteryFullARGB = LineageSettings.System.getIntForUser(resolver,
+                     LineageSettings.System.BATTERY_LIGHT_FULL_COLOR, res.getInteger(
+                     com.android.internal.R.integer.config_notificationsBatteryFullARGB),

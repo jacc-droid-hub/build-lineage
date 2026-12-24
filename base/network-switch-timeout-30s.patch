@@ -1,0 +1,17 @@
+# PWD: frameworks/base
+#
+# The wake lock held while switching networks lasts at most 30 s instead of 60 s.
+
+diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
+index 85cb9563cc1..60d490b399c 100644
+--- a/core/res/res/values/config.xml
++++ b/core/res/res/values/config.xml
+@@ -299,7 +299,7 @@
+     </string-array>
+ 
+     <!-- The maximum duration (in milliseconds) we expect a network transition to take -->
+-    <integer name="config_networkTransitionTimeout">60000</integer>
++    <integer name="config_networkTransitionTimeout">30000</integer>
+ 
+     <!-- Whether/how to notify the user on network switches. See LingerMonitor.java. -->
+     <integer translatable="false" name="config_networkNotifySwitchType">0</integer>

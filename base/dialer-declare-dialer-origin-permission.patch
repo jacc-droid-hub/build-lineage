@@ -1,0 +1,23 @@
+# PWD: packages/apps/Dialer
+#
+# Visual voicemail activation only accepts its own broadcasts from senders with
+# com.android.dialer.permission.DIALER_ORIGIN (added by the 2021 security fix "Add a permission to
+# guard receiving intents in StatusSmsFetcher"). Dialer requests the permission but nothing declares
+# it, so the system drops the carrier's reply. Activation then times out after a minute and sends the
+# activation SMS again, up to 5 times after every boot. Declare it as a signature permission.
+#
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 99d3471b5..a608abb5f 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -75,8 +75,9 @@
+   <uses-permission android:name="android.permission.STOP_APP_SWITCHES"/>
+ 
+   <!-- Used for sending PendingIntents to dynamically registered receivers -->
+-  <uses-permission android:name="com.android.dialer.permission.DIALER_ORIGIN"
++  <permission android:name="com.android.dialer.permission.DIALER_ORIGIN"
+     android:protectionLevel="signature" />
++  <uses-permission android:name="com.android.dialer.permission.DIALER_ORIGIN"/>
+ 
+   <!-- Permissions needed for badger count showing on launch icon. -->
+ 

@@ -45,10 +45,14 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `add-network-stack-permission` | `packages/modules/NetworkStack` |
 | `allow-fsck-exfat-read-only-check` | `system/sepolicy` |
 | `allow-whitelisting-of-default-apps` | `packages/apps/Settings` |
+| `battery-usage-counted-charge` | `frameworks/base` |
+| `battery-usage-shares-of-100` | `packages/apps/Settings` |
+| `bluetooth-icon-when-on` | `frameworks/base` |
 | `classic-power-menu-framework` | `frameworks/base` |
 | `classic-power-menu-lineage-sdk` | `lineage-sdk` |
 | `classic-power-menu-lineageparts` | `packages/apps/LineageParts` |
 | `default-video-calling-off` | `frameworks/opt/net/ims` |
+| `dialer-declare-dialer-origin-permission` | `packages/apps/Dialer` |
 | `dont-assume-default-apps-are-whitelisted` | `frameworks/base` |
 | `dont-export-libm-libc-symbols` | `bionic` |
 | `fix_audit2allow` | `external/selinux` |
@@ -103,7 +107,11 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `make-hidl_enum_values-inline` | `system/tools/hidl` |
 | `make-stub-symbols-visible` | `build/soong` |
 | `messaging-fix-null-sim-name-crash` | `packages/apps/Messaging` |
+| `more-battery-light-colors-framework` | `frameworks/base` |
+| `more-battery-light-colors-lineage-sdk` | `lineage-sdk` |
+| `more-battery-light-colors-lineageparts` | `packages/apps/LineageParts` |
 | `netd-fall-back-to-iptables-without-bpf` | `system/netd` |
+| `network-switch-timeout-30s` | `frameworks/base` |
 | `networkstack-non-google-connectivity-check` | `packages/modules/NetworkStack` |
 | `ntp-ask-router-first-then-pool` | `frameworks/base` |
 | `power-menu-emergency-and-lockdown-lineageparts` | `packages/apps/LineageParts` |
@@ -173,6 +181,7 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `hardening-qs-tiles-need-unlock` | `frameworks/base` |
 | `hardening-supl-no-imsi` | `frameworks/base` |
 | `microg-classic-signature-spoofing` | `frameworks/base` |
+| `navbar-arrow-keys-keep-order` | `frameworks/base` |
 | `remove-updater` | `vendor/lineage` |
 | `security-fixes-binder-parcel` | `frameworks/native` |
 | `security-fixes-bluetooth` | `system/bt` |
@@ -187,6 +196,9 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `surfaceflinger-show-refresh-rate-query` | `frameworks/native` |
 | `update-kernel-clang-for-host-cc` | `vendor/lineage` |
 | `vendor-apn-list` | `vendor/lineage` |
+| `wifi-new-mac-every-time-framework` | `frameworks/base` |
+| `wifi-new-mac-every-time-settings` | `packages/apps/Settings` |
+| `wifi-new-mac-every-time-wifi` | `frameworks/opt/net/wifi` |
 
 ## `rr/`
 

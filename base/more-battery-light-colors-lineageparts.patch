@@ -1,0 +1,369 @@
+# PWD: packages/apps/LineageParts
+#
+# More battery light colors:
+# - Charging shows the speed (can be turned off): dim when slow, full at 1 A into the battery, then
+#   towards the fast charging color, reached at 3 A.
+# - Nearly full: charging at 90% and up.
+# - Charge limit reached: solid. Uses the charge limit of XperiaParts.
+# - Plugged in, not charging for another reason such as heat: blinks.
+# - Plugged in, losing charge: blinks. Uses the battery current, because a weak charger or cable still
+#   reports "charging".
+# The kernel has to report current_now as positive while charging and negative while discharging.
+
+diff --git a/res/values-de/strings.xml b/res/values-de/strings.xml
+index 52138b1..0ad8626 100644
+--- a/res/values-de/strings.xml
++++ b/res/values-de/strings.xml
+@@ -47,6 +47,7 @@
+     <string name="dialog_delete_message">Ausgewähltes Element entfernen?</string>
+     <string name="brightness">Helligkeitsstufe</string>
+     <string name="pulse_length_always_on">Immer an</string>
++    <string name="pulse_length_blinking">Blinkt</string>
+     <string name="pulse_length_very_short">Sehr kurz</string>
+     <string name="pulse_length_short">Kurz</string>
+     <string name="pulse_length_normal">Standard</string>
+@@ -65,7 +66,14 @@
+     <string name="battery_light_list_title">Farben</string>
+     <string name="battery_light_low_color_title">Akku schwach</string>
+     <string name="battery_light_medium_color_title">Laden</string>
++    <string name="battery_light_charge_speed_title">Ladegeschwindigkeit anzeigen</string>
++    <string name="battery_light_charge_speed_summary">Dunkler bei langsamem Laden, wechselt bei schnellem Laden zur Farbe für schnelles Laden</string>
++    <string name="battery_light_fast_color_title">Schnelles Laden</string>
++    <string name="battery_light_high_color_title">Fast voll</string>
+     <string name="battery_light_full_color_title">Aufgeladen</string>
++    <string name="battery_light_charge_limit_color_title">Ladelimit erreicht</string>
++    <string name="battery_light_not_charging_color_title">Angeschlossen, lädt nicht</string>
++    <string name="battery_light_discharging_color_title">Angeschlossen, verliert Ladung</string>
+     <string name="notification_light_title">Benachrichtigungs-LED</string>
+     <string name="notification_light_general_title">Allgemein</string>
+     <string name="notification_light_advanced_title">Erweitert</string>
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index f99f127..90b402d 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -63,6 +63,7 @@
+ 
+     <!-- Values for the notification light pulse spinners -->
+     <string name="pulse_length_always_on">Always on</string>
++    <string name="pulse_length_blinking">Blinking</string>
+     <string name="pulse_length_very_short">Very short</string>
+     <string name="pulse_length_short">Short</string>
+     <string name="pulse_length_normal">Normal</string>
+@@ -85,7 +86,14 @@
+     <string name="battery_light_list_title">Colors</string>
+     <string name="battery_light_low_color_title">Battery low</string>
+     <string name="battery_light_medium_color_title">Charging</string>
++    <string name="battery_light_charge_speed_title">Show charging speed</string>
++    <string name="battery_light_charge_speed_summary">Dim when charging slowly, changes to the fast charging color when charging fast</string>
++    <string name="battery_light_fast_color_title">Fast charging</string>
++    <string name="battery_light_high_color_title">Nearly full</string>
+     <string name="battery_light_full_color_title">Fully charged</string>
++    <string name="battery_light_charge_limit_color_title">Charge limit reached</string>
++    <string name="battery_light_not_charging_color_title">Plugged in, not charging</string>
++    <string name="battery_light_discharging_color_title">Plugged in, losing charge</string>
+     <string name="battery_light_brightness_normal" translatable="false">@string/light_brightness_normal</string>
+     <string name="battery_light_brightness_zen" translatable="false">@string/light_brightness_zen</string>
+ 
+diff --git a/res/xml/battery_light_settings.xml b/res/xml/battery_light_settings.xml
+index eb2b671..a14391b 100644
+--- a/res/xml/battery_light_settings.xml
++++ b/res/xml/battery_light_settings.xml
+@@ -33,6 +33,13 @@
+             android:defaultValue="@bool/def_battery_light_pulse"
+             android:dependency="battery_light_enabled" />
+ 
++        <lineageos.preference.LineageSystemSettingSwitchPreference
++            android:key="battery_light_charge_speed"
++            android:title="@string/battery_light_charge_speed_title"
++            android:summary="@string/battery_light_charge_speed_summary"
++            android:defaultValue="true"
++            android:dependency="battery_light_enabled" />
++
+     </PreferenceCategory>
+ 
+     <PreferenceCategory
+@@ -50,11 +57,36 @@
+             android:title="@string/battery_light_medium_color_title"
+             android:persistent="false" />
+ 
++        <org.lineageos.lineageparts.notificationlight.ApplicationLightPreference
++            android:key="fast_color"
++            android:title="@string/battery_light_fast_color_title"
++            android:persistent="false" />
++
++        <org.lineageos.lineageparts.notificationlight.ApplicationLightPreference
++            android:key="high_color"
++            android:title="@string/battery_light_high_color_title"
++            android:persistent="false" />
++
+         <org.lineageos.lineageparts.notificationlight.ApplicationLightPreference
+             android:key="full_color"
+             android:title="@string/battery_light_full_color_title"
+             android:persistent="false" />
+ 
++        <org.lineageos.lineageparts.notificationlight.ApplicationLightPreference
++            android:key="charge_limit_color"
++            android:title="@string/battery_light_charge_limit_color_title"
++            android:persistent="false" />
++
++        <org.lineageos.lineageparts.notificationlight.ApplicationLightPreference
++            android:key="not_charging_color"
++            android:title="@string/battery_light_not_charging_color_title"
++            android:persistent="false" />
++
++        <org.lineageos.lineageparts.notificationlight.ApplicationLightPreference
++            android:key="discharging_color"
++            android:title="@string/battery_light_discharging_color_title"
++            android:persistent="false" />
++
+     </PreferenceCategory>
+ 
+     <PreferenceCategory
+diff --git a/src/org/lineageos/lineageparts/notificationlight/ApplicationLightPreference.java b/src/org/lineageos/lineageparts/notificationlight/ApplicationLightPreference.java
+index 0d19d29..a02bae2 100644
+--- a/src/org/lineageos/lineageparts/notificationlight/ApplicationLightPreference.java
++++ b/src/org/lineageos/lineageparts/notificationlight/ApplicationLightPreference.java
+@@ -50,6 +50,7 @@ public class ApplicationLightPreference extends CustomDialogPreference<LightSett
+     private int mOnValue;
+     private int mOffValue;
+     private boolean mOnOffChangeable;
++    private boolean mBlinking;
+ 
+     private boolean mHasDefaults;
+     private int mDefaultColorValue;
+@@ -290,6 +291,12 @@ public class ApplicationLightPreference extends CustomDialogPreference<LightSett
+         mHasDefaults = true;
+     }
+ 
++    /** Shows "Blinking" instead of "Always on" for a light with fixed blink times */
++    public void setBlinking(boolean blinking) {
++        mBlinking = blinking;
++        updatePreferenceViews();
++    }
++
+     public void setBrightness(int brightness) {
+         mLedBrightness = brightness;
+     }
+@@ -307,7 +314,8 @@ public class ApplicationLightPreference extends CustomDialogPreference<LightSett
+ 
+     private String mapLengthValue(Integer time) {
+         if (!mOnOffChangeable) {
+-            return getContext().getResources().getString(R.string.pulse_length_always_on);
++            return getContext().getResources().getString(mBlinking
++                    ? R.string.pulse_length_blinking : R.string.pulse_length_always_on);
+         }
+         if (time == DEFAULT_TIME) {
+             return getContext().getResources().getString(R.string.default_time);
+diff --git a/src/org/lineageos/lineageparts/notificationlight/BatteryLightSettings.java b/src/org/lineageos/lineageparts/notificationlight/BatteryLightSettings.java
+index 7dc2ae8..df49675 100644
+--- a/src/org/lineageos/lineageparts/notificationlight/BatteryLightSettings.java
++++ b/src/org/lineageos/lineageparts/notificationlight/BatteryLightSettings.java
+@@ -46,7 +46,13 @@ public class BatteryLightSettings extends SettingsPreferenceFragment implements
+     private static final String LOW_COLOR_PREF = "low_color";
+     private static final String MEDIUM_COLOR_PREF = "medium_color";
+     private static final String FULL_COLOR_PREF = "full_color";
++    private static final String HIGH_COLOR_PREF = "high_color";
++    private static final String DISCHARGING_COLOR_PREF = "discharging_color";
++    private static final String NOT_CHARGING_COLOR_PREF = "not_charging_color";
++    private static final String CHARGE_LIMIT_COLOR_PREF = "charge_limit_color";
++    private static final String FAST_COLOR_PREF = "fast_color";
+     private static final String LIGHT_ENABLED_PREF = "battery_light_enabled";
++    private static final String CHARGE_SPEED_PREF = "battery_light_charge_speed";
+     private static final String PULSE_ENABLED_PREF = "battery_light_pulse";
+     private static final String BRIGHTNESS_PREFERENCE = "battery_light_brightness_level";
+     private static final String BRIGHTNESS_ZEN_PREFERENCE = "battery_light_brightness_level_zen";
+@@ -55,13 +61,24 @@ public class BatteryLightSettings extends SettingsPreferenceFragment implements
+     private ApplicationLightPreference mLowColorPref;
+     private ApplicationLightPreference mMediumColorPref;
+     private ApplicationLightPreference mFullColorPref;
++    private ApplicationLightPreference mHighColorPref;
++    private ApplicationLightPreference mDischargingColorPref;
++    private ApplicationLightPreference mNotChargingColorPref;
++    private ApplicationLightPreference mChargeLimitColorPref;
++    private ApplicationLightPreference mFastColorPref;
+     private LineageSystemSettingSwitchPreference mLightEnabledPref;
+     private LineageSystemSettingSwitchPreference mPulseEnabledPref;
++    private LineageSystemSettingSwitchPreference mChargeSpeedPref;
+     private BatteryBrightnessPreference mBatteryBrightnessPref;
+     private BatteryBrightnessZenPreference mBatteryBrightnessZenPref;
+     private int mDefaultLowColor;
+     private int mDefaultMediumColor;
+     private int mDefaultFullColor;
++    private int mDefaultHighColor;
++    private int mDefaultDischargingColor;
++    private int mDefaultNotChargingColor;
++    private int mDefaultChargeLimitColor;
++    private int mDefaultFastColor;
+     private int mBatteryBrightness;
+     // liblights supports brightness control
+     private boolean mHALAdjustableBrightness;
+@@ -95,6 +112,7 @@ public class BatteryLightSettings extends SettingsPreferenceFragment implements
+ 
+         mLightEnabledPref = prefSet.findPreference(LIGHT_ENABLED_PREF);
+         mPulseEnabledPref = prefSet.findPreference(PULSE_ENABLED_PREF);
++        mChargeSpeedPref = prefSet.findPreference(CHARGE_SPEED_PREF);
+         mBatteryBrightnessPref = prefSet.findPreference(BRIGHTNESS_PREFERENCE);
+         mBatteryBrightnessZenPref = prefSet.findPreference(BRIGHTNESS_ZEN_PREFERENCE);
+ 
+@@ -104,6 +122,16 @@ public class BatteryLightSettings extends SettingsPreferenceFragment implements
+                 com.android.internal.R.integer.config_notificationsBatteryMediumARGB);
+         mDefaultFullColor = res.getInteger(
+                 com.android.internal.R.integer.config_notificationsBatteryFullARGB);
++        mDefaultHighColor = res.getInteger(
++                com.android.internal.R.integer.config_notificationsBatteryHighARGB);
++        mDefaultDischargingColor = res.getInteger(
++                com.android.internal.R.integer.config_notificationsBatteryDischargingARGB);
++        mDefaultNotChargingColor = res.getInteger(
++                com.android.internal.R.integer.config_notificationsBatteryNotChargingARGB);
++        mDefaultChargeLimitColor = res.getInteger(
++                com.android.internal.R.integer.config_notificationsBatteryChargeLimitARGB);
++        mDefaultFastColor = res.getInteger(
++                com.android.internal.R.integer.config_notificationsBatteryFastARGB);
+ 
+         mBatteryBrightness = mBatteryBrightnessPref.getBrightnessSetting();
+ 
+@@ -114,7 +142,7 @@ public class BatteryLightSettings extends SettingsPreferenceFragment implements
+         if (mMultiColorLed) {
+             setHasOptionsMenu(true);
+ 
+-            // Low, Medium and full color preferences
++            // Color preferences
+             mLowColorPref = prefSet.findPreference(LOW_COLOR_PREF);
+             mLowColorPref.setOnPreferenceChangeListener(this);
+             mLowColorPref.setDefaultValues(mDefaultLowColor, 0, 0);
+@@ -130,6 +158,33 @@ public class BatteryLightSettings extends SettingsPreferenceFragment implements
+             mFullColorPref.setDefaultValues(mDefaultFullColor, 0, 0);
+             mFullColorPref.setBrightness(mBatteryBrightness);
+ 
++            mHighColorPref = prefSet.findPreference(HIGH_COLOR_PREF);
++            mHighColorPref.setOnPreferenceChangeListener(this);
++            mHighColorPref.setDefaultValues(mDefaultHighColor, 0, 0);
++            mHighColorPref.setBrightness(mBatteryBrightness);
++
++            mDischargingColorPref = prefSet.findPreference(DISCHARGING_COLOR_PREF);
++            mDischargingColorPref.setOnPreferenceChangeListener(this);
++            mDischargingColorPref.setDefaultValues(mDefaultDischargingColor, 0, 0);
++            mDischargingColorPref.setBrightness(mBatteryBrightness);
++            mDischargingColorPref.setBlinking(true);
++
++            mNotChargingColorPref = prefSet.findPreference(NOT_CHARGING_COLOR_PREF);
++            mNotChargingColorPref.setOnPreferenceChangeListener(this);
++            mNotChargingColorPref.setDefaultValues(mDefaultNotChargingColor, 0, 0);
++            mNotChargingColorPref.setBrightness(mBatteryBrightness);
++            mNotChargingColorPref.setBlinking(true);
++
++            mChargeLimitColorPref = prefSet.findPreference(CHARGE_LIMIT_COLOR_PREF);
++            mChargeLimitColorPref.setOnPreferenceChangeListener(this);
++            mChargeLimitColorPref.setDefaultValues(mDefaultChargeLimitColor, 0, 0);
++            mChargeLimitColorPref.setBrightness(mBatteryBrightness);
++
++            mFastColorPref = prefSet.findPreference(FAST_COLOR_PREF);
++            mFastColorPref.setOnPreferenceChangeListener(this);
++            mFastColorPref.setDefaultValues(mDefaultFastColor, 0, 0);
++            mFastColorPref.setBrightness(mBatteryBrightness);
++
+             final BrightnessPreference.OnBrightnessChangedListener brightnessListener =
+                     new BrightnessPreference.OnBrightnessChangedListener() {
+                 @Override
+@@ -137,11 +192,17 @@ public class BatteryLightSettings extends SettingsPreferenceFragment implements
+                     mLowColorPref.setBrightness(brightness);
+                     mMediumColorPref.setBrightness(brightness);
+                     mFullColorPref.setBrightness(brightness);
++                    mHighColorPref.setBrightness(brightness);
++                    mDischargingColorPref.setBrightness(brightness);
++                    mNotChargingColorPref.setBrightness(brightness);
++                    mChargeLimitColorPref.setBrightness(brightness);
++                    mFastColorPref.setBrightness(brightness);
+                 }
+             };
+             mBatteryBrightnessPref.setOnBrightnessChangedListener(brightnessListener);
+         } else {
+             prefSet.removePreference(prefSet.findPreference(COLORS_SECTION));
++            generalPrefs.removePreference(mChargeSpeedPref);
+             resetColors();
+         }
+ 
+@@ -181,6 +242,36 @@ public class BatteryLightSettings extends SettingsPreferenceFragment implements
+             mFullColorPref.setAllValues(fullColor, 0, 0, false);
+             updateBrightnessPrefColor(fullColor);
+         }
++
++        if (mHighColorPref != null) {
++            int highColor = LineageSettings.System.getInt(resolver,
++                    LineageSettings.System.BATTERY_LIGHT_HIGH_COLOR, mDefaultHighColor);
++            mHighColorPref.setAllValues(highColor, 0, 0, false);
++        }
++
++        if (mDischargingColorPref != null) {
++            int dischargingColor = LineageSettings.System.getInt(resolver,
++                    LineageSettings.System.BATTERY_LIGHT_DISCHARGING_COLOR, mDefaultDischargingColor);
++            mDischargingColorPref.setAllValues(dischargingColor, 0, 0, false);
++        }
++
++        if (mNotChargingColorPref != null) {
++            int notChargingColor = LineageSettings.System.getInt(resolver,
++                    LineageSettings.System.BATTERY_LIGHT_NOT_CHARGING_COLOR, mDefaultNotChargingColor);
++            mNotChargingColorPref.setAllValues(notChargingColor, 0, 0, false);
++        }
++
++        if (mChargeLimitColorPref != null) {
++            int chargeLimitColor = LineageSettings.System.getInt(resolver,
++                    LineageSettings.System.BATTERY_LIGHT_CHARGE_LIMIT_COLOR, mDefaultChargeLimitColor);
++            mChargeLimitColorPref.setAllValues(chargeLimitColor, 0, 0, false);
++        }
++
++        if (mFastColorPref != null) {
++            int fastColor = LineageSettings.System.getInt(resolver,
++                    LineageSettings.System.BATTERY_LIGHT_FAST_COLOR, mDefaultFastColor);
++            mFastColorPref.setAllValues(fastColor, 0, 0, false);
++        }
+     }
+ 
+     private void updateBrightnessPrefColor(int color) {
+@@ -209,6 +300,21 @@ public class BatteryLightSettings extends SettingsPreferenceFragment implements
+         } else if (key.equals(FULL_COLOR_PREF)) {
+             LineageSettings.System.putInt(resolver, LineageSettings.System.BATTERY_LIGHT_FULL_COLOR, color);
+             updateBrightnessPrefColor(color);
++        } else if (key.equals(HIGH_COLOR_PREF)) {
++            LineageSettings.System.putInt(resolver,
++                    LineageSettings.System.BATTERY_LIGHT_HIGH_COLOR, color);
++        } else if (key.equals(DISCHARGING_COLOR_PREF)) {
++            LineageSettings.System.putInt(resolver,
++                    LineageSettings.System.BATTERY_LIGHT_DISCHARGING_COLOR, color);
++        } else if (key.equals(NOT_CHARGING_COLOR_PREF)) {
++            LineageSettings.System.putInt(resolver,
++                    LineageSettings.System.BATTERY_LIGHT_NOT_CHARGING_COLOR, color);
++        } else if (key.equals(CHARGE_LIMIT_COLOR_PREF)) {
++            LineageSettings.System.putInt(resolver,
++                    LineageSettings.System.BATTERY_LIGHT_CHARGE_LIMIT_COLOR, color);
++        } else if (key.equals(FAST_COLOR_PREF)) {
++            LineageSettings.System.putInt(resolver,
++                    LineageSettings.System.BATTERY_LIGHT_FAST_COLOR, color);
+         }
+     }
+ 
+@@ -243,6 +349,16 @@ public class BatteryLightSettings extends SettingsPreferenceFragment implements
+                 mDefaultMediumColor);
+         LineageSettings.System.putInt(resolver, LineageSettings.System.BATTERY_LIGHT_FULL_COLOR,
+                 mDefaultFullColor);
++        LineageSettings.System.putInt(resolver, LineageSettings.System.BATTERY_LIGHT_HIGH_COLOR,
++                mDefaultHighColor);
++        LineageSettings.System.putInt(resolver, LineageSettings.System.BATTERY_LIGHT_DISCHARGING_COLOR,
++                mDefaultDischargingColor);
++        LineageSettings.System.putInt(resolver, LineageSettings.System.BATTERY_LIGHT_NOT_CHARGING_COLOR,
++                mDefaultNotChargingColor);
++        LineageSettings.System.putInt(resolver, LineageSettings.System.BATTERY_LIGHT_CHARGE_LIMIT_COLOR,
++                mDefaultChargeLimitColor);
++        LineageSettings.System.putInt(resolver, LineageSettings.System.BATTERY_LIGHT_FAST_COLOR,
++                mDefaultFastColor);
+         refreshColors();
+     }
+ 
+@@ -253,6 +369,7 @@ public class BatteryLightSettings extends SettingsPreferenceFragment implements
+ 
+         if (mLightEnabledPref != null) mLightEnabledPref.setChecked(batteryLightEnabled);
+         if (mPulseEnabledPref != null) mPulseEnabledPref.setChecked(batteryLightPulseEnabled);
++        if (mChargeSpeedPref != null) mChargeSpeedPref.setChecked(true);
+ 
+         resetColors();
+     }

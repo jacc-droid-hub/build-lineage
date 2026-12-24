@@ -1,0 +1,182 @@
+# PWD: packages/apps/Settings
+#
+# Per-network Wi-Fi option to use a new random MAC address for every connection. The default stays one
+# random address per network. Based on the change by Renlord in Resurrection Remix.
+# The translated lists only have the first and last choice, so the new one is added in code.
+
+diff --git a/res/layout/wifi_dialog.xml b/res/layout/wifi_dialog.xml
+index 50c22a2c72..8095b728a9 100644
+--- a/res/layout/wifi_dialog.xml
++++ b/res/layout/wifi_dialog.xml
+@@ -534,8 +534,7 @@
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          style="@style/wifi_item_spinner"
+-                         android:prompt="@string/wifi_privacy_settings"
+-                         android:entries="@array/wifi_privacy_entries"/>
++                         android:prompt="@string/wifi_privacy_settings"/>
+ 
+             </LinearLayout>
+ 
+diff --git a/res/values/arrays.xml b/res/values/arrays.xml
+index b983f467df..9aab4deeb9 100644
+--- a/res/values/arrays.xml
++++ b/res/values/arrays.xml
+@@ -1137,6 +1137,7 @@
+ 
+     <string-array name="wifi_privacy_values" translatable="false">
+         <item>1</item>
++        <item>100</item>
+         <item>0</item>
+     </string-array>
+ 
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index b56cc1f345..e7ab6db2b4 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -2201,6 +2201,8 @@
+     <string name="wifi_ip_settings">IP settings</string>
+     <!-- Label for the spinner to show Wifi MAC randomization [CHAR LIMIT=25] -->
+     <string name="wifi_privacy_settings">Privacy</string>
++    <!-- Wifi MAC randomization option: a new MAC address each time the phone connects -->
++    <string name="wifi_privacy_new_mac_every_time">Use new randomized MAC for every connection</string>
+     <!-- Summary for Wifi MAC randomization option when it is ephemeral network [CHAR LIMIT=40] -->
+     <string name="wifi_privacy_settings_ephemeral_summary">Randomized MAC</string>
+     <!-- Title for the fragment to add a device into the wifi network [CHAR LIMIT=50]  -->
+diff --git a/res/xml/wifi_network_details_fragment.xml b/res/xml/wifi_network_details_fragment.xml
+index d45f9bc179..36ecaaebb8 100644
+--- a/res/xml/wifi_network_details_fragment.xml
++++ b/res/xml/wifi_network_details_fragment.xml
+@@ -66,7 +66,6 @@
+         android:key="privacy"
+         android:icon="@drawable/ic_wifi_privacy_24dp"
+         android:title="@string/wifi_privacy_settings"
+-        android:entries="@array/wifi_privacy_entries"
+         android:entryValues="@array/wifi_privacy_values"/>
+ 
+     <!-- Add device Preference -->
+diff --git a/src/com/android/settings/wifi/WifiConfigController.java b/src/com/android/settings/wifi/WifiConfigController.java
+index 89a114da97..7944cac19a 100644
+--- a/src/com/android/settings/wifi/WifiConfigController.java
++++ b/src/com/android/settings/wifi/WifiConfigController.java
+@@ -268,6 +268,11 @@ public class WifiConfigController implements TextWatcher,
+         mMeteredSettingsSpinner = mView.findViewById(R.id.metered_settings);
+         mHiddenSettingsSpinner = mView.findViewById(R.id.hidden_settings);
+         mPrivacySettingsSpinner = mView.findViewById(R.id.privacy_settings);
++        final ArrayAdapter<CharSequence> privacyAdapter = new ArrayAdapter<>(mContext,
++                android.R.layout.simple_spinner_item,
++                WifiPrivacyPreferenceController.getPrivacyEntries(mContext));
++        privacyAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
++        mPrivacySettingsSpinner.setAdapter(privacyAdapter);
+         if (mContext.getResources().getBoolean(
+                 com.android.internal.R.bool.config_wifi_connected_mac_randomization_supported)) {
+             View privacySettingsLayout = mView.findViewById(R.id.privacy_settings_fields);
+diff --git a/src/com/android/settings/wifi/details/WifiDetailPreferenceController.java b/src/com/android/settings/wifi/details/WifiDetailPreferenceController.java
+index afcf883fb6..4fb2258c3b 100644
+--- a/src/com/android/settings/wifi/details/WifiDetailPreferenceController.java
++++ b/src/com/android/settings/wifi/details/WifiDetailPreferenceController.java
+@@ -700,7 +700,7 @@ public class WifiDetailPreferenceController extends AbstractPreferenceController
+ 
+         // return randomized MAC address
+         if (mWifiConfig != null &&
+-                mWifiConfig.macRandomizationSetting == WifiConfiguration.RANDOMIZATION_PERSISTENT) {
++                mWifiConfig.macRandomizationSetting != WifiConfiguration.RANDOMIZATION_NONE) {
+             return mWifiConfig.getRandomizedMacAddress().toString();
+         }
+ 
+diff --git a/src/com/android/settings/wifi/details/WifiPrivacyPreferenceController.java b/src/com/android/settings/wifi/details/WifiPrivacyPreferenceController.java
+index 950cc131f4..c717b715ab 100644
+--- a/src/com/android/settings/wifi/details/WifiPrivacyPreferenceController.java
++++ b/src/com/android/settings/wifi/details/WifiPrivacyPreferenceController.java
+@@ -80,6 +80,7 @@ public class WifiPrivacyPreferenceController extends BasePreferenceController im
+     public void updateState(Preference preference) {
+         final DropDownPreference dropDownPreference = (DropDownPreference) preference;
+         final int randomizationLevel = getRandomizationValue();
++        dropDownPreference.setEntries(getPrivacyEntries(mContext));
+         dropDownPreference.setValue(Integer.toString(randomizationLevel));
+         updateSummary(dropDownPreference, randomizationLevel);
+ 
+@@ -116,7 +117,22 @@ public class WifiPrivacyPreferenceController extends BasePreferenceController im
+     }
+ 
+     private static final int PREF_RANDOMIZATION_PERSISTENT = 0;
+-    private static final int PREF_RANDOMIZATION_NONE = 1;
++    private static final int PREF_RANDOMIZATION_ALWAYS = 1;
++    private static final int PREF_RANDOMIZATION_NONE = 2;
++
++    /**
++     * Returns the choices in preference index order. The translated array only has the first and
++     * the last one.
++     */
++    public static CharSequence[] getPrivacyEntries(Context context) {
++        final CharSequence[] entries =
++                context.getResources().getTextArray(R.array.wifi_privacy_entries);
++        return new CharSequence[] {
++                entries[0],
++                context.getText(R.string.wifi_privacy_new_mac_every_time),
++                entries[1],
++        };
++    }
+ 
+     /**
+      * Returns preference index value.
+@@ -125,8 +141,14 @@ public class WifiPrivacyPreferenceController extends BasePreferenceController im
+      * @return index value of preference
+      */
+     public static int translateMacRandomizedValueToPrefValue(int macRandomized) {
+-        return (macRandomized == WifiConfiguration.RANDOMIZATION_PERSISTENT)
+-            ? PREF_RANDOMIZATION_PERSISTENT : PREF_RANDOMIZATION_NONE;
++        switch (macRandomized) {
++            case WifiConfiguration.RANDOMIZATION_PERSISTENT:
++                return PREF_RANDOMIZATION_PERSISTENT;
++            case WifiConfiguration.RANDOMIZATION_ALWAYS:
++                return PREF_RANDOMIZATION_ALWAYS;
++            default:
++                return PREF_RANDOMIZATION_NONE;
++        }
+     }
+ 
+     /**
+@@ -136,8 +158,14 @@ public class WifiPrivacyPreferenceController extends BasePreferenceController im
+      * @return mac randomized value
+      */
+     public static int translatePrefValueToMacRandomizedValue(int prefMacRandomized) {
+-        return (prefMacRandomized == PREF_RANDOMIZATION_PERSISTENT)
+-            ? WifiConfiguration.RANDOMIZATION_PERSISTENT : WifiConfiguration.RANDOMIZATION_NONE;
++        switch (prefMacRandomized) {
++            case PREF_RANDOMIZATION_PERSISTENT:
++                return WifiConfiguration.RANDOMIZATION_PERSISTENT;
++            case PREF_RANDOMIZATION_ALWAYS:
++                return WifiConfiguration.RANDOMIZATION_ALWAYS;
++            default:
++                return WifiConfiguration.RANDOMIZATION_NONE;
++        }
+     }
+ 
+     private void updateSummary(DropDownPreference preference, int macRandomized) {
+diff --git a/tests/robotests/src/com/android/settings/wifi/details/WifiPrivacyPreferenceControllerTest.java b/tests/robotests/src/com/android/settings/wifi/details/WifiPrivacyPreferenceControllerTest.java
+index 2e588b54a6..202c3a2d52 100644
+--- a/tests/robotests/src/com/android/settings/wifi/details/WifiPrivacyPreferenceControllerTest.java
++++ b/tests/robotests/src/com/android/settings/wifi/details/WifiPrivacyPreferenceControllerTest.java
+@@ -47,7 +47,7 @@ public class WifiPrivacyPreferenceControllerTest {
+     private WifiPrivacyPreferenceController mPreferenceController;
+     private Context mContext;
+     private DropDownPreference mDropDownPreference;
+-    private String[] perferenceString;
++    private CharSequence[] perferenceString;
+ 
+     @Before
+     public void setUp() {
+@@ -58,10 +58,10 @@ public class WifiPrivacyPreferenceControllerTest {
+         preferenceController.setWifiConfiguration(mWifiConfiguration);
+         mPreferenceController = spy(preferenceController);
+         mDropDownPreference = new DropDownPreference(mContext);
+-        mDropDownPreference.setEntries(R.array.wifi_privacy_entries);
++        mDropDownPreference.setEntries(WifiPrivacyPreferenceController.getPrivacyEntries(mContext));
+         mDropDownPreference.setEntryValues(R.array.wifi_privacy_values);
+ 
+-        perferenceString = mContext.getResources().getStringArray(R.array.wifi_privacy_entries);
++        perferenceString = WifiPrivacyPreferenceController.getPrivacyEntries(mContext);
+     }
+ 
+     @Test

@@ -1,0 +1,21 @@
+# PWD: frameworks/base
+#
+# Per-network Wi-Fi option to use a new random MAC address for every connection. The default stays one
+# random address per network. Based on the change by Renlord in Resurrection Remix.
+
+diff --git a/wifi/java/android/net/wifi/WifiConfiguration.java b/wifi/java/android/net/wifi/WifiConfiguration.java
+index 88f2bb2ad6e..14b92dd3721 100644
+--- a/wifi/java/android/net/wifi/WifiConfiguration.java
++++ b/wifi/java/android/net/wifi/WifiConfiguration.java
+@@ -1015,6 +1015,11 @@ public class WifiConfiguration implements Parcelable {
+      * Generate a randomized MAC once and reuse it for all connections to this network
+      */
+     public static final int RANDOMIZATION_PERSISTENT = 1;
++    /**
++     * @hide
++     * Generate a new randomized MAC for every connection to this network
++     */
++    public static final int RANDOMIZATION_ALWAYS = 100;
+ 
+     /**
+      * @hide

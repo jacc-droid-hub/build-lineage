@@ -1,0 +1,75 @@
+# PWD: frameworks/base
+#
+# More battery light colors:
+# - Charging shows the speed (can be turned off): dim when slow, full at 1 A into the battery, then
+#   towards the fast charging color, reached at 3 A.
+# - Nearly full: charging at 90% and up.
+# - Charge limit reached: solid. Uses the charge limit of XperiaParts.
+# - Plugged in, not charging for another reason such as heat: blinks.
+# - Plugged in, losing charge: blinks. Uses the battery current, because a weak charger or cable still
+#   reports "charging".
+# The kernel has to report current_now as positive while charging and negative while discharging.
+
+diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
+index 780ec78bfac..ae2767b6b0c 100644
+--- a/core/res/res/values/config.xml
++++ b/core/res/res/values/config.xml
+@@ -1338,6 +1338,22 @@
+     <!-- Default value for led color when battery is medium charged -->
+     <integer name="config_notificationsBatteryMediumARGB">0xFFFFFF00</integer>
+ 
++    <!-- Default value for led color when battery is nearly full (90% or more) -->
++    <integer name="config_notificationsBatteryHighARGB">0xFFC0FF00</integer>
++
++    <!-- Default value for led color when plugged in, but the battery is discharging -->
++    <integer name="config_notificationsBatteryDischargingARGB">0xFFFF0000</integer>
++
++    <!-- Default value for led color when plugged in, but not charging (heat, for example) -->
++    <integer name="config_notificationsBatteryNotChargingARGB">0xFFFF3000</integer>
++
++    <!-- Default value for led color when plugged in and the charge limit is reached -->
++    <integer name="config_notificationsBatteryChargeLimitARGB">0xFFFFFF00</integer>
++
++    <!-- Default value for led color when charging at 3 A or more. Slower charging mixes it with the
++         medium color. -->
++    <integer name="config_notificationsBatteryFastARGB">0xFFFFFF00</integer>
++
+     <!-- Default value for led color when battery is fully charged -->
+     <integer name="config_notificationsBatteryFullARGB">0xFF00FF00</integer>
+ 
+diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
+index 56e10d94387..50ff705b924 100644
+--- a/core/res/res/values/symbols.xml
++++ b/core/res/res/values/symbols.xml
+@@ -2035,11 +2035,16 @@
+   <java-symbol type="array" name="config_networkSupportedKeepaliveCount" />
+   <java-symbol type="integer" name="config_reservedPrivilegedKeepaliveSlots" />
+   <java-symbol type="integer" name="config_allowedUnprivilegedKeepalivePerUid" />
++  <java-symbol type="integer" name="config_notificationsBatteryDischargingARGB" />
+   <java-symbol type="integer" name="config_notificationsBatteryFullARGB" />
++  <java-symbol type="integer" name="config_notificationsBatteryHighARGB" />
+   <java-symbol type="integer" name="config_notificationsBatteryLedOff" />
+   <java-symbol type="integer" name="config_notificationsBatteryLedOn" />
+   <java-symbol type="integer" name="config_notificationsBatteryLowARGB" />
+   <java-symbol type="integer" name="config_notificationsBatteryMediumARGB" />
++  <java-symbol type="integer" name="config_notificationsBatteryNotChargingARGB" />
++  <java-symbol type="integer" name="config_notificationsBatteryChargeLimitARGB" />
++  <java-symbol type="integer" name="config_notificationsBatteryFastARGB" />
+   <java-symbol type="integer" name="config_notificationServiceArchiveSize" />
+   <java-symbol type="integer" name="config_previousVibrationsDumpLimit" />
+   <java-symbol type="integer" name="config_defaultVibrationAmplitude" />
+diff --git a/services/core/java/com/android/server/BatteryService.java b/services/core/java/com/android/server/BatteryService.java
+index 9d11ea03d69..df1a059a7d2 100644
+--- a/services/core/java/com/android/server/BatteryService.java
++++ b/services/core/java/com/android/server/BatteryService.java
+@@ -1317,7 +1317,9 @@ public final class BatteryService extends SystemService {
+ 
+             LedValues ledValues = new LedValues(0 /* color */, mBatteryLedOn, mBatteryLedOff);
+             mLineageBatteryLights.calcLights(ledValues, mHealthInfo.batteryLevel,
+-                    mHealthInfo.batteryStatus, mHealthInfo.batteryLevel <= mLowBatteryWarningLevel);
++                    mHealthInfo.batteryStatus, mHealthInfo.batteryLevel <= mLowBatteryWarningLevel,
++                    mPlugType != BATTERY_PLUGGED_NONE, mHealthInfo.batteryCurrent,
++                    mHealthInfo.batteryHealth);
+ 
+             if (!ledValues.isEnabled()) {
+                 mBatteryLight.turnOff();
