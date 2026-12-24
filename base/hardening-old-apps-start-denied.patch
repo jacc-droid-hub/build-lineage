@@ -1,0 +1,93 @@
+# PWD: packages/apps/PermissionController
+#
+# Apps made for Android 5.1 or older show a permission screen before they first open. Everything on
+# it now starts off instead of on, and what isn't switched on is denied. Choosing location "only
+# while using the app" there also really denies the background part.
+
+diff --git a/src/com/android/packageinstaller/permission/ui/handheld/ReviewPermissionsFragment.java b/src/com/android/packageinstaller/permission/ui/handheld/ReviewPermissionsFragment.java
+index 6c3e224c..6492635b 100644
+--- a/src/com/android/packageinstaller/permission/ui/handheld/ReviewPermissionsFragment.java
++++ b/src/com/android/packageinstaller/permission/ui/handheld/ReviewPermissionsFragment.java
+@@ -168,18 +168,18 @@ public final class ReviewPermissionsFragment extends PreferenceFragmentCompat
+         activity.finish();
+     }
+ 
+-    private void grantReviewedPermission(AppPermissionGroup group) {
+-        String[] permissionsToGrant = null;
++    private void denyReviewedPermission(AppPermissionGroup group) {
++        String[] permissionsToDeny = null;
+         final int permissionCount = group.getPermissions().size();
+         for (int j = 0; j < permissionCount; j++) {
+             final Permission permission = group.getPermissions().get(j);
+             if (permission.isReviewRequired()) {
+-                permissionsToGrant = ArrayUtils.appendString(
+-                        permissionsToGrant, permission.getName());
++                permissionsToDeny = ArrayUtils.appendString(
++                        permissionsToDeny, permission.getName());
+             }
+         }
+-        if (permissionsToGrant != null) {
+-            group.grantRuntimePermissions(false, permissionsToGrant);
++        if (permissionsToDeny != null) {
++            group.revokeRuntimePermissions(false, permissionsToDeny);
+         }
+     }
+ 
+@@ -209,17 +209,17 @@ public final class ReviewPermissionsFragment extends PreferenceFragmentCompat
+                             (PermissionReviewPreference) preference;
+                     AppPermissionGroup group = permPreference.getGroup();
+ 
+-                    // If the preference wasn't toggled we show it as "granted"
+-                    if (group.isReviewRequired() && !permPreference.wasChanged()) {
+-                        grantReviewedPermission(group);
++                    // Everything starts as "denied", so what the user didn't grant gets denied
++                    if (group.isReviewRequired()) {
++                        denyReviewedPermission(group);
+                     }
+                     logReviewPermissionsFragmentResult(changeIdForLogging, group);
+ 
+                     AppPermissionGroup backgroundGroup = group.getBackgroundPermissions();
+                     if (backgroundGroup != null) {
+-                        // If the preference wasn't toggled we show it as "fully granted"
+-                        if (backgroundGroup.isReviewRequired() && !permPreference.wasChanged()) {
+-                            grantReviewedPermission(backgroundGroup);
++                        // Also covers choosing foreground access only
++                        if (backgroundGroup.isReviewRequired()) {
++                            denyReviewedPermission(backgroundGroup);
+                         }
+                         logReviewPermissionsFragmentResult(changeIdForLogging, backgroundGroup);
+                     }
+@@ -457,8 +457,8 @@ public final class ReviewPermissionsFragment extends PreferenceFragmentCompat
+      * Extend the {@link PermissionPreference}:
+      * <ul>
+      *     <li>Show the description of the permission group</li>
+-     *     <li>Show the permission group as granted if the user has not toggled it yet. This means
+-     *     that if the user does not touch the preference, we will later grant the permission
++     *     <li>Show the permission group as denied if the user has not toggled it yet. This means
++     *     that if the user does not touch the preference, we will later deny the permission
+      *     in {@link #confirmPermissionsReview()}.</li>
+      * </ul>
+      */
+@@ -486,13 +486,6 @@ public final class ReviewPermissionsFragment extends PreferenceFragmentCompat
+             updateUi();
+         }
+ 
+-        /**
+-         * @return {@code true} iff the permission was changed by the user
+-         */
+-        boolean wasChanged() {
+-            return mWasChanged;
+-        }
+-
+         @Override
+         void updateUi() {
+             // updateUi might be called in super-constructor before group is initialized
+@@ -505,7 +498,7 @@ public final class ReviewPermissionsFragment extends PreferenceFragmentCompat
+             if (isEnabled()) {
+                 if (mGroup.isReviewRequired() && !mWasChanged) {
+                     setSummary(mGroup.getDescription());
+-                    setCheckedOverride(true);
++                    setCheckedOverride(false);
+                 } else if (TextUtils.isEmpty(getSummary())) {
+                     // Sometimes the summary is already used, e.g. when this for a
+                     // foreground/background group. In this case show leave the original summary.

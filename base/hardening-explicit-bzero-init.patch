@@ -1,0 +1,17 @@
+# PWD: system/core
+#
+# Wipe the random seed buffer in init. Needs hardening-explicit-bzero-bionic.
+# From GrapheneOS, via lin17-microg.
+
+diff --git a/init/security.cpp b/init/security.cpp
+index a3494a280..4b6c918ab 100644
+--- a/init/security.cpp
++++ b/init/security.cpp
+@@ -73,6 +73,7 @@ Result<Success> MixHwrngIntoLinuxRngAction(const BuiltinArguments&) {
+         }
+ 
+         chunk_size = TEMP_FAILURE_RETRY(write(urandom_fd, buf, chunk_size));
++        explicit_bzero(buf, chunk_size);
+         if (chunk_size == -1) {
+             return ErrnoError() << "Failed to write to /dev/urandom";
+         }

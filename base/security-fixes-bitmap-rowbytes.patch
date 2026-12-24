@@ -1,0 +1,18 @@
+# PWD: frameworks/base
+#
+# Refuses a bitmap from another app that claims a row size of zero.
+
+diff --git a/core/jni/android/graphics/Bitmap.cpp b/core/jni/android/graphics/Bitmap.cpp
+index a4e37093def..f4cb557bf90 100755
+--- a/core/jni/android/graphics/Bitmap.cpp
++++ b/core/jni/android/graphics/Bitmap.cpp
+@@ -707,7 +707,8 @@ static jobject Bitmap_createFromParcel(JNIEnv* env, jobject, jobject parcel) {
+     }
+ 
+     std::unique_ptr<SkBitmap> bitmap(new SkBitmap);
+-    if (!bitmap->setInfo(SkImageInfo::Make(width, height, colorType, alphaType, colorSpace),
++    if (rowBytes <= 0 ||
++            !bitmap->setInfo(SkImageInfo::Make(width, height, colorType, alphaType, colorSpace),
+             rowBytes)) {
+         return NULL;
+     }

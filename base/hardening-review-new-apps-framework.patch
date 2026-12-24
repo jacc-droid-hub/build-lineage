@@ -1,0 +1,373 @@
+# PWD: frameworks/base
+#
+# Apps that the user installs start without sensors, start at boot and clipboard reading, and a
+# review screen is shown before they first open. Also really enforces the "keep awake" app op.
+# The sensors app op is from lin17-microg. Needs the other hardening-review-new-apps-* patches.
+
+diff --git a/core/java/android/app/AppOpsManager.java b/core/java/android/app/AppOpsManager.java
+index 77875354d73..c32ce2b34d7 100644
+--- a/core/java/android/app/AppOpsManager.java
++++ b/core/java/android/app/AppOpsManager.java
+@@ -836,10 +836,16 @@ public class AppOpsManager {
+     public static final int OP_READ_DEVICE_IDENTIFIERS = 89;
+     /** @hide Read location metadata from media */
+     public static final int OP_ACCESS_MEDIA_LOCATION = 90;
++    /** @hide Access other Sensors */
++    public static final int OP_OTHER_SENSORS = 91;
++    /** @hide Be told that the device has started, so that the app can start itself */
++    public static final int OP_BOOT_COMPLETED = 92;
++    /** @hide Ignored while the user hasn't seen the review screen of a new app yet */
++    public static final int OP_APP_REVIEW = 93;
+ 
+     /** @hide */
+     @UnsupportedAppUsage
+-    public static final int _NUM_OP = 91;
++    public static final int _NUM_OP = 94;
+ 
+     /** Access to coarse location information. */
+     public static final String OPSTR_COARSE_LOCATION = "android:coarse_location";
+@@ -1119,6 +1125,14 @@ public class AppOpsManager {
+     /** @hide Read device identifiers */
+     public static final String OPSTR_READ_DEVICE_IDENTIFIERS = "android:read_device_identifiers";
+ 
++    /** @hide Other Sensors */
++    public static final String OPSTR_OTHER_SENSORS = "android:other_sensors";
++    /** @hide Be told that the device has started */
++    public static final String OPSTR_BOOT_COMPLETED = "android:boot_completed";
++    /** @hide Review screen of a new app */
++    public static final String OPSTR_APP_REVIEW = "android:app_review";
++
++
+     // Warning: If an permission is added here it also has to be added to
+     // com.android.packageinstaller.permission.utils.EventLogger
+     private static final int[] RUNTIME_AND_APPOP_PERMISSIONS_OPS = {
+@@ -1281,6 +1295,9 @@ public class AppOpsManager {
+             OP_ACCESS_ACCESSIBILITY,            // ACCESS_ACCESSIBILITY
+             OP_READ_DEVICE_IDENTIFIERS,         // READ_DEVICE_IDENTIFIERS
+             OP_ACCESS_MEDIA_LOCATION,           // ACCESS_MEDIA_LOCATION
++            OP_OTHER_SENSORS,                   // OTHER_SENSORS
++            OP_BOOT_COMPLETED,                  // BOOT_COMPLETED
++            OP_APP_REVIEW,                      // APP_REVIEW
+     };
+ 
+     /**
+@@ -1378,6 +1395,9 @@ public class AppOpsManager {
+             OPSTR_ACCESS_ACCESSIBILITY,
+             OPSTR_READ_DEVICE_IDENTIFIERS,
+             OPSTR_ACCESS_MEDIA_LOCATION,
++            OPSTR_OTHER_SENSORS,
++            OPSTR_BOOT_COMPLETED,
++            OPSTR_APP_REVIEW,
+     };
+ 
+     /**
+@@ -1476,6 +1496,9 @@ public class AppOpsManager {
+             "ACCESS_ACCESSIBILITY",
+             "READ_DEVICE_IDENTIFIERS",
+             "ACCESS_MEDIA_LOCATION",
++            "OTHER_SENSORS",
++            "BOOT_COMPLETED",
++            "APP_REVIEW",
+     };
+ 
+     /**
+@@ -1575,6 +1598,9 @@ public class AppOpsManager {
+             null, // no permission for OP_ACCESS_ACCESSIBILITY
+             null, // no direct permission for OP_READ_DEVICE_IDENTIFIERS
+             Manifest.permission.ACCESS_MEDIA_LOCATION,
++            null, // no direct permission for OP_OTHER_SENSORS
++            Manifest.permission.RECEIVE_BOOT_COMPLETED,
++            null, // no permission for OP_APP_REVIEW
+     };
+ 
+     /**
+@@ -1674,6 +1700,9 @@ public class AppOpsManager {
+             null, // ACCESS_ACCESSIBILITY
+             null, // READ_DEVICE_IDENTIFIERS
+             null, // ACCESS_MEDIA_LOCATION
++            null, // OTHER_SENSORS
++            null, // BOOT_COMPLETED
++            null, // APP_REVIEW
+     };
+ 
+     /**
+@@ -1772,6 +1801,9 @@ public class AppOpsManager {
+             false, // ACCESS_ACCESSIBILITY
+             false, // READ_DEVICE_IDENTIFIERS
+             false, // ACCESS_MEDIA_LOCATION
++            false, // OTHER_SENSORS
++            false, // BOOT_COMPLETED
++            false, // APP_REVIEW
+     };
+ 
+     /**
+@@ -1869,6 +1901,9 @@ public class AppOpsManager {
+             AppOpsManager.MODE_ALLOWED, // ACCESS_ACCESSIBILITY
+             AppOpsManager.MODE_ERRORED, // READ_DEVICE_IDENTIFIERS
+             AppOpsManager.MODE_ALLOWED, // ALLOW_MEDIA_LOCATION
++            AppOpsManager.MODE_ALLOWED, // OTHER_SENSORS
++            AppOpsManager.MODE_ALLOWED, // BOOT_COMPLETED
++            AppOpsManager.MODE_ALLOWED, // APP_REVIEW
+     };
+ 
+     /**
+@@ -1908,7 +1943,7 @@ public class AppOpsManager {
+             false, // CAMERA
+             false, // RECORD_AUDIO
+             false, // PLAY_AUDIO
+-            false, // READ_CLIPBOARD
++            true, // READ_CLIPBOARD
+             false, // WRITE_CLIPBOARD
+             false, // TAKE_MEDIA_BUTTONS
+             false, // TAKE_AUDIO_FOCUS
+@@ -1970,6 +2005,9 @@ public class AppOpsManager {
+             false, // ACCESS_ACCESSIBILITY
+             false, // READ_DEVICE_IDENTIFIERS
+             false, // ACCESS_MEDIA_LOCATION
++            true, // OTHER_SENSORS
++            true, // BOOT_COMPLETED
++            true, // APP_REVIEW
+     };
+ 
+     /**
+diff --git a/services/core/java/com/android/server/net/NetworkPolicyManagerService.java b/services/core/java/com/android/server/net/NetworkPolicyManagerService.java
+index ce4e687cad5..d4e0c6a1d73 100644
+--- a/services/core/java/com/android/server/net/NetworkPolicyManagerService.java
++++ b/services/core/java/com/android/server/net/NetworkPolicyManagerService.java
+@@ -2587,11 +2587,16 @@ public class NetworkPolicyManagerService extends INetworkPolicyManager.Stub {
+         }
+ 
+         synchronized (mUidRulesFirstLock) {
+-            final int oldPolicy = mUidPolicy.get(uid, POLICY_NONE);
+-            policy |= oldPolicy;
+-            if (oldPolicy != policy) {
+-                setUidPolicyUncheckedUL(uid, oldPolicy, policy, true);
+-                mLogger.uidPolicyChanged(uid, oldPolicy, policy);
++            final long token = Binder.clearCallingIdentity();
++            try {
++                final int oldPolicy = mUidPolicy.get(uid, POLICY_NONE);
++                policy |= oldPolicy;
++                if (oldPolicy != policy) {
++                    setUidPolicyUncheckedUL(uid, oldPolicy, policy, true);
++                    mLogger.uidPolicyChanged(uid, oldPolicy, policy);
++                }
++            } finally {
++                Binder.restoreCallingIdentity(token);
+             }
+         }
+     }
+@@ -2609,11 +2614,16 @@ public class NetworkPolicyManagerService extends INetworkPolicyManager.Stub {
+         }
+ 
+         synchronized (mUidRulesFirstLock) {
+-            final int oldPolicy = mUidPolicy.get(uid, POLICY_NONE);
+-            policy = oldPolicy & ~policy;
+-            if (oldPolicy != policy) {
+-                setUidPolicyUncheckedUL(uid, oldPolicy, policy, true);
+-                mLogger.uidPolicyChanged(uid, oldPolicy, policy);
++            final long token = Binder.clearCallingIdentity();
++            try {
++                final int oldPolicy = mUidPolicy.get(uid, POLICY_NONE);
++                policy = oldPolicy & ~policy;
++                if (oldPolicy != policy) {
++                    setUidPolicyUncheckedUL(uid, oldPolicy, policy, true);
++                    mLogger.uidPolicyChanged(uid, oldPolicy, policy);
++                }
++            } finally {
++                Binder.restoreCallingIdentity(token);
+             }
+         }
+     }
+diff --git a/services/core/java/com/android/server/pm/PackageManagerService.java b/services/core/java/com/android/server/pm/PackageManagerService.java
+index 5e27920baec..5869bdb13ac 100644
+--- a/services/core/java/com/android/server/pm/PackageManagerService.java
++++ b/services/core/java/com/android/server/pm/PackageManagerService.java
+@@ -1844,6 +1844,36 @@ public class PackageManagerService extends IPackageManager.Stub
+         }
+     };
+ 
++    /**
++     * A newly installed app starts without access to what Android has no permission dialog for.
++     * The user can allow it on the review screen shown before the app first opens. Clearing an
++     * app's storage counts as new too.
++     */
++    private void denyExtraAccessForNewApp(PackageSetting ps, int... userIds) {
++        if (ps.isSystem() || (ps.sharedUser != null && ps.sharedUser.packages.size() > 1)) {
++            return;
++        }
++        final AppOpsManager appOps = mContext.getSystemService(AppOpsManager.class);
++        final long token = Binder.clearCallingIdentity();
++        try {
++            for (int userId : userIds) {
++                final int userUid = UserHandle.getUid(userId, ps.appId);
++                for (int op : NEW_APP_DENIED_OPS) {
++                    appOps.setUidMode(op, userUid, AppOpsManager.MODE_IGNORED);
++                }
++            }
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
++    }
++
++    private static final int[] NEW_APP_DENIED_OPS = {
++            AppOpsManager.OP_OTHER_SENSORS,
++            AppOpsManager.OP_BOOT_COMPLETED,
++            AppOpsManager.OP_READ_CLIPBOARD,
++            AppOpsManager.OP_APP_REVIEW,
++    };
++
+     private void handlePackagePostInstall(PackageInstalledInfo res, boolean grantPermissions,
+             boolean killApp, boolean virtualPreload,
+             String[] grantedPermissions, List<String> whitelistedRestrictedPermissions,
+@@ -1942,6 +1972,10 @@ public class PackageManagerService extends IPackageManager.Stub
+                 }
+             }
+ 
++            if (!virtualPreload) {
++                denyExtraAccessForNewApp(ps, firstUserIds);
++            }
++
+             // Send installed broadcasts if the package is not a static shared lib.
+             if (res.pkg.staticSharedLibName == null) {
+                 mProcessLoggingHandler.invalidateProcessLoggingBaseApkHash(res.pkg.baseCodePath);
+@@ -20070,6 +20104,9 @@ public class PackageManagerService extends IPackageManager.Stub
+                         }
+                     }
+                     if (succeeded) {
++                        if (ps != null && !ps.getInstantApp(userId)) {
++                            denyExtraAccessForNewApp(ps, userId);
++                        }
+                         // invoke DeviceStorageMonitor's update method to clear any notifications
+                         DeviceStorageMonitorInternal dsm = LocalServices
+                                 .getService(DeviceStorageMonitorInternal.class);
+diff --git a/services/core/java/com/android/server/power/PowerManagerService.java b/services/core/java/com/android/server/power/PowerManagerService.java
+index ca37b59b543..06f16e5d9ec 100644
+--- a/services/core/java/com/android/server/power/PowerManagerService.java
++++ b/services/core/java/com/android/server/power/PowerManagerService.java
+@@ -25,6 +25,7 @@ import android.annotation.IntDef;
+ import android.annotation.NonNull;
+ import android.annotation.UserIdInt;
+ import android.app.ActivityManager;
++import android.app.AppOpsManager;
+ import android.app.SynchronousUserSwitchObserver;
+ import android.content.BroadcastReceiver;
+ import android.content.ContentResolver;
+@@ -76,6 +77,7 @@ import android.service.dreams.DreamManagerInternal;
+ import android.service.vr.IVrManager;
+ import android.service.vr.IVrStateCallbacks;
+ import android.telephony.TelephonyManager;
++import android.util.ArraySet;
+ import android.util.KeyValueListParser;
+ import android.util.PrintWriterPrinter;
+ import android.util.Slog;
+@@ -85,6 +87,7 @@ import android.util.proto.ProtoOutputStream;
+ import android.view.Display;
+ 
+ import com.android.internal.annotations.VisibleForTesting;
++import com.android.internal.annotations.GuardedBy;
+ import com.android.internal.app.IAppOpsService;
+ import com.android.internal.app.IBatteryStats;
+ import com.android.internal.os.BackgroundThread;
+@@ -254,6 +257,10 @@ public final class PowerManagerService extends SystemService
+     private DisplayManagerInternal mDisplayManagerInternal;
+     private IBatteryStats mBatteryStats;
+     private IAppOpsService mAppOps;
++
++    // Apps that the user doesn't allow to keep the CPU awake (OP_WAKE_LOCK)
++    @GuardedBy("mLock")
++    private final ArraySet<Integer> mWakeLockDeniedUids = new ArraySet<>();
+     private WindowManagerPolicy mPolicy;
+     private Notifier mNotifier;
+     private WirelessChargerDetector mWirelessChargerDetector;
+@@ -3267,6 +3274,26 @@ public final class PowerManagerService extends SystemService
+         }
+     }
+ 
++    private void updateWakeLockDenied(int uid, String packageName) {
++        if (mAppOps == null || UserHandle.getAppId(uid) < Process.FIRST_APPLICATION_UID) {
++            return;
++        }
++        final boolean denied;
++        try {
++            denied = mAppOps.checkOperation(AppOpsManager.OP_WAKE_LOCK, uid, packageName)
++                    == AppOpsManager.MODE_IGNORED;
++        } catch (RemoteException e) {
++            return; // Same process, can't happen
++        }
++        synchronized (mLock) {
++            if (denied) {
++                mWakeLockDeniedUids.add(uid);
++            } else {
++                mWakeLockDeniedUids.remove(uid);
++            }
++        }
++    }
++
+     private boolean setWakeLockDisabledStateLocked(WakeLock wakeLock) {
+         if ((wakeLock.mFlags & PowerManager.WAKE_LOCK_LEVEL_MASK)
+                 == PowerManager.PARTIAL_WAKE_LOCK) {
+@@ -3292,6 +3319,10 @@ public final class PowerManagerService extends SystemService
+                         disabled = true;
+                     }
+                 }
++                if (wakeLock.mWorkSource == null
++                        && mWakeLockDeniedUids.contains(wakeLock.mOwnerUid)) {
++                    disabled = true;
++                }
+             }
+             if (wakeLock.mDisabled != disabled) {
+                 wakeLock.mDisabled = disabled;
+@@ -4498,6 +4529,7 @@ public final class PowerManagerService extends SystemService
+             final int pid = Binder.getCallingPid();
+             final long ident = Binder.clearCallingIdentity();
+             try {
++                updateWakeLockDenied(uid, packageName);
+                 acquireWakeLockInternal(lock, flags, tag, packageName, ws, historyTag, uid, pid);
+             } finally {
+                 Binder.restoreCallingIdentity(ident);
+diff --git a/services/core/java/com/android/server/wm/ActivityStarter.java b/services/core/java/com/android/server/wm/ActivityStarter.java
+index 4ad8ad22915..0ac020cd4c8 100644
+--- a/services/core/java/com/android/server/wm/ActivityStarter.java
++++ b/services/core/java/com/android/server/wm/ActivityStarter.java
+@@ -87,6 +87,7 @@ import android.annotation.NonNull;
+ import android.annotation.Nullable;
+ import android.app.ActivityManager;
+ import android.app.ActivityOptions;
++import android.app.AppOpsManager;
+ import android.app.IApplicationThread;
+ import android.app.PendingIntent;
+ import android.app.ProfilerInfo;
+@@ -832,7 +833,7 @@ class ActivityStarter {
+         // we are to launching now after the review is completed.
+         if (aInfo != null) {
+             if (mService.getPackageManagerInternalLocked().isPermissionsReviewRequired(
+-                    aInfo.packageName, userId)) {
++                    aInfo.packageName, userId) || isNewAppReviewRequired(aInfo, intent, callingUid)) {
+                 IIntentSender target = mService.getIntentSenderLocked(
+                         ActivityManager.INTENT_SENDER_ACTIVITY, callingPackage,
+                         callingUid, userId, null, null, 0, new Intent[]{intent},
+@@ -1073,6 +1074,24 @@ class ActivityStarter {
+         return true;
+     }
+ 
++    /** Whether the user still has to see the review screen of a newly installed app. */
++    private boolean isNewAppReviewRequired(ActivityInfo aInfo, Intent intent, int callingUid) {
++        final int uid = aInfo.applicationInfo.uid;
++        // The home screen has to stay reachable, so a new launcher app isn't held back there.
++        if (uid == callingUid || aInfo.applicationInfo.isInstantApp()
++                || intent.hasCategory(Intent.CATEGORY_HOME)) {
++            return false;
++        }
++        // The app that starts the activity may not look at another app's app ops
++        final long token = Binder.clearCallingIdentity();
++        try {
++            return mService.getAppOpsService().checkOperation(AppOpsManager.OP_APP_REVIEW, uid,
++                    aInfo.packageName) == AppOpsManager.MODE_IGNORED;
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
++    }
++
+     /**
+      * Creates a launch intent for the given auxiliary resolution data.
+      */

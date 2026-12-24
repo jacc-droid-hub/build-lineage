@@ -1,0 +1,18 @@
+# PWD: external/freetype
+#
+# Fixes an overflow when a crafted font has a huge colour glyph.
+
+diff --git a/src/sfnt/ttcolr.c b/src/sfnt/ttcolr.c
+index a8ff0261..76012127 100644
+--- a/src/sfnt/ttcolr.c
++++ b/src/sfnt/ttcolr.c
+@@ -333,8 +333,7 @@
+         FT_Byte*  q;
+ 
+ 
+-        size  = rows * pitch;
+-        if ( FT_ALLOC( buf, size ) )
++        if ( FT_ALLOC_MULT( buf, rows, pitch ) )
+           return error;
+ 
+         p = dstSlot->bitmap.buffer;

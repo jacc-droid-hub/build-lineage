@@ -1,0 +1,16 @@
+# PWD: frameworks/native
+#
+# The HIDE_SYSTEM_BARS app op number, same as in frameworks/base. Needs the other show-bars-in-fullscreen-apps-* and the hardening-review-new-apps-* patches.
+
+diff --git a/libs/binder/include/binder/AppOpsManager.h b/libs/binder/include/binder/AppOpsManager.h
+index 0e8436217..59388cb75 100644
+--- a/libs/binder/include/binder/AppOpsManager.h
++++ b/libs/binder/include/binder/AppOpsManager.h
+@@ -124,6 +124,7 @@ public:
+         OP_OTHER_SENSORS = 91,
+         OP_BOOT_COMPLETED = 92,
+         OP_APP_REVIEW = 93,
++        OP_HIDE_SYSTEM_BARS = 94,
+     };
+ 
+     AppOpsManager();

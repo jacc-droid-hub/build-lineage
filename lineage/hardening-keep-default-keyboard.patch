@@ -1,0 +1,17 @@
+# PWD: packages/apps/Settings
+#
+# Don't allow disabling the built-in keyboard: others often don't work before the first unlock.
+# From GrapheneOS, via lin17-microg.
+
+diff --git a/src/com/android/settings/applications/appinfo/AppButtonsPreferenceController.java b/src/com/android/settings/applications/appinfo/AppButtonsPreferenceController.java
+index 0ba4501c68..69d14b260d 100644
+--- a/src/com/android/settings/applications/appinfo/AppButtonsPreferenceController.java
++++ b/src/com/android/settings/applications/appinfo/AppButtonsPreferenceController.java
+@@ -586,6 +586,7 @@ public class AppButtonsPreferenceController extends BasePreferenceController imp
+         // by not allowing disabling of apps signed with the
+         // system cert and any launcher app in the system.
+         if (mHomePackages.contains(mAppEntry.info.packageName)
++                || mAppEntry.info.packageName.equals("com.android.inputmethod.latin")
+                 || isSystemPackage(mActivity.getResources(), mPm, mPackageInfo)) {
+             // Disable button for core system applications.
+             mButtonsPref.setButton2Text(R.string.disable_text)

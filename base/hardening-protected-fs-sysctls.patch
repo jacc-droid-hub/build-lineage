@@ -1,0 +1,23 @@
+# PWD: system/core
+#
+# Turn on the kernel's protection against link, FIFO and file spoofing in shared folders.
+# Android 10 had dropped the link ones. Needs hardening-protected-fs-sysctls-sepolicy.
+# From GrapheneOS, via lin17-microg.
+
+diff --git a/rootdir/init.rc b/rootdir/init.rc
+index d5afabce8..050f6b055 100644
+--- a/rootdir/init.rc
++++ b/rootdir/init.rc
+@@ -136,6 +136,12 @@ on init
+     write /proc/sys/kernel/hung_task_timeout_secs 0
+     write /proc/cpu/alignment 4
+ 
++    write /proc/sys/fs/protected_hardlinks 1
++    write /proc/sys/fs/protected_symlinks 1
++
++    write /proc/sys/fs/protected_fifos 1
++    write /proc/sys/fs/protected_regular 1
++
+     # scheduler tunables
+     # Disable auto-scaling of scheduler tunables with hotplug. The tunables
+     # will vary across devices in unpredictable ways if allowed to scale with

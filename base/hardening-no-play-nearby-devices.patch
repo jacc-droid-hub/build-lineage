@@ -1,0 +1,36 @@
+# PWD: packages/apps/Settings
+#
+# Connected devices no longer asks Google Play services for nearby devices.
+# From GrapheneOS, via lin18-microG; the unused entry is skipped instead of loading an empty address.
+
+diff --git a/res/values/config.xml b/res/values/config.xml
+index d8ca27b1f4..f3dfed69ae 100755
+--- a/res/values/config.xml
++++ b/res/values/config.xml
+@@ -410,7 +410,7 @@
+     <bool name="config_enable_extra_screen_zoom_preview">true</bool>
+ 
+     <!-- Slice Uri to query nearby devices. -->
+-    <string name="config_nearby_devices_slice_uri" translatable="false">content://com.google.android.gms.nearby.fastpair/device_status_list_item</string>
++    <string name="config_nearby_devices_slice_uri" translatable="false"></string>
+ 
+     <!-- Grayscale settings intent -->
+     <string name="config_grayscale_settings_intent" translatable="false"></string>
+diff --git a/src/com/android/settings/connecteddevice/ConnectedDeviceDashboardFragment.java b/src/com/android/settings/connecteddevice/ConnectedDeviceDashboardFragment.java
+index 2b6101eb04..4b96dfebc8 100644
+--- a/src/com/android/settings/connecteddevice/ConnectedDeviceDashboardFragment.java
++++ b/src/com/android/settings/connecteddevice/ConnectedDeviceDashboardFragment.java
+@@ -142,9 +142,10 @@ public class ConnectedDeviceDashboardFragment extends DashboardFragment {
+         use(SavedTwsDeviceGroupController.class).init(this);
+         use(PreviouslyConnectedDevicePreferenceController.class).init(this);
+         use(DiscoverableFooterPreferenceController.class).init(this);
+-        use(SlicePreferenceController.class).setSliceUri(nearbyEnabled
+-                ? Uri.parse(getString(R.string.config_nearby_devices_slice_uri))
+-                : null);
++        final String nearbyUri = getString(R.string.config_nearby_devices_slice_uri);
++        if (nearbyEnabled && !TextUtils.isEmpty(nearbyUri)) {
++            use(SlicePreferenceController.class).setSliceUri(Uri.parse(nearbyUri));
++        }
+         use(DiscoverableFooterPreferenceController.class)
+                 .setAlwaysDiscoverable(isAlwaysDiscoverable(callingAppPackageName, action));
+     }

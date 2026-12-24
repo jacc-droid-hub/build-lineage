@@ -1,0 +1,285 @@
+# PWD: packages/apps/Contacts
+#
+# New contacts are saved on the phone without first asking to add an account, the account text
+# no longer says "to Google", and the links to Google's privacy policy and terms are gone from About.
+# From GrapheneOS, via lin18-microG. The account screen also returns before drawing an empty dialog.
+
+diff --git a/res/values-da/strings.xml b/res/values-da/strings.xml
+index 771e26609..3f7e3cd96 100644
+--- a/res/values-da/strings.xml
++++ b/res/values-da/strings.xml
+@@ -186,7 +186,7 @@
+     <string name="title_edit_group" msgid="4246193439931854759">"Fjern kontakter"</string>
+     <string name="local_profile_title" msgid="1613784248702623410">"Min lokale profil"</string>
+     <string name="external_profile_title" msgid="2706282819025406927">"Min <xliff:g id="EXTERNAL_SOURCE">%1$s</xliff:g>-profil"</string>
+-    <string name="contact_editor_prompt_zero_accounts" msgid="4468363031413457746">"Brug et øjeblik på at tilføje en konto, som sikkerhedskopierer dine kontakter til Google."</string>
++    <string name="contact_editor_prompt_zero_accounts" msgid="4468363031413457746">"Brug et øjeblik på at tilføje en konto, som sikkerhedskopierer dine kontakter."</string>
+     <string name="contact_editor_prompt_one_account" msgid="765343809177951169">"Nye kontakter gemmes på <xliff:g id="ACCOUNT_NAME">%1$s</xliff:g>."</string>
+     <string name="contact_editor_prompt_multiple_accounts" msgid="1543322760761168351">"Vælg en standardkonto til nye kontakter:"</string>
+     <string name="contact_editor_title_new_contact" msgid="7534775011591770343">"Opret ny kontakt"</string>
+diff --git a/res/values-de/strings.xml b/res/values-de/strings.xml
+index 07d01b294..4cd9cfc33 100644
+--- a/res/values-de/strings.xml
++++ b/res/values-de/strings.xml
+@@ -186,7 +186,7 @@
+     <string name="title_edit_group" msgid="4246193439931854759">"Kontakte entfernen"</string>
+     <string name="local_profile_title" msgid="1613784248702623410">"Mein lokales Profil"</string>
+     <string name="external_profile_title" msgid="2706282819025406927">"Mein <xliff:g id="EXTERNAL_SOURCE">%1$s</xliff:g>-Profil"</string>
+-    <string name="contact_editor_prompt_zero_accounts" msgid="4468363031413457746">"Nimm dir kurz Zeit und weise ein Konto zu, mit dem deine Kontakte in Google gesichert werden."</string>
++    <string name="contact_editor_prompt_zero_accounts" msgid="4468363031413457746">"Nimm dir kurz Zeit und weise ein Konto zu, mit dem deine Kontakte gesichert werden."</string>
+     <string name="contact_editor_prompt_one_account" msgid="765343809177951169">"Neue Kontakte werden in <xliff:g id="ACCOUNT_NAME">%1$s</xliff:g> gespeichert."</string>
+     <string name="contact_editor_prompt_multiple_accounts" msgid="1543322760761168351">"Wähle ein Standardkonto für neue Kontakte:"</string>
+     <string name="contact_editor_title_new_contact" msgid="7534775011591770343">"Neuer Kontakt"</string>
+diff --git a/res/values-en-rAU/strings.xml b/res/values-en-rAU/strings.xml
+index ead8268c5..b57a122ae 100644
+--- a/res/values-en-rAU/strings.xml
++++ b/res/values-en-rAU/strings.xml
+@@ -186,7 +186,7 @@
+     <string name="title_edit_group" msgid="4246193439931854759">"Remove contacts"</string>
+     <string name="local_profile_title" msgid="1613784248702623410">"My local profile"</string>
+     <string name="external_profile_title" msgid="2706282819025406927">"My <xliff:g id="EXTERNAL_SOURCE">%1$s</xliff:g> profile"</string>
+-    <string name="contact_editor_prompt_zero_accounts" msgid="4468363031413457746">"Take a moment to add an account that will back up your contacts to Google."</string>
++    <string name="contact_editor_prompt_zero_accounts" msgid="4468363031413457746">"Take a moment to add an account that will back up your contacts."</string>
+     <string name="contact_editor_prompt_one_account" msgid="765343809177951169">"New contacts will be saved to <xliff:g id="ACCOUNT_NAME">%1$s</xliff:g>."</string>
+     <string name="contact_editor_prompt_multiple_accounts" msgid="1543322760761168351">"Choose a default account for new contacts:"</string>
+     <string name="contact_editor_title_new_contact" msgid="7534775011591770343">"Create new contact"</string>
+diff --git a/res/values-en-rGB/strings.xml b/res/values-en-rGB/strings.xml
+index ead8268c5..b57a122ae 100644
+--- a/res/values-en-rGB/strings.xml
++++ b/res/values-en-rGB/strings.xml
+@@ -186,7 +186,7 @@
+     <string name="title_edit_group" msgid="4246193439931854759">"Remove contacts"</string>
+     <string name="local_profile_title" msgid="1613784248702623410">"My local profile"</string>
+     <string name="external_profile_title" msgid="2706282819025406927">"My <xliff:g id="EXTERNAL_SOURCE">%1$s</xliff:g> profile"</string>
+-    <string name="contact_editor_prompt_zero_accounts" msgid="4468363031413457746">"Take a moment to add an account that will back up your contacts to Google."</string>
++    <string name="contact_editor_prompt_zero_accounts" msgid="4468363031413457746">"Take a moment to add an account that will back up your contacts."</string>
+     <string name="contact_editor_prompt_one_account" msgid="765343809177951169">"New contacts will be saved to <xliff:g id="ACCOUNT_NAME">%1$s</xliff:g>."</string>
+     <string name="contact_editor_prompt_multiple_accounts" msgid="1543322760761168351">"Choose a default account for new contacts:"</string>
+     <string name="contact_editor_title_new_contact" msgid="7534775011591770343">"Create new contact"</string>
+diff --git a/res/values-en-rIN/strings.xml b/res/values-en-rIN/strings.xml
+index ead8268c5..b57a122ae 100644
+--- a/res/values-en-rIN/strings.xml
++++ b/res/values-en-rIN/strings.xml
+@@ -186,7 +186,7 @@
+     <string name="title_edit_group" msgid="4246193439931854759">"Remove contacts"</string>
+     <string name="local_profile_title" msgid="1613784248702623410">"My local profile"</string>
+     <string name="external_profile_title" msgid="2706282819025406927">"My <xliff:g id="EXTERNAL_SOURCE">%1$s</xliff:g> profile"</string>
+-    <string name="contact_editor_prompt_zero_accounts" msgid="4468363031413457746">"Take a moment to add an account that will back up your contacts to Google."</string>
++    <string name="contact_editor_prompt_zero_accounts" msgid="4468363031413457746">"Take a moment to add an account that will back up your contacts."</string>
+     <string name="contact_editor_prompt_one_account" msgid="765343809177951169">"New contacts will be saved to <xliff:g id="ACCOUNT_NAME">%1$s</xliff:g>."</string>
+     <string name="contact_editor_prompt_multiple_accounts" msgid="1543322760761168351">"Choose a default account for new contacts:"</string>
+     <string name="contact_editor_title_new_contact" msgid="7534775011591770343">"Create new contact"</string>
+diff --git a/res/values-es-rUS/strings.xml b/res/values-es-rUS/strings.xml
+index 21fc88fa9..af90caf6a 100644
+--- a/res/values-es-rUS/strings.xml
++++ b/res/values-es-rUS/strings.xml
+@@ -186,7 +186,7 @@
+     <string name="title_edit_group" msgid="4246193439931854759">"Quitar contactos"</string>
+     <string name="local_profile_title" msgid="1613784248702623410">"Mi perfil local"</string>
+     <string name="external_profile_title" msgid="2706282819025406927">"Mi perfil de <xliff:g id="EXTERNAL_SOURCE">%1$s</xliff:g>"</string>
+-    <string name="contact_editor_prompt_zero_accounts" msgid="4468363031413457746">"Tómate un minuto para agregar una cuenta desde la que se creará una copia de seguridad de tus contactos en Google."</string>
++    <string name="contact_editor_prompt_zero_accounts" msgid="4468363031413457746">"Tómate un minuto para agregar una cuenta desde la que se creará una copia de seguridad de tus contactos."</string>
+     <string name="contact_editor_prompt_one_account" msgid="765343809177951169">"Se guardarán los contactos nuevos en <xliff:g id="ACCOUNT_NAME">%1$s</xliff:g>."</string>
+     <string name="contact_editor_prompt_multiple_accounts" msgid="1543322760761168351">"Elige una cuenta predeterminada para los contactos nuevos:"</string>
+     <string name="contact_editor_title_new_contact" msgid="7534775011591770343">"Crear contacto nuevo"</string>
+diff --git a/res/values-es/strings.xml b/res/values-es/strings.xml
+index b24ddb421..e00be54fa 100644
+--- a/res/values-es/strings.xml
++++ b/res/values-es/strings.xml
+@@ -186,7 +186,7 @@
+     <string name="title_edit_group" msgid="4246193439931854759">"Quitar contactos"</string>
+     <string name="local_profile_title" msgid="1613784248702623410">"Mi perfil local"</string>
+     <string name="external_profile_title" msgid="2706282819025406927">"Mi perfil de <xliff:g id="EXTERNAL_SOURCE">%1$s</xliff:g>"</string>
+-    <string name="contact_editor_prompt_zero_accounts" msgid="4468363031413457746">"Dedica un minuto a añadir una cuenta que hará copias de seguridad de tus contactos en Google."</string>
++    <string name="contact_editor_prompt_zero_accounts" msgid="4468363031413457746">"Dedica un minuto a añadir una cuenta que hará copias de seguridad de tus contactos."</string>
+     <string name="contact_editor_prompt_one_account" msgid="765343809177951169">"Los nuevos contactos se guardan en <xliff:g id="ACCOUNT_NAME">%1$s</xliff:g>."</string>
+     <string name="contact_editor_prompt_multiple_accounts" msgid="1543322760761168351">"Selecciona una cuenta predeterminada para los contactos nuevos:"</string>
+     <string name="contact_editor_title_new_contact" msgid="7534775011591770343">"Crear contacto"</string>
+diff --git a/res/values-it/strings.xml b/res/values-it/strings.xml
+index bbe721a3d..bce081c08 100644
+--- a/res/values-it/strings.xml
++++ b/res/values-it/strings.xml
+@@ -186,7 +186,7 @@
+     <string name="title_edit_group" msgid="4246193439931854759">"Rimuovi contatti"</string>
+     <string name="local_profile_title" msgid="1613784248702623410">"Il mio profilo locale"</string>
+     <string name="external_profile_title" msgid="2706282819025406927">"Il mio profilo <xliff:g id="EXTERNAL_SOURCE">%1$s</xliff:g>"</string>
+-    <string name="contact_editor_prompt_zero_accounts" msgid="4468363031413457746">"Dedica un minuto del tuo tempo per aggiungere un account per eseguire il backup dei tuoi contatti in Google."</string>
++    <string name="contact_editor_prompt_zero_accounts" msgid="4468363031413457746">"Dedica un minuto del tuo tempo per aggiungere un account per eseguire il backup dei tuoi contatti."</string>
+     <string name="contact_editor_prompt_one_account" msgid="765343809177951169">"I nuovi contatti verranno salvati nell\'account <xliff:g id="ACCOUNT_NAME">%1$s</xliff:g>."</string>
+     <string name="contact_editor_prompt_multiple_accounts" msgid="1543322760761168351">"Scegli un account predefinito per i nuovi contatti:"</string>
+     <string name="contact_editor_title_new_contact" msgid="7534775011591770343">"Crea nuovo contatto"</string>
+diff --git a/res/values-nl/strings.xml b/res/values-nl/strings.xml
+index 6478cf25c..66ecdfeeb 100644
+--- a/res/values-nl/strings.xml
++++ b/res/values-nl/strings.xml
+@@ -186,7 +186,7 @@
+     <string name="title_edit_group" msgid="4246193439931854759">"Contacten verwijderen"</string>
+     <string name="local_profile_title" msgid="1613784248702623410">"Mijn lokale profiel"</string>
+     <string name="external_profile_title" msgid="2706282819025406927">"Mijn <xliff:g id="EXTERNAL_SOURCE">%1$s</xliff:g>-profiel"</string>
+-    <string name="contact_editor_prompt_zero_accounts" msgid="4468363031413457746">"Voeg snel een account toe om een back-up van je contacten te maken op Google."</string>
++    <string name="contact_editor_prompt_zero_accounts" msgid="4468363031413457746">"Voeg snel een account toe om een back-up van je contacten te maken."</string>
+     <string name="contact_editor_prompt_one_account" msgid="765343809177951169">"Nieuwe contacten worden opgeslagen in <xliff:g id="ACCOUNT_NAME">%1$s</xliff:g>."</string>
+     <string name="contact_editor_prompt_multiple_accounts" msgid="1543322760761168351">"Kies een standaardaccount voor nieuwe contacten"</string>
+     <string name="contact_editor_title_new_contact" msgid="7534775011591770343">"Nieuw contact maken"</string>
+diff --git a/res/values-pl/strings.xml b/res/values-pl/strings.xml
+index 69bb94d8b..2fcf5c2ee 100644
+--- a/res/values-pl/strings.xml
++++ b/res/values-pl/strings.xml
+@@ -194,7 +194,7 @@
+     <string name="title_edit_group" msgid="4246193439931854759">"Usuń kontakty"</string>
+     <string name="local_profile_title" msgid="1613784248702623410">"Mój profil lokalny"</string>
+     <string name="external_profile_title" msgid="2706282819025406927">"Mój profil <xliff:g id="EXTERNAL_SOURCE">%1$s</xliff:g>"</string>
+-    <string name="contact_editor_prompt_zero_accounts" msgid="4468363031413457746">"Poświęć chwilę, aby dodać konto, dzięki któremu kopie zapasowe kontaktów zostaną zapisane w Google."</string>
++    <string name="contact_editor_prompt_zero_accounts" msgid="4468363031413457746">"Poświęć chwilę, aby dodać konto, dzięki któremu kopie zapasowe kontaktów zostaną zapisane."</string>
+     <string name="contact_editor_prompt_one_account" msgid="765343809177951169">"Nowe kontakty zostaną zapisane na koncie <xliff:g id="ACCOUNT_NAME">%1$s</xliff:g>."</string>
+     <string name="contact_editor_prompt_multiple_accounts" msgid="1543322760761168351">"Wybierz domyślne konto dla nowych kontaktów:"</string>
+     <string name="contact_editor_title_new_contact" msgid="7534775011591770343">"Utwórz nowy kontakt"</string>
+diff --git a/res/values-pt/strings.xml b/res/values-pt/strings.xml
+index de5395f5d..3c9676d55 100644
+--- a/res/values-pt/strings.xml
++++ b/res/values-pt/strings.xml
+@@ -186,7 +186,7 @@
+     <string name="title_edit_group" msgid="4246193439931854759">"Remover contatos"</string>
+     <string name="local_profile_title" msgid="1613784248702623410">"Meu perfil local"</string>
+     <string name="external_profile_title" msgid="2706282819025406927">"Meu perfil <xliff:g id="EXTERNAL_SOURCE">%1$s</xliff:g>"</string>
+-    <string name="contact_editor_prompt_zero_accounts" msgid="4468363031413457746">"Adicione a conta na qual será feito o backup dos seus contatos no Google."</string>
++    <string name="contact_editor_prompt_zero_accounts" msgid="4468363031413457746">"Adicione a conta na qual será feito o backup dos seus contatos."</string>
+     <string name="contact_editor_prompt_one_account" msgid="765343809177951169">"Novos contatos serão salvos em <xliff:g id="ACCOUNT_NAME">%1$s</xliff:g>."</string>
+     <string name="contact_editor_prompt_multiple_accounts" msgid="1543322760761168351">"Escolha uma conta padrão para novos contatos:"</string>
+     <string name="contact_editor_title_new_contact" msgid="7534775011591770343">"Criar novo contato"</string>
+diff --git a/res/values-ru/strings.xml b/res/values-ru/strings.xml
+index 57e686222..a304f0d50 100644
+--- a/res/values-ru/strings.xml
++++ b/res/values-ru/strings.xml
+@@ -194,7 +194,7 @@
+     <string name="title_edit_group" msgid="4246193439931854759">"Удалить контакты"</string>
+     <string name="local_profile_title" msgid="1613784248702623410">"Мой профиль"</string>
+     <string name="external_profile_title" msgid="2706282819025406927">"Мой профиль <xliff:g id="EXTERNAL_SOURCE">%1$s</xliff:g>"</string>
+-    <string name="contact_editor_prompt_zero_accounts" msgid="4468363031413457746">"Добавьте аккаунт, чтобы сохранить свои контакты в Google."</string>
++    <string name="contact_editor_prompt_zero_accounts" msgid="4468363031413457746">"Добавьте аккаунт, чтобы сохранить свои контакты."</string>
+     <string name="contact_editor_prompt_one_account" msgid="765343809177951169">"Новые контакты будут сохранены в аккаунте <xliff:g id="ACCOUNT_NAME">%1$s</xliff:g>."</string>
+     <string name="contact_editor_prompt_multiple_accounts" msgid="1543322760761168351">"Выберите аккаунт по умолчанию для новых контактов:"</string>
+     <string name="contact_editor_title_new_contact" msgid="7534775011591770343">"Создать контакт"</string>
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index 56c4aaa03..22f657ead 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -532,7 +532,7 @@
+     <string name="external_profile_title">My <xliff:g id="external_source">%1$s</xliff:g> profile</string>
+ 
+     <!-- Message in the contact editor prompt that notifies the user that the newly created contact will not be saved to any account, and prompts addition of an account [CHAR LIMIT=NONE] -->
+-    <string name="contact_editor_prompt_zero_accounts">Take a minute to add an account that will back up your contacts to Google.</string>
++    <string name="contact_editor_prompt_zero_accounts">Take a minute to add an account that will back up your contacts.</string>
+ 
+     <!-- Message in the contact editor prompt that asks the user if it's okay to save the newly created contact to the account shown. [CHAR LIMIT=NONE] -->
+     <string name="contact_editor_prompt_one_account">New contacts will be saved to <xliff:g id="account_name">%1$s</xliff:g>.</string>
+diff --git a/res/xml/preference_about.xml b/res/xml/preference_about.xml
+index a109db68e..6b31d238f 100644
+--- a/res/xml/preference_about.xml
++++ b/res/xml/preference_about.xml
+@@ -25,16 +25,4 @@
+             android:key="@string/pref_open_source_licenses_key"
+             android:title="@string/about_open_source_licenses"
+             android:summary="@string/about_open_source_licenses_summary"/>
+-
+-    <Preference
+-            android:icon="@null"
+-            android:key="@string/pref_privacy_policy_key"
+-            android:title="@string/about_privacy_policy">
+-    </Preference>
+-
+-    <Preference
+-            android:icon="@null"
+-            android:key="@string/pref_terms_of_service_key"
+-            android:title="@string/about_terms_of_service">
+-    </Preference>
+ </PreferenceScreen>
+diff --git a/src/com/android/contacts/activities/ContactEditorAccountsChangedActivity.java b/src/com/android/contacts/activities/ContactEditorAccountsChangedActivity.java
+index dea134b5f..be7c94e29 100644
+--- a/src/com/android/contacts/activities/ContactEditorAccountsChangedActivity.java
++++ b/src/com/android/contacts/activities/ContactEditorAccountsChangedActivity.java
+@@ -170,34 +170,10 @@ public class ContactEditorAccountsChangedActivity extends Activity
+                 }
+             });
+         } else {
+-            // If the user has 0 writable accounts, we will just show the user a message with 2
+-            // possible action buttons.
+-            view = View.inflate(this,
+-                    R.layout.contact_editor_accounts_changed_activity_with_text, null);
+-
+-            final TextView textView = (TextView) view.findViewById(R.id.text);
+-            final Button leftButton = (Button) view.findViewById(R.id.left_button);
+-            final Button rightButton = (Button) view.findViewById(R.id.right_button);
+-
+-            textView.setText(getString(R.string.contact_editor_prompt_zero_accounts));
+-
+-            // This button allows the user to continue editing the contact as a phone-only
+-            // local contact.
+-            leftButton.setText(getString(android.R.string.cancel));
+-            leftButton.setOnClickListener(new OnClickListener() {
+-                @Override
+-                public void onClick(View v) {
+-                    // Remember that the user wants to create local contacts, so the user is not
+-                    // prompted again with this activity.
+-                    saveAccountAndReturnResult(AccountWithDataSet.getNullAccount());
+-                    finish();
+-                }
+-            });
+-
+-            // This button allows the user to add a new account to the device and return to
+-            // this app afterwards.
+-            rightButton.setText(getString(R.string.add_account));
+-            rightButton.setOnClickListener(mAddAccountClickListener);
++            // If the user has 0 writable accounts, don't bother, let them continue editing
++            // the contact as a phone-only local contact.
++            saveAccountAndReturnResult(AccountWithDataSet.getNullAccount());
++            return;
+         }
+ 
+         if (mDialog != null && mDialog.isShowing()) {
+diff --git a/src/com/android/contacts/preference/AboutPreferenceFragment.java b/src/com/android/contacts/preference/AboutPreferenceFragment.java
+index 378948033..721ab0460 100644
+--- a/src/com/android/contacts/preference/AboutPreferenceFragment.java
++++ b/src/com/android/contacts/preference/AboutPreferenceFragment.java
+@@ -34,10 +34,6 @@ import com.android.contacts.activities.LicenseActivity;
+  * This fragment shows the preferences for "about".
+  */
+ public class AboutPreferenceFragment extends PreferenceFragment {
+-
+-    public static final String PRIVACY_POLICY_URL = "http://www.google.com/policies/privacy";
+-    public static final String TERMS_OF_SERVICE_URL = "http://www.google.com/policies/terms";
+-
+     public static AboutPreferenceFragment newInstance() {
+         return new AboutPreferenceFragment();
+     }
+@@ -63,30 +59,6 @@ public class AboutPreferenceFragment extends PreferenceFragment {
+         final Preference licensePreference = findPreference(
+                 getString(R.string.pref_open_source_licenses_key));
+         licensePreference.setIntent(new Intent(getActivity(), LicenseActivity.class));
+-
+-        final Preference privacyPolicyPreference = findPreference("pref_privacy_policy");
+-        final Preference termsOfServicePreference = findPreference("pref_terms_of_service");
+-
+-        final Preference.OnPreferenceClickListener listener =
+-                new Preference.OnPreferenceClickListener() {
+-            @Override
+-            public boolean onPreferenceClick(Preference preference) {
+-                try {
+-                    if (preference == privacyPolicyPreference) {
+-                        startActivityForUrl(PRIVACY_POLICY_URL);
+-                    } else if (preference == termsOfServicePreference) {
+-                        startActivityForUrl(TERMS_OF_SERVICE_URL);
+-                    }
+-                } catch (ActivityNotFoundException ex) {
+-                    Toast.makeText(getContext(), getString(R.string.url_open_error_toast),
+-                            Toast.LENGTH_SHORT).show();
+-                }
+-                return true;
+-            }
+-        };
+-
+-        privacyPolicyPreference.setOnPreferenceClickListener(listener);
+-        termsOfServicePreference.setOnPreferenceClickListener(listener);
+     }
+ 
+     @Override

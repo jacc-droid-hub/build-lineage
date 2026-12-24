@@ -1,0 +1,26 @@
+# PWD: lineage-sdk
+#
+# The Dialer's nearby places, people and reverse number lookups start off, so numbers aren't sent to
+# online services. Only affects new installs.
+
+diff --git a/packages/LineageSettingsProvider/res/values/defaults.xml b/packages/LineageSettingsProvider/res/values/defaults.xml
+index c6f1e3df..f5ded6c2 100644
+--- a/packages/LineageSettingsProvider/res/values/defaults.xml
++++ b/packages/LineageSettingsProvider/res/values/defaults.xml
+@@ -46,13 +46,13 @@
+     <bool name="def_lockscreen_visualizer">true</bool>
+ 
+     <!-- Default value of LineageSettings.System.ENABLE_FORWARD_LOOKUP -->
+-    <integer name="def_forward_lookup">1</integer>
++    <integer name="def_forward_lookup">0</integer>
+ 
+     <!-- Default value of LineageSettings.System.ENABLE_PEOPLE_LOOKUP -->
+-    <integer name="def_people_lookup">1</integer>
++    <integer name="def_people_lookup">0</integer>
+ 
+     <!-- Default value of LineageSettings.System.ENABLE_REVERSE_LOOKUP -->
+-    <integer name="def_reverse_lookup">1</integer>
++    <integer name="def_reverse_lookup">0</integer>
+ 
+     <!-- Defaults for Global -->
+ 

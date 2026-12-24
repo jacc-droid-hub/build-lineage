@@ -1,0 +1,512 @@
+# PWD: frameworks/av
+#
+# Crafted MP4, MKV and HEIF files, and apps using the audio effect, camera and DRM services, can no
+# longer read or write past a buffer.
+
+diff --git a/drm/common/IDrmManagerService.cpp b/drm/common/IDrmManagerService.cpp
+index a6d33b0fa..67b54f423 100644
+--- a/drm/common/IDrmManagerService.cpp
++++ b/drm/common/IDrmManagerService.cpp
+@@ -1001,10 +1001,8 @@ status_t BnDrmManagerService::onTransact(
+             }
+             const String8 key(data.readString8());
+             if (key == String8("FileDescriptorKey")) {
+-                char buffer[16];
+                 int fd = data.readFileDescriptor();
+-                sprintf(buffer, "%lu", (unsigned long)fd);
+-                drmInfoRequest->put(key, String8(buffer));
++                drmInfoRequest->put(key, String8::format("%d", fd));
+             } else {
+                 const String8 value(data.readString8());
+                 drmInfoRequest->put(key, (value == String8("NULL")) ? String8("") : value);
+diff --git a/media/extractors/mkv/MatroskaExtractor.cpp b/media/extractors/mkv/MatroskaExtractor.cpp
+index 23022e44e..d60a61816 100644
+--- a/media/extractors/mkv/MatroskaExtractor.cpp
++++ b/media/extractors/mkv/MatroskaExtractor.cpp
+@@ -1093,10 +1093,9 @@ media_status_t MatroskaSource::read(
+             AMediaFormat_delete(meta);
+             if (bigEndian == 1 && bitPerFrame == 16) {
+                 // Big-endian -> little-endian
+-                uint16_t *dstData = (uint16_t *)frame->data() + frame->range_offset();
+-                uint16_t *srcData = (uint16_t *)frame->data() + frame->range_offset();
++                uint16_t *data = (uint16_t *)((uint8_t *)frame->data() + frame->range_offset());
+                 for (size_t i = 0; i < frame->range_length() / 2; i++) {
+-                    dstData[i] = ntohs(srcData[i]);
++                    data[i] = ntohs(data[i]);
+                 }
+             }
+         }
+diff --git a/media/extractors/mp4/ItemTable.cpp b/media/extractors/mp4/ItemTable.cpp
+index 8c8e6d19f..077338798 100644
+--- a/media/extractors/mp4/ItemTable.cpp
++++ b/media/extractors/mp4/ItemTable.cpp
+@@ -700,8 +700,8 @@ struct IspeBox : public FullBox, public ItemProperty {
+     }
+ 
+ private:
+-    uint32_t mWidth;
+-    uint32_t mHeight;
++    int32_t mWidth;
++    int32_t mHeight;
+ };
+ 
+ status_t IspeBox::parse(off64_t offset, size_t size) {
+@@ -715,12 +715,19 @@ status_t IspeBox::parse(off64_t offset, size_t size) {
+     if (size < 8) {
+         return ERROR_MALFORMED;
+     }
+-    if (!source()->getUInt32(offset, &mWidth)
+-            || !source()->getUInt32(offset + 4, &mHeight)) {
++    if (!source()->getUInt32(offset, (uint32_t *)&mWidth)
++            || !source()->getUInt32(offset + 4, (uint32_t *)&mHeight)) {
+         return ERROR_IO;
+     }
+-    ALOGV("property ispe: %dx%d", mWidth, mHeight);
+ 
++    // Validate that the dimension doesn't cause overflow on calculated max input size.
++    // Max input size is width*height*1.5, restrict width*height to 1<<29 so that
++    // we don't need to cast to int64_t when doing mults.
++    if (mWidth <= 0 || mHeight <= 0 || mWidth > (1 << 29) / mHeight) {
++        return ERROR_MALFORMED;
++    }
++
++    ALOGV("property ispe: %dx%d", mWidth, mHeight);
+     return OK;
+ }
+ 
+@@ -1524,8 +1531,9 @@ AMediaFormat *ItemTable::getImageMeta(const uint32_t imageIndex) {
+             default: break; // don't set if invalid
+         }
+     }
++    // we validated no overflow in IspeBox::parse()
+     AMediaFormat_setInt32(meta,
+-            AMEDIAFORMAT_KEY_MAX_INPUT_SIZE, image->width * image->height * 1.5);
++            AMEDIAFORMAT_KEY_MAX_INPUT_SIZE, image->width * image->height * 3 / 2);
+ 
+     if (!image->thumbnails.empty()) {
+         ssize_t thumbItemIndex = mItemIdToItemMap.indexOfKey(image->thumbnails[0]);
+@@ -1561,8 +1569,9 @@ AMediaFormat *ItemTable::getImageMeta(const uint32_t imageIndex) {
+                 AMEDIAFORMAT_KEY_TILE_WIDTH, image->width);
+         AMediaFormat_setInt32(meta,
+                 AMEDIAFORMAT_KEY_TILE_HEIGHT, image->height);
++        // we validated no overflow in IspeBox::parse()
+         AMediaFormat_setInt32(meta,
+-                AMEDIAFORMAT_KEY_MAX_INPUT_SIZE, image->width * image->height * 1.5);
++                AMEDIAFORMAT_KEY_MAX_INPUT_SIZE, image->width * image->height * 3 / 2);
+     }
+ 
+     if (image->hvcc == NULL) {
+diff --git a/media/extractors/mp4/MPEG4Extractor.cpp b/media/extractors/mp4/MPEG4Extractor.cpp
+index a116d5bf2..54319c926 100644
+--- a/media/extractors/mp4/MPEG4Extractor.cpp
++++ b/media/extractors/mp4/MPEG4Extractor.cpp
+@@ -153,7 +153,7 @@ private:
+     uint64_t mElstShiftStartTicks;
+ 
+     size_t parseNALSize(const uint8_t *data) const;
+-    status_t parseChunk(off64_t *offset);
++    status_t parseChunk(off64_t *offset, int depth = 0);
+     status_t parseTrackFragmentHeader(off64_t offset, off64_t size);
+     status_t parseTrackFragmentRun(off64_t offset, off64_t size);
+     status_t parseSampleAuxiliaryInformationSizes(off64_t offset, off64_t size);
+@@ -1564,8 +1564,12 @@ status_t MPEG4Extractor::parseChunk(off64_t *offset, int depth) {
+         {
+             *offset += chunk_size;
+ 
+-            if (mLastTrack == NULL)
++            // the absolute minimum size of a compliant mett box is 11 bytes:
++            // 6 byte reserved, 2 byte index, null byte, one char mime_format, null byte
++            // The resulting mime_format would be invalid at that size though.
++            if (mLastTrack == NULL || chunk_data_size < 11) {
+                 return ERROR_MALFORMED;
++            }
+ 
+             auto buffer = heapbuffer<uint8_t>(chunk_data_size);
+             if (buffer.get() == NULL) {
+@@ -1577,10 +1581,24 @@ status_t MPEG4Extractor::parseChunk(off64_t *offset, int depth) {
+                 return ERROR_IO;
+             }
+ 
++            // ISO-14496-12:
++            // int8 reserved[6];               // should be all zeroes
++            // int16_t data_reference_index;
++            // char content_encoding[];        // null terminated, optional (= just the null byte)
++            // char mime_format[];             // null terminated, mandatory
++            // optional other boxes
++            //
++            // API < 29:
++            // char mime_format[];             // null terminated
++            //
++            // API >= 29
++            // char mime_format[];             // null terminated
++            // char mime_format[];             // null terminated
++
+             // Prior to API 29, the metadata track was not compliant with ISO/IEC
+             // 14496-12-2015. This led to some ISO-compliant parsers failing to read the
+             // metatrack. As of API 29 and onwards, a change was made to metadata track to
+-            // make it compliant with the standard. The workaround is to write the
++            // make it somewhat compatible with the standard. The workaround is to write the
+             // null-terminated mime_format string twice. This allows compliant parsers to
+             // read the missing reserved, data_reference_index, and content_encoding fields
+             // from the first mime_type string. The actual mime_format field would then be
+@@ -1589,27 +1607,27 @@ status_t MPEG4Extractor::parseChunk(off64_t *offset, int depth) {
+             // as it would only read the first null-terminated mime_format string. To enable
+             // reading metadata tracks generated from both the non-compliant and compliant
+             // formats, a check needs to be done to see which format is used.
+-            int null_pos = 0;
+-            const unsigned char *str = buffer.get();
+-            while (null_pos < chunk_data_size) {
+-              if (*(str + null_pos) == '\0') {
+-                break;
+-              }
+-              ++null_pos;
+-            }
++            const char *str = (const char*) buffer.get();
++            size_t string_length = strnlen(str, chunk_data_size);
+ 
+-            if (null_pos == chunk_data_size - 1) {
+-              // This is not a standard ompliant metadata track.
+-              String8 mimeFormat((const char *)(buffer.get()), chunk_data_size);
+-              AMediaFormat_setString(mLastTrack->meta,
+-                  AMEDIAFORMAT_KEY_MIME, mimeFormat.string());
++            if (string_length == chunk_data_size - 1) {
++                // This is likely a pre API 29 file, since it's a single null terminated
++                // string filling the entire box.
++                AMediaFormat_setString(mLastTrack->meta, AMEDIAFORMAT_KEY_MIME, str);
+             } else {
+-              // This is a standard compliant metadata track.
+-              String8 contentEncoding((const char *)(buffer.get() + 8));
+-              String8 mimeFormat((const char *)(buffer.get() + 8 + contentEncoding.size() + 1),
+-                  chunk_data_size - 8 - contentEncoding.size() - 1);
+-              AMediaFormat_setString(mLastTrack->meta,
+-                  AMEDIAFORMAT_KEY_MIME, mimeFormat.string());
++                // This might be a fully compliant metadata track, a "double mime" compatibility
++                // track, or anything else, including a single non-terminated string, so we need
++                // to determine the length of each string we want to parse out of the box.
++                size_t encoding_length = strnlen(str + 8, chunk_data_size - 8);
++                if (encoding_length + 8 >= chunk_data_size - 2) {
++                    // the encoding extends to the end of the box, so there's no mime_format
++                    return ERROR_MALFORMED;
++                }
++                String8 contentEncoding(str + 8, encoding_length);
++                String8 mimeFormat(str + 8 + encoding_length + 1,
++                        chunk_data_size - 8 - encoding_length - 1);
++                AMediaFormat_setString(mLastTrack->meta,
++                        AMEDIAFORMAT_KEY_MIME, mimeFormat.string());
+             }
+             break;
+         }
+@@ -4854,7 +4872,10 @@ media_status_t MPEG4Source::stop() {
+     return AMEDIA_OK;
+ }
+ 
+-status_t MPEG4Source::parseChunk(off64_t *offset) {
++status_t MPEG4Source::parseChunk(off64_t *offset, int depth) {
++    if (depth > 100) {
++        return ERROR_MALFORMED;
++    }
+     uint32_t hdr[2];
+     if (mDataSource->readAt(*offset, hdr, 8) < 8) {
+         return ERROR_IO;
+@@ -4892,7 +4913,7 @@ status_t MPEG4Source::parseChunk(off64_t *offset) {
+             off64_t stop_offset = *offset + chunk_size;
+             *offset = data_offset;
+             while (*offset < stop_offset) {
+-                status_t err = parseChunk(offset);
++                status_t err = parseChunk(offset, depth + 1);
+                 if (err != OK) {
+                     return err;
+                 }
+@@ -6188,7 +6209,7 @@ media_status_t MPEG4Source::fragmentedRead(
+ 
+     if (!mIsAVC && !mIsHEVC) {
+         if (newBuffer) {
+-            if (!isInRange((size_t)0u, mBuffer->size(), size)) {
++            if (!isInRange((size_t)0u, mBuffer->size() + 1, size)) {
+                 mBuffer->release();
+                 mBuffer = NULL;
+ 
+@@ -6251,7 +6272,7 @@ media_status_t MPEG4Source::fragmentedRead(
+         bool isMalFormed = false;
+         int32_t max_size;
+         if (!AMediaFormat_getInt32(mFormat, AMEDIAFORMAT_KEY_MAX_INPUT_SIZE, &max_size)
+-                || !isInRange((size_t)0u, (size_t)max_size, size)) {
++                || !isInRange((size_t)0u, (size_t)max_size + 1, size)) {
+             isMalFormed = true;
+         } else {
+             data = mSrcBuffer;
+diff --git a/media/extractors/mp4/SampleTable.cpp b/media/extractors/mp4/SampleTable.cpp
+index e7e8901bf..d5f1ec853 100644
+--- a/media/extractors/mp4/SampleTable.cpp
++++ b/media/extractors/mp4/SampleTable.cpp
+@@ -657,6 +657,7 @@ void SampleTable::buildSampleEntriesTable() {
+                 (unsigned long long)mNumSampleSizes);
+         return;
+     }
++    memset(mSampleTimeEntries, 0, sizeof(SampleTimeEntry) * mNumSampleSizes);
+ 
+     uint32_t sampleIndex = 0;
+     uint64_t sampleTime = 0;
+diff --git a/media/libeffects/dynamicsproc/EffectDynamicsProcessing.cpp b/media/libeffects/dynamicsproc/EffectDynamicsProcessing.cpp
+index c03c6edf1..1d9daa4d9 100644
+--- a/media/libeffects/dynamicsproc/EffectDynamicsProcessing.cpp
++++ b/media/libeffects/dynamicsproc/EffectDynamicsProcessing.cpp
+@@ -1090,6 +1090,11 @@ int DP_setParameter(DynamicsProcessingContext *pContext,
+         const float cutoffFrequency = values[1].f;
+         const float gain = values[2].f;
+ 
++        if (!std::isfinite(cutoffFrequency) || cutoffFrequency < 0 ||
++                cutoffFrequency > (float)pContext->mConfig.inputCfg.samplingRate / 2) {
++            status = -EINVAL;
++            break;
++        }
+ 
+         ALOGVV(" %s channel: %d, band::%d, enabled:%d, cutoffFrequency:%f, gain%f\n",
+                 (command == DP_PARAM_PRE_EQ_BAND ? "preEqBand" : "postEqBand"), channel, band,
+@@ -1181,6 +1186,12 @@ int DP_setParameter(DynamicsProcessingContext *pContext,
+         const float preGain = values[9].f;
+         const float postGain = values[10].f;
+ 
++        if (!std::isfinite(cutoffFrequency) || cutoffFrequency < 0 ||
++                cutoffFrequency > (float)pContext->mConfig.inputCfg.samplingRate / 2) {
++            status = -EINVAL;
++            break;
++        }
++
+         ALOGVV(" mbcBand channel: %d, band::%d, enabled:%d, cutoffFrequency:%f, attackTime:%f,"
+                 "releaseTime:%f, ratio:%f, threshold:%f, kneeWidth:%f, noiseGateThreshold:%f,"
+                 "expanderRatio:%f, preGain:%f, postGain:%f\n",
+diff --git a/media/libeffects/dynamicsproc/dsp/DPFrequency.cpp b/media/libeffects/dynamicsproc/dsp/DPFrequency.cpp
+index ae5c02069..900bd6276 100644
+--- a/media/libeffects/dynamicsproc/dsp/DPFrequency.cpp
++++ b/media/libeffects/dynamicsproc/dsp/DPFrequency.cpp
+@@ -20,6 +20,7 @@
+ #include <log/log.h>
+ #include "DPFrequency.h"
+ #include <algorithm>
++#include <cmath>
+ #include <sys/param.h>
+ 
+ namespace dp_fx {
+@@ -89,9 +90,12 @@ void ChannelBuffer::initBuffers(unsigned int blockSize, unsigned int overlapSize
+ }
+ 
+ void ChannelBuffer::computeBinStartStop(BandParams &bp, size_t binStart) {
+-
+     bp.binStart = binStart;
+-    bp.binStop = (int)(0.5 + bp.freqCutoffHz * mBlockSize / mSamplingRate);
++    const size_t maxBin = mBlockSize / 2; // Nyquist bin
++    const float raw = 0.5f + bp.freqCutoffHz * (float)mBlockSize / (float)mSamplingRate;
++    bp.binStop = (!std::isfinite(raw) || raw < 0.0f) ? 0
++               : (raw > (float)maxBin)               ? maxBin
++               : (size_t)raw;
+ }
+ 
+ //== LinkedLimiters Helper
+@@ -506,7 +510,8 @@ size_t DPFrequency::processFirstStages(ChannelBuffer &cb) {
+             float preGainFactor = dBtoLinear(pMbcBandParams->gainPreDb);
+             float preGainSquared = preGainFactor * preGainFactor;
+ 
+-            for (size_t k = pMbcBandParams->binStart; k <= pMbcBandParams->binStop; k++) {
++            for (size_t k = pMbcBandParams->binStart;
++                 k <= pMbcBandParams->binStop && k < maxBin; k++) {
+                 fEnergySum += std::norm(cb.complexTemp[k]) * preGainSquared; //mag squared
+             }
+ 
+@@ -567,7 +572,8 @@ size_t DPFrequency::processFirstStages(ChannelBuffer &cb) {
+             newFactor *= dBtoLinear(pMbcBandParams->gainPostDb);
+ 
+             //apply to this band
+-            for (size_t k = pMbcBandParams->binStart; k <= pMbcBandParams->binStop; k++) {
++            for (size_t k = pMbcBandParams->binStart;
++                 k <= pMbcBandParams->binStop && k < maxBin; k++) {
+                 cb.complexTemp[k] *= newFactor;
+             }
+ 
+diff --git a/media/libmedia/omx/1.0/WOmxNode.cpp b/media/libmedia/omx/1.0/WOmxNode.cpp
+index 2cd8b760d..ee40444b0 100644
+--- a/media/libmedia/omx/1.0/WOmxNode.cpp
++++ b/media/libmedia/omx/1.0/WOmxNode.cpp
+@@ -47,12 +47,12 @@ status_t LWOmxNode::getParameter(
+     status_t transStatus = toStatusT(mBase->getParameter(
+             toRawIndexType(index),
+             tParams,
+-            [&fnStatus, params](
++            [&fnStatus, params, size](
+                     Status status, hidl_vec<uint8_t> const& outParams) {
+                 fnStatus = toStatusT(status);
+                 std::copy(
+                         outParams.data(),
+-                        outParams.data() + outParams.size(),
++                        outParams.data() + std::min(outParams.size(), size),
+                         static_cast<uint8_t*>(params));
+             }));
+     return transStatus == NO_ERROR ? fnStatus : transStatus;
+@@ -77,7 +77,7 @@ status_t LWOmxNode::getConfig(
+                 fnStatus = toStatusT(status);
+                 std::copy(
+                         outParams.data(),
+-                        outParams.data() + size,
++                        outParams.data() + std::min(outParams.size(), size),
+                         static_cast<uint8_t*>(params));
+             }));
+     return transStatus == NO_ERROR ? fnStatus : transStatus;
+diff --git a/media/libmediaplayerservice/MediaPlayerService.cpp b/media/libmediaplayerservice/MediaPlayerService.cpp
+index dfd393324..0022c1964 100644
+--- a/media/libmediaplayerservice/MediaPlayerService.cpp
++++ b/media/libmediaplayerservice/MediaPlayerService.cpp
+@@ -234,15 +234,12 @@ void unmarshallAudioAttributes(const Parcel& parcel, audio_attributes_t *attribu
+         // the tags are UTF16, convert to UTF8
+         String16 tags = parcel.readString16();
+         ssize_t realTagSize = utf16_to_utf8_length(tags.string(), tags.size());
+-        if (realTagSize <= 0) {
++        if (realTagSize <= 0 || realTagSize >= AUDIO_ATTRIBUTES_TAGS_MAX_SIZE) {
+             strcpy(attributes->tags, "");
+         } else {
+             // copy the flattened string into the attributes as the destination for the conversion:
+-            // copying array size -1, array for tags was calloc'd, no need to NULL-terminate it
+-            size_t tagSize = realTagSize > AUDIO_ATTRIBUTES_TAGS_MAX_SIZE - 1 ?
+-                    AUDIO_ATTRIBUTES_TAGS_MAX_SIZE - 1 : realTagSize;
+-            utf16_to_utf8(tags.string(), tagSize, attributes->tags,
+-                    sizeof(attributes->tags) / sizeof(attributes->tags[0]));
++            // utf16_to_utf8() also writes the terminating NUL and aborts without room for it
++            utf16_to_utf8(tags.string(), tags.size(), attributes->tags, realTagSize + 1);
+         }
+     } else {
+         ALOGE("unmarshallAudioAttributes() received unflattened tags, ignoring tag values");
+diff --git a/media/libstagefright/FrameDecoder.cpp b/media/libstagefright/FrameDecoder.cpp
+index 18a6bd851..8f57a3ba1 100644
+--- a/media/libstagefright/FrameDecoder.cpp
++++ b/media/libstagefright/FrameDecoder.cpp
+@@ -738,6 +738,22 @@ status_t ImageDecoder::onOutputReceived(
+         crop_bottom = height - 1;
+     }
+ 
++    if (crop_left < 0 || crop_top < 0 || crop_right < crop_left || crop_bottom < crop_top
++            || width <= 0 || height <= 0 || crop_bottom >= height || crop_right >= width
++            || stride < 0) {
++        ALOGE("Invalid crop, width and height in outputFormat. crop_left: %d, crop_right: %d,"
++                " crop_top: %d, crop_bottom: %d, width: %d, height: %d", crop_left, crop_right,
++                crop_top, crop_bottom, width, height);
++        return ERROR_MALFORMED;
++    }
++    if (stride < 0 || (stride & 1) != 0) {
++        // stride could be zero and must be even.
++        // If the client set the stride to zero,
++        // the BitmapParams constructor calculates it based on width and bpp.
++        ALOGE("Invalid stride in outputFormat: %d", stride);
++        return ERROR_MALFORMED;
++    }
++
+     // apply crop on bottom-right
+     // TODO: need to move this into the color converter itself.
+     if (dstRight >= mWidth) {
+diff --git a/media/libstagefright/StagefrightMetadataRetriever.cpp b/media/libstagefright/StagefrightMetadataRetriever.cpp
+index fa3d3728f..3f7d78fe4 100644
+--- a/media/libstagefright/StagefrightMetadataRetriever.cpp
++++ b/media/libstagefright/StagefrightMetadataRetriever.cpp
+@@ -510,7 +510,7 @@ void StagefrightMetadataRetriever::parseMetaData() {
+ 
+     float captureFps;
+     if (meta->findFloat(kKeyCaptureFramerate, &captureFps)) {
+-        sprintf(tmp, "%f", captureFps);
++        snprintf(tmp, sizeof(tmp), "%f", captureFps);
+         mMetaData.add(METADATA_KEY_CAPTURE_FRAMERATE, String8(tmp));
+     }
+ 
+diff --git a/media/libstagefright/include/media/stagefright/MediaBuffer.h b/media/libstagefright/include/media/stagefright/MediaBuffer.h
+index ace63ae9f..285f30fcc 100644
+--- a/media/libstagefright/include/media/stagefright/MediaBuffer.h
++++ b/media/libstagefright/include/media/stagefright/MediaBuffer.h
+@@ -48,7 +48,8 @@ public:
+     explicit MediaBuffer(const sp<ABuffer> &buffer);
+ #ifndef NO_IMEMORY
+     MediaBuffer(const sp<IMemory> &mem) :
+-        MediaBuffer((uint8_t *)mem->pointer() + sizeof(SharedControl), mem->size()) {
++        MediaBuffer((uint8_t *)mem->pointer() + sizeof(SharedControl),
++                    mem->size() > sizeof(SharedControl) ? mem->size() - sizeof(SharedControl) : 0) {
+         // delegate and override mMemory
+         mMemory = mem;
+     }
+diff --git a/media/libstagefright/omx/1.0/WOmxNode.cpp b/media/libstagefright/omx/1.0/WOmxNode.cpp
+index 1dc7c7b6f..05e0045b3 100644
+--- a/media/libstagefright/omx/1.0/WOmxNode.cpp
++++ b/media/libstagefright/omx/1.0/WOmxNode.cpp
+@@ -50,12 +50,12 @@ status_t LWOmxNode::getParameter(
+     status_t transStatus = toStatusT(mBase->getParameter(
+             toRawIndexType(index),
+             tParams,
+-            [&fnStatus, params](
++            [&fnStatus, params, size](
+                     Status status, hidl_vec<uint8_t> const& outParams) {
+                 fnStatus = toStatusT(status);
+                 std::copy(
+                         outParams.data(),
+-                        outParams.data() + outParams.size(),
++                        outParams.data() + std::min(outParams.size(), size),
+                         static_cast<uint8_t*>(params));
+             }));
+     return transStatus == NO_ERROR ? fnStatus : transStatus;
+@@ -80,7 +80,7 @@ status_t LWOmxNode::getConfig(
+                 fnStatus = toStatusT(status);
+                 std::copy(
+                         outParams.data(),
+-                        outParams.data() + size,
++                        outParams.data() + std::min(outParams.size(), size),
+                         static_cast<uint8_t*>(params));
+             }));
+     return transStatus == NO_ERROR ? fnStatus : transStatus;
+diff --git a/services/camera/libcameraservice/device3/Camera3StreamSplitter.cpp b/services/camera/libcameraservice/device3/Camera3StreamSplitter.cpp
+index 308918189..18f60ccaf 100644
+--- a/services/camera/libcameraservice/device3/Camera3StreamSplitter.cpp
++++ b/services/camera/libcameraservice/device3/Camera3StreamSplitter.cpp
+@@ -678,9 +678,25 @@ void Camera3StreamSplitter::returnOutputBufferLocked(const sp<Fence>& fence,
+         return;
+     }
+ 
+-    auto outputSlots = *mOutputSlots[from];
++    auto& outputSlots = *mOutputSlots[from];
++    if (slot < 0 || static_cast<size_t>(slot) >= outputSlots.size()) {
++        SP_LOGE("%s: Slot received %d is out of bounds (max %zu)!", __FUNCTION__, slot,
++                outputSlots.size());
++        return;
++    }
++
+     buffer = outputSlots[slot];
+-    BufferTracker& tracker = *(mBuffers[buffer->getId()]);
++    if (buffer == nullptr) {
++        SP_LOGE("%s: Slot %d contains a null buffer!", __FUNCTION__, slot);
++        return;
++    }
++
++    auto it = mBuffers.find(buffer->getId());
++    if (it == mBuffers.end()) {
++        SP_LOGE("%s: Buffer %" PRIu64 " is not being tracked", __FUNCTION__, buffer->getId());
++        return;
++    }
++    BufferTracker& tracker = *(it->second);
+     // Merge the release fence of the incoming buffer so that the fence we send
+     // back to the input includes all of the outputs' fences
+     if (fence != nullptr && fence->isValid()) {
+diff --git a/services/camera/libcameraservice/device3/DistortionMapper.cpp b/services/camera/libcameraservice/device3/DistortionMapper.cpp
+index ae7af8e00..e49c6467c 100644
+--- a/services/camera/libcameraservice/device3/DistortionMapper.cpp
++++ b/services/camera/libcameraservice/device3/DistortionMapper.cpp
+@@ -115,7 +115,7 @@ status_t DistortionMapper::correctCaptureRequest(CameraMetadata *request) {
+     if (e.count != 0 && e.data.u8[0] != ANDROID_DISTORTION_CORRECTION_MODE_OFF) {
+         for (auto region : kMeteringRegionsToCorrect) {
+             e = request->find(region);
+-            for (size_t j = 0; j < e.count; j += 5) {
++            for (size_t j = 0; j + 5 <= e.count; j += 5) {
+                 int32_t weight = e.data.i32[j + 4];
+                 if (weight == 0) {
+                     continue;
+@@ -151,7 +151,7 @@ status_t DistortionMapper::correctCaptureResult(CameraMetadata *result) {
+     if (e.count != 0 && e.data.u8[0] != ANDROID_DISTORTION_CORRECTION_MODE_OFF) {
+         for (auto region : kMeteringRegionsToCorrect) {
+             e = result->find(region);
+-            for (size_t j = 0; j < e.count; j += 5) {
++            for (size_t j = 0; j + 5 <= e.count; j += 5) {
+                 int32_t weight = e.data.i32[j + 4];
+                 if (weight == 0) {
+                     continue;

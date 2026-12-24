@@ -1,0 +1,36 @@
+# PWD: packages/apps/Camera2
+#
+# Camera2: drop the internet and Wi-Fi permissions, which it never uses, and don't save the
+# location in photos unless it's turned on. From GrapheneOS, via lin18-microG.
+
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 54885ae04..af5fe0ca2 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -10,11 +10,8 @@
+ 
+     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+-    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+     <uses-permission android:name="android.permission.BIND_WALLPAPER" />
+     <uses-permission android:name="android.permission.CAMERA" />
+-    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+-    <uses-permission android:name="android.permission.INTERNET" />
+     <uses-permission android:name="android.permission.NFC" />
+     <uses-permission android:name="android.permission.READ_SYNC_SETTINGS" />
+     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+diff --git a/src/com/android/camera/settings/Keys.java b/src/com/android/camera/settings/Keys.java
+index f59591f84..5092bfaa2 100644
+--- a/src/com/android/camera/settings/Keys.java
++++ b/src/com/android/camera/settings/Keys.java
+@@ -182,6 +182,10 @@ public class Keys {
+ 
+         settingsManager.setDefaults(KEY_SHOULD_SHOW_SETTINGS_BUTTON_CLING, true);
+ 
++        settingsManager.setDefaults(KEY_RECORD_LOCATION, false);
++        if (!settingsManager.isSet(SettingsManager.SCOPE_GLOBAL, KEY_RECORD_LOCATION)) {
++            settingsManager.setToDefault(SettingsManager.SCOPE_GLOBAL, KEY_RECORD_LOCATION);
++        }
+     }
+ 
+     /** Helper functions for some defined keys. */

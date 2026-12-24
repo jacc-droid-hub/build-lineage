@@ -1,0 +1,154 @@
+# PWD: packages/apps/PermissionController
+#
+# The "Always show system bars" switch on the review screen for new apps.
+# Needs the other show-bars-in-fullscreen-apps-* and the hardening-review-new-apps-* patches.
+
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index dc488d96..07d06c69 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -267,6 +267,9 @@
+     <!-- Switch: app may use the network -->
+     <string name="extra_access_network">Network access</string>
+     <string name="extra_access_network_summary">Use Wi\u2011Fi, mobile data and VPN</string>
++    <!-- Switch: status and navigation bars stay visible in this app -->
++    <string name="extra_access_bars">Always show system bars</string>
++    <string name="extra_access_bars_summary">Keep the status and navigation bars visible when this app wants the full screen</string>
+     <!-- Shown under the switches -->
+     <string name="extra_access_footer">You can change this later in the app\u2019s info in Settings. The app asks for anything else when it needs it.</string>
+ 
+diff --git a/src/com/android/packageinstaller/permission/ui/handheld/NewAppAccess.java b/src/com/android/packageinstaller/permission/ui/handheld/NewAppAccess.java
+index 24e60e18..67392fd0 100644
+--- a/src/com/android/packageinstaller/permission/ui/handheld/NewAppAccess.java
++++ b/src/com/android/packageinstaller/permission/ui/handheld/NewAppAccess.java
+@@ -16,6 +16,7 @@ import com.android.permissioncontroller.R;
+ import java.util.ArrayList;
+ import java.util.Arrays;
+ import java.util.List;
++import java.util.function.Consumer;
+ 
+ /**
+  * What a newly installed app can use without Android ever asking the user. Shown once, before the
+@@ -29,26 +30,27 @@ final class NewAppAccess {
+     private static final String OPSTR_BOOT_COMPLETED = "android:boot_completed";
+     private static final String OPSTR_READ_CLIPBOARD = "android:read_clipboard";
+     private static final String OPSTR_WAKE_LOCK = "android:wake_lock";
++    private static final String OPSTR_HIDE_SYSTEM_BARS = "android:hide_system_bars";
+     private static final int POLICY_NETWORK_ISOLATED = 0x40000;
+ 
+     private static final class Item {
+-        /** Null for network access, which is a network policy */
+-        final String op;
+         final int title;
+         final int summary;
+-        boolean allowed;
++        boolean checked;
++        final Consumer<Boolean> save;
+ 
+-        Item(String op, int title, int summary, boolean allowed) {
+-            this.op = op;
++        Item(int title, int summary, boolean checked, Consumer<Boolean> save) {
+             this.title = title;
+             this.summary = summary;
+-            this.allowed = allowed;
++            this.checked = checked;
++            this.save = save;
+         }
+     }
+ 
+     private final Context mContext;
+     private final AppOpsManager mAppOps;
+     private final int mUid;
++    private final String mPackageName;
+     private final List<Item> mItems = new ArrayList<>();
+ 
+     static boolean isReviewRequired(Context context, PackageInfo pkg) {
+@@ -60,25 +62,31 @@ final class NewAppAccess {
+         mContext = context.getApplicationContext();
+         mAppOps = mContext.getSystemService(AppOpsManager.class);
+         mUid = pkg.applicationInfo.uid;
++        mPackageName = pkg.packageName;
+ 
+-        mItems.add(new Item(OPSTR_OTHER_SENSORS, R.string.extra_access_sensors,
+-                R.string.extra_access_sensors_summary, false));
++        mItems.add(new Item(R.string.extra_access_sensors, R.string.extra_access_sensors_summary,
++                false, allow -> setOp(OPSTR_OTHER_SENSORS, allow)));
+         if (requests(pkg, Manifest.permission.RECEIVE_BOOT_COMPLETED)) {
+-            mItems.add(new Item(OPSTR_BOOT_COMPLETED, R.string.extra_access_boot,
+-                    R.string.extra_access_boot_summary, false));
++            mItems.add(new Item(R.string.extra_access_boot, R.string.extra_access_boot_summary,
++                    false, allow -> setOp(OPSTR_BOOT_COMPLETED, allow)));
+         }
+-        mItems.add(new Item(OPSTR_READ_CLIPBOARD, R.string.extra_access_clipboard,
+-                R.string.extra_access_clipboard_summary, false));
++        mItems.add(new Item(R.string.extra_access_clipboard,
++                R.string.extra_access_clipboard_summary,
++                false, allow -> setOp(OPSTR_READ_CLIPBOARD, allow)));
+         if (requests(pkg, Manifest.permission.WAKE_LOCK)) {
+-            mItems.add(new Item(OPSTR_WAKE_LOCK, R.string.extra_access_wake_lock,
++            mItems.add(new Item(R.string.extra_access_wake_lock,
+                     R.string.extra_access_wake_lock_summary,
+-                    mAppOps.unsafeCheckOpRaw(OPSTR_WAKE_LOCK, mUid, pkg.packageName)
+-                            != AppOpsManager.MODE_IGNORED));
++                    isOpAllowed(OPSTR_WAKE_LOCK),
++                    allow -> setOp(OPSTR_WAKE_LOCK, allow)));
+         }
+         if (requests(pkg, Manifest.permission.INTERNET)) {
+-            mItems.add(new Item(null, R.string.extra_access_network,
+-                    R.string.extra_access_network_summary, isNetworkAllowed()));
++            mItems.add(new Item(R.string.extra_access_network,
++                    R.string.extra_access_network_summary,
++                    isNetworkAllowed(), this::setNetworkAllowed));
+         }
++        mItems.add(new Item(R.string.extra_access_bars, R.string.extra_access_bars_summary,
++                !isOpAllowed(OPSTR_HIDE_SYSTEM_BARS),
++                show -> setOp(OPSTR_HIDE_SYSTEM_BARS, !show)));
+     }
+ 
+     private static boolean requests(PackageInfo pkg, String permission) {
+@@ -97,9 +105,9 @@ final class NewAppAccess {
+             preference.setPersistent(false);
+             preference.setTitle(item.title);
+             preference.setSummary(item.summary);
+-            preference.setChecked(item.allowed);
++            preference.setChecked(item.checked);
+             preference.setOnPreferenceChangeListener((pref, newValue) -> {
+-                item.allowed = (Boolean) newValue;
++                item.checked = (Boolean) newValue;
+                 return true;
+             });
+             category.addPreference(preference);
+@@ -115,15 +123,25 @@ final class NewAppAccess {
+     /** Saves the choices and lets the app open from now on. */
+     void confirm() {
+         for (Item item : mItems) {
+-            if (item.op != null) {
+-                mAppOps.setUidMode(item.op, mUid, item.allowed
+-                        ? AppOpsManager.MODE_ALLOWED : AppOpsManager.MODE_IGNORED);
+-            } else if (item.allowed != isNetworkAllowed()) {
+-                callNetworkPolicyManager(item.allowed ? "removeUidPolicy" : "addUidPolicy",
+-                        mUid, POLICY_NETWORK_ISOLATED);
+-            }
++            item.save.accept(item.checked);
++        }
++        setOp(OPSTR_APP_REVIEW, true);
++    }
++
++    private boolean isOpAllowed(String op) {
++        return mAppOps.unsafeCheckOpRaw(op, mUid, mPackageName) != AppOpsManager.MODE_IGNORED;
++    }
++
++    private void setOp(String op, boolean allow) {
++        mAppOps.setUidMode(op, mUid, allow
++                ? AppOpsManager.MODE_ALLOWED : AppOpsManager.MODE_IGNORED);
++    }
++
++    private void setNetworkAllowed(boolean allow) {
++        if (allow != isNetworkAllowed()) {
++            callNetworkPolicyManager(allow ? "removeUidPolicy" : "addUidPolicy",
++                    mUid, POLICY_NETWORK_ISOLATED);
+         }
+-        mAppOps.setUidMode(OPSTR_APP_REVIEW, mUid, AppOpsManager.MODE_ALLOWED);
+     }
+ 
+     /** Same as "Allow network access" in the app's data usage settings. */

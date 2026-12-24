@@ -1,0 +1,76 @@
+# PWD: external/dng_sdk
+#
+# A crafted DNG photo can't make the plane range wrap around. 18.1 fixed one loop of this kind, the
+# same check is used in all seven here.
+
+diff --git a/source/dng_gain_map.cpp b/source/dng_gain_map.cpp
+index 87d7e6f..134abfb 100644
+--- a/source/dng_gain_map.cpp
++++ b/source/dng_gain_map.cpp
+@@ -557,7 +557,7 @@ void dng_opcode_GainMap::ProcessArea (dng_negative & /* negative */,
+ 		uint32 colPitch = fAreaSpec.ColPitch ();
+ 		
+ 		for (uint32 plane = fAreaSpec.Plane ();
+-			 plane < fAreaSpec.Plane () + fAreaSpec.Planes () &&
++			 plane - fAreaSpec.Plane () < fAreaSpec.Planes () &&
+ 			 plane < buffer.Planes ();
+ 			 plane++)
+ 			{
+diff --git a/source/dng_misc_opcodes.cpp b/source/dng_misc_opcodes.cpp
+index 38297a0..abe909f 100644
+--- a/source/dng_misc_opcodes.cpp
++++ b/source/dng_misc_opcodes.cpp
+@@ -409,7 +409,7 @@ void dng_opcode_MapTable::ProcessArea (dng_negative & /* negative */,
+ 		{
+ 		
+ 		for (uint32 plane = fAreaSpec.Plane ();
+-			 plane < fAreaSpec.Plane () + fAreaSpec.Planes () &&
++			 plane - fAreaSpec.Plane () < fAreaSpec.Planes () &&
+ 			 plane < buffer.Planes ();
+ 			 plane++)
+ 			{
+@@ -632,7 +632,7 @@ void dng_opcode_MapPolynomial::ProcessArea (dng_negative & /* negative */,
+ 		uint32 colPitch = fAreaSpec.ColPitch ();
+ 		
+ 		for (uint32 plane = fAreaSpec.Plane ();
+-			 plane < fAreaSpec.Plane () + fAreaSpec.Planes () &&
++			 plane - fAreaSpec.Plane () < fAreaSpec.Planes () &&
+ 			 plane < buffer.Planes ();
+ 			 plane++)
+ 			{
+@@ -994,7 +994,7 @@ void dng_opcode_DeltaPerRow::ProcessArea (dng_negative & /* negative */,
+ 		uint32 colPitch = fAreaSpec.ColPitch ();
+ 		
+ 		for (uint32 plane = fAreaSpec.Plane ();
+-			 plane < fAreaSpec.Plane () + fAreaSpec.Planes () &&
++			 plane - fAreaSpec.Plane () < fAreaSpec.Planes () &&
+ 			 plane < buffer.Planes ();
+ 			 plane++)
+ 			{
+@@ -1201,7 +1201,7 @@ void dng_opcode_DeltaPerColumn::ProcessArea (dng_negative & /* negative */,
+ 		int32 rowStep = buffer.RowStep () * fAreaSpec.RowPitch ();
+ 		
+ 		for (uint32 plane = fAreaSpec.Plane ();
+-			 plane < fAreaSpec.Plane () + fAreaSpec.Planes () &&
++			 plane - fAreaSpec.Plane () < fAreaSpec.Planes () &&
+ 			 plane < buffer.Planes ();
+ 			 plane++)
+ 			{
+@@ -1380,7 +1380,7 @@ void dng_opcode_ScalePerRow::ProcessArea (dng_negative & /* negative */,
+ 		uint32 colPitch = fAreaSpec.ColPitch ();
+ 		
+ 		for (uint32 plane = fAreaSpec.Plane ();
+-			 plane < fAreaSpec.Plane () + fAreaSpec.Planes () &&
++			 plane - fAreaSpec.Plane () < fAreaSpec.Planes () &&
+ 			 plane < buffer.Planes ();
+ 			 plane++)
+ 			{
+@@ -1558,7 +1558,7 @@ void dng_opcode_ScalePerColumn::ProcessArea (dng_negative & /* negative */,
+ 		int32 rowStep = buffer.RowStep () * fAreaSpec.RowPitch ();
+ 		
+ 		for (uint32 plane = fAreaSpec.Plane ();
+-			 plane < fAreaSpec.Plane () + fAreaSpec.Planes () &&
++			 plane - fAreaSpec.Plane () < fAreaSpec.Planes () &&
+ 			 plane < buffer.Planes ();
+ 			 plane++)
+ 			{

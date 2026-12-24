@@ -1,0 +1,167 @@
+# PWD: packages/apps/Settings
+#
+# Two new switches for a second user or guest: no microphone use, and no installing apps.
+# Idea from GrapheneOS, via lin15-microG; rewritten for Android 10.
+
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index 9c2e5116d8..27d5465014 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -6887,6 +6887,10 @@
+     <string name="user_enable_calling">Turn on phone calls</string>
+     <!-- Title of preference to enable calling and SMS [CHAR LIMIT=45] -->
+     <string name="user_enable_calling_sms">Turn on phone calls &amp; SMS</string>
++    <!-- Title of preference to disallow audio recording [CHAR LIMIT=45] -->
++    <string name="user_disallow_audio_recording">Disallow microphone use</string>
++    <!-- Title of preference to disallow installing apps [CHAR LIMIT=45] -->
++    <string name="user_disallow_install_apps">Disallow installing apps</string>
+     <!-- Title of preference to remove the user [CHAR LIMIT=35] -->
+     <string name="user_remove_user">Delete user</string>
+     <!-- Title for confirmation of turning on calls [CHAR LIMIT=40] -->
+diff --git a/res/xml/user_details_settings.xml b/res/xml/user_details_settings.xml
+index 09154c483d..95525c6bfe 100644
+--- a/res/xml/user_details_settings.xml
++++ b/res/xml/user_details_settings.xml
+@@ -20,6 +20,12 @@
+     <SwitchPreference
+             android:key="enable_calling"
+             android:title="@string/user_enable_calling_sms" />
++    <SwitchPreference
++            android:key="disallow_audio_recording"
++            android:title="@string/user_disallow_audio_recording" />
++    <SwitchPreference
++            android:key="disallow_install_apps"
++            android:title="@string/user_disallow_install_apps" />
+     <com.android.settingslib.RestrictedPreference
+             android:key="remove_user"
+             android:title="@string/user_remove_user"
+diff --git a/src/com/android/settings/users/UserDetailsSettings.java b/src/com/android/settings/users/UserDetailsSettings.java
+index 371c152e15..31cf08bf94 100644
+--- a/src/com/android/settings/users/UserDetailsSettings.java
++++ b/src/com/android/settings/users/UserDetailsSettings.java
+@@ -48,6 +48,8 @@ public class UserDetailsSettings extends SettingsPreferenceFragment
+     private static final String TAG = UserDetailsSettings.class.getSimpleName();
+ 
+     private static final String KEY_ENABLE_TELEPHONY = "enable_calling";
++    private static final String KEY_DISALLOW_AUDIO_RECORDING = "disallow_audio_recording";
++    private static final String KEY_DISALLOW_INSTALL_APPS = "disallow_install_apps";
+     private static final String KEY_REMOVE_USER = "remove_user";
+ 
+     /** Integer extra containing the userId to manage */
+@@ -61,6 +63,8 @@ public class UserDetailsSettings extends SettingsPreferenceFragment
+ 
+     private UserManager mUserManager;
+     private SwitchPreference mPhonePref;
++    private SwitchPreference mAudioPref;
++    private SwitchPreference mInstallAppsPref;
+     private Preference mRemoveUserPref;
+ 
+     private UserInfo mUserInfo;
+@@ -81,6 +85,8 @@ public class UserDetailsSettings extends SettingsPreferenceFragment
+ 
+         addPreferencesFromResource(R.xml.user_details_settings);
+         mPhonePref = (SwitchPreference) findPreference(KEY_ENABLE_TELEPHONY);
++        mAudioPref = (SwitchPreference) findPreference(KEY_DISALLOW_AUDIO_RECORDING);
++        mInstallAppsPref = (SwitchPreference) findPreference(KEY_DISALLOW_INSTALL_APPS);
+         mRemoveUserPref = findPreference(KEY_REMOVE_USER);
+ 
+         mGuestUser = getArguments().getBoolean(EXTRA_USER_GUEST, false);
+@@ -94,6 +100,10 @@ public class UserDetailsSettings extends SettingsPreferenceFragment
+             mUserInfo = mUserManager.getUserInfo(userId);
+             mPhonePref.setChecked(!mUserManager.hasUserRestriction(
+                     UserManager.DISALLOW_OUTGOING_CALLS, new UserHandle(userId)));
++            mAudioPref.setChecked(mUserManager.hasUserRestriction(
++                    UserManager.DISALLOW_UNMUTE_MICROPHONE, new UserHandle(userId)));
++            mInstallAppsPref.setChecked(mUserManager.hasUserRestriction(
++                    UserManager.DISALLOW_INSTALL_APPS, new UserHandle(userId)));
+             mRemoveUserPref.setOnPreferenceClickListener(this);
+         } else {
+             // These are not for an existing user, just general Guest settings.
+@@ -103,12 +113,18 @@ public class UserDetailsSettings extends SettingsPreferenceFragment
+             mDefaultGuestRestrictions = mUserManager.getDefaultGuestRestrictions();
+             mPhonePref.setChecked(
+                     !mDefaultGuestRestrictions.getBoolean(UserManager.DISALLOW_OUTGOING_CALLS));
++            mAudioPref.setChecked(mDefaultGuestRestrictions.getBoolean(
++                    UserManager.DISALLOW_UNMUTE_MICROPHONE));
++            mInstallAppsPref.setChecked(mDefaultGuestRestrictions.getBoolean(
++                    UserManager.DISALLOW_INSTALL_APPS));
+         }
+         if (RestrictedLockUtilsInternal.hasBaseUserRestriction(context,
+                 UserManager.DISALLOW_REMOVE_USER, UserHandle.myUserId())) {
+             removePreference(KEY_REMOVE_USER);
+         }
+         mPhonePref.setOnPreferenceChangeListener(this);
++        mAudioPref.setOnPreferenceChangeListener(this);
++        mInstallAppsPref.setOnPreferenceChangeListener(this);
+     }
+ 
+     @Override
+@@ -125,6 +141,14 @@ public class UserDetailsSettings extends SettingsPreferenceFragment
+ 
+     @Override
+     public boolean onPreferenceChange(Preference preference, Object newValue) {
++        if (preference == mAudioPref) {
++            setRestriction(UserManager.DISALLOW_UNMUTE_MICROPHONE, (Boolean) newValue);
++            return true;
++        }
++        if (preference == mInstallAppsPref) {
++            setRestriction(UserManager.DISALLOW_INSTALL_APPS, (Boolean) newValue);
++            return true;
++        }
+         if (Boolean.TRUE.equals(newValue)) {
+             showDialog(mGuestUser ? DIALOG_CONFIRM_ENABLE_CALLING
+                     : DIALOG_CONFIRM_ENABLE_CALLING_AND_SMS);
+@@ -142,19 +166,7 @@ public class UserDetailsSettings extends SettingsPreferenceFragment
+             mDefaultGuestRestrictions.putBoolean(UserManager.DISALLOW_SMS, true);
+             mUserManager.setDefaultGuestRestrictions(mDefaultGuestRestrictions);
+ 
+-            // Update the guest's restrictions, if there is a guest
+-            // TODO: Maybe setDefaultGuestRestrictions() can internally just set the restrictions
+-            // on any existing guest rather than do it here with multiple Binder calls.
+-            List<UserInfo> users = mUserManager.getUsers(true);
+-            for (UserInfo user: users) {
+-                if (user.isGuest()) {
+-                    UserHandle userHandle = UserHandle.of(user.id);
+-                    for (String key : mDefaultGuestRestrictions.keySet()) {
+-                        mUserManager.setUserRestriction(
+-                                key, mDefaultGuestRestrictions.getBoolean(key), userHandle);
+-                    }
+-                }
+-            }
++            updateGuestRestrictions();
+         } else {
+             UserHandle userHandle = UserHandle.of(mUserInfo.id);
+             mUserManager.setUserRestriction(UserManager.DISALLOW_OUTGOING_CALLS, !enabled,
+@@ -163,6 +175,32 @@ public class UserDetailsSettings extends SettingsPreferenceFragment
+         }
+     }
+ 
++    private void setRestriction(String restriction, boolean restricted) {
++        if (mGuestUser) {
++            mDefaultGuestRestrictions.putBoolean(restriction, restricted);
++            mUserManager.setDefaultGuestRestrictions(mDefaultGuestRestrictions);
++            updateGuestRestrictions();
++        } else {
++            mUserManager.setUserRestriction(restriction, restricted, UserHandle.of(mUserInfo.id));
++        }
++    }
++
++    private void updateGuestRestrictions() {
++        // Update the guest's restrictions, if there is a guest
++        // TODO: Maybe setDefaultGuestRestrictions() can internally just set the restrictions
++        // on any existing guest rather than do it here with multiple Binder calls.
++        List<UserInfo> users = mUserManager.getUsers(true);
++        for (UserInfo user: users) {
++            if (user.isGuest()) {
++                UserHandle userHandle = UserHandle.of(user.id);
++                for (String key : mDefaultGuestRestrictions.keySet()) {
++                    mUserManager.setUserRestriction(
++                            key, mDefaultGuestRestrictions.getBoolean(key), userHandle);
++                }
++            }
++        }
++    }
++
+     @Override
+     public Dialog onCreateDialog(int dialogId) {
+         Context context = getActivity();

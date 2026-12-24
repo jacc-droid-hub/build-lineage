@@ -1,0 +1,283 @@
+# PWD: packages/apps/PermissionController
+#
+# The review screen for newly installed apps: sensors, start at boot, clipboard, keep awake and
+# network access. Needs the other hardening-review-new-apps-* patches.
+
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 73bc2975..5eadee37 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -22,6 +22,7 @@
+     <uses-permission android:name="android.permission.OBSERVE_GRANT_REVOKE_PERMISSIONS" />
+     <uses-permission android:name="android.permission.UPDATE_APP_OPS_STATS" />
+     <uses-permission android:name="android.permission.MANAGE_APP_OPS_MODES" />
++    <uses-permission android:name="android.permission.MANAGE_NETWORK_POLICY" />
+     <uses-permission android:name="android.permission.GET_APP_OPS_STATS" />
+     <uses-permission android:name="android.permission.KILL_UID" />
+     <uses-permission android:name="android.permission.MANAGE_APP_OPS_RESTRICTIONS" />
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index f146be8d..dc488d96 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -250,6 +250,26 @@
+     <!-- Title for the category listing the current permissions used by an app. [CHAR LIMIT=30] -->
+     <string name="current_permissions_category">Current permissions</string>
+ 
++    <!-- Title for the category listing access that Android doesn't ask for, shown when a new app is first opened. [CHAR LIMIT=30] -->
++    <string name="extra_access_category">Other access</string>
++    <!-- Switch: sensors that have no permission of their own -->
++    <string name="extra_access_sensors">Sensors</string>
++    <string name="extra_access_sensors_summary">Motion, proximity, light and other sensors</string>
++    <!-- Switch: app may start itself when the phone starts -->
++    <string name="extra_access_boot">Start at boot</string>
++    <string name="extra_access_boot_summary">Start by itself when the phone starts</string>
++    <!-- Switch: app may read the clipboard -->
++    <string name="extra_access_clipboard">Read clipboard</string>
++    <string name="extra_access_clipboard_summary">See text you copied in other apps</string>
++    <!-- Switch: app may keep the phone from sleeping -->
++    <string name="extra_access_wake_lock">Run with screen off</string>
++    <string name="extra_access_wake_lock_summary">Keep working while the phone sleeps, such as for music or downloads</string>
++    <!-- Switch: app may use the network -->
++    <string name="extra_access_network">Network access</string>
++    <string name="extra_access_network_summary">Use Wi\u2011Fi, mobile data and VPN</string>
++    <!-- Shown under the switches -->
++    <string name="extra_access_footer">You can change this later in the app\u2019s info in Settings. The app asks for anything else when it needs it.</string>
++
+     <!-- Message that the app to be installed is being staged [CHAR LIMIT=50] -->
+     <string name="message_staging">Staging app&#8230;</string>
+ 
+diff --git a/src/com/android/packageinstaller/permission/ui/handheld/NewAppAccess.java b/src/com/android/packageinstaller/permission/ui/handheld/NewAppAccess.java
+new file mode 100644
+index 00000000..24e60e18
+--- /dev/null
++++ b/src/com/android/packageinstaller/permission/ui/handheld/NewAppAccess.java
+@@ -0,0 +1,146 @@
++package com.android.packageinstaller.permission.ui.handheld;
++
++import android.Manifest;
++import android.app.AppOpsManager;
++import android.content.Context;
++import android.content.pm.PackageInfo;
++
++import androidx.preference.Preference;
++import androidx.preference.PreferenceCategory;
++import androidx.preference.PreferenceScreen;
++import androidx.preference.SwitchPreference;
++
++import com.android.packageinstaller.permission.utils.ArrayUtils;
++import com.android.permissioncontroller.R;
++
++import java.util.ArrayList;
++import java.util.Arrays;
++import java.util.List;
++
++/**
++ * What a newly installed app can use without Android ever asking the user. Shown once, before the
++ * app first opens, and again after its storage was cleared. The system has already denied the
++ * switches that start as off. The others show what is currently set.
++ */
++final class NewAppAccess {
++    // These names are hidden in the SDK that this app is built with
++    private static final String OPSTR_APP_REVIEW = "android:app_review";
++    private static final String OPSTR_OTHER_SENSORS = "android:other_sensors";
++    private static final String OPSTR_BOOT_COMPLETED = "android:boot_completed";
++    private static final String OPSTR_READ_CLIPBOARD = "android:read_clipboard";
++    private static final String OPSTR_WAKE_LOCK = "android:wake_lock";
++    private static final int POLICY_NETWORK_ISOLATED = 0x40000;
++
++    private static final class Item {
++        /** Null for network access, which is a network policy */
++        final String op;
++        final int title;
++        final int summary;
++        boolean allowed;
++
++        Item(String op, int title, int summary, boolean allowed) {
++            this.op = op;
++            this.title = title;
++            this.summary = summary;
++            this.allowed = allowed;
++        }
++    }
++
++    private final Context mContext;
++    private final AppOpsManager mAppOps;
++    private final int mUid;
++    private final List<Item> mItems = new ArrayList<>();
++
++    static boolean isReviewRequired(Context context, PackageInfo pkg) {
++        return context.getSystemService(AppOpsManager.class).unsafeCheckOpRaw(OPSTR_APP_REVIEW,
++                pkg.applicationInfo.uid, pkg.packageName) == AppOpsManager.MODE_IGNORED;
++    }
++
++    NewAppAccess(Context context, PackageInfo pkg) {
++        mContext = context.getApplicationContext();
++        mAppOps = mContext.getSystemService(AppOpsManager.class);
++        mUid = pkg.applicationInfo.uid;
++
++        mItems.add(new Item(OPSTR_OTHER_SENSORS, R.string.extra_access_sensors,
++                R.string.extra_access_sensors_summary, false));
++        if (requests(pkg, Manifest.permission.RECEIVE_BOOT_COMPLETED)) {
++            mItems.add(new Item(OPSTR_BOOT_COMPLETED, R.string.extra_access_boot,
++                    R.string.extra_access_boot_summary, false));
++        }
++        mItems.add(new Item(OPSTR_READ_CLIPBOARD, R.string.extra_access_clipboard,
++                R.string.extra_access_clipboard_summary, false));
++        if (requests(pkg, Manifest.permission.WAKE_LOCK)) {
++            mItems.add(new Item(OPSTR_WAKE_LOCK, R.string.extra_access_wake_lock,
++                    R.string.extra_access_wake_lock_summary,
++                    mAppOps.unsafeCheckOpRaw(OPSTR_WAKE_LOCK, mUid, pkg.packageName)
++                            != AppOpsManager.MODE_IGNORED));
++        }
++        if (requests(pkg, Manifest.permission.INTERNET)) {
++            mItems.add(new Item(null, R.string.extra_access_network,
++                    R.string.extra_access_network_summary, isNetworkAllowed()));
++        }
++    }
++
++    private static boolean requests(PackageInfo pkg, String permission) {
++        return pkg.requestedPermissions != null
++                && ArrayUtils.contains(pkg.requestedPermissions, permission);
++    }
++
++    void addPreferences(Context context, PreferenceScreen screen) {
++        PreferenceCategory category = new PreferenceCategory(context);
++        category.setTitle(R.string.extra_access_category);
++        category.setOrder(Preference.DEFAULT_ORDER - 1);
++        screen.addPreference(category);
++
++        for (Item item : mItems) {
++            SwitchPreference preference = new SwitchPreference(context);
++            preference.setPersistent(false);
++            preference.setTitle(item.title);
++            preference.setSummary(item.summary);
++            preference.setChecked(item.allowed);
++            preference.setOnPreferenceChangeListener((pref, newValue) -> {
++                item.allowed = (Boolean) newValue;
++                return true;
++            });
++            category.addPreference(preference);
++        }
++
++        Preference footer = new Preference(context);
++        footer.setPersistent(false);
++        footer.setSelectable(false);
++        footer.setSummary(R.string.extra_access_footer);
++        category.addPreference(footer);
++    }
++
++    /** Saves the choices and lets the app open from now on. */
++    void confirm() {
++        for (Item item : mItems) {
++            if (item.op != null) {
++                mAppOps.setUidMode(item.op, mUid, item.allowed
++                        ? AppOpsManager.MODE_ALLOWED : AppOpsManager.MODE_IGNORED);
++            } else if (item.allowed != isNetworkAllowed()) {
++                callNetworkPolicyManager(item.allowed ? "removeUidPolicy" : "addUidPolicy",
++                        mUid, POLICY_NETWORK_ISOLATED);
++            }
++        }
++        mAppOps.setUidMode(OPSTR_APP_REVIEW, mUid, AppOpsManager.MODE_ALLOWED);
++    }
++
++    /** Same as "Allow network access" in the app's data usage settings. */
++    private boolean isNetworkAllowed() {
++        return ((int) callNetworkPolicyManager("getUidPolicy", mUid) & POLICY_NETWORK_ISOLATED)
++                == 0;
++    }
++
++    /** All arguments are ints. Fails loudly, a denied app must not get network access. */
++    private Object callNetworkPolicyManager(String method, Object... args) {
++        Class<?>[] types = new Class<?>[args.length];
++        Arrays.fill(types, int.class);
++        try {
++            Object policyManager = mContext.getSystemService("netpolicy");
++            return policyManager.getClass().getMethod(method, types).invoke(policyManager, args);
++        } catch (ReflectiveOperationException e) {
++            throw new IllegalStateException("Cannot access network policy of uid " + mUid, e);
++        }
++    }
++}
+diff --git a/src/com/android/packageinstaller/permission/ui/handheld/ReviewPermissionsFragment.java b/src/com/android/packageinstaller/permission/ui/handheld/ReviewPermissionsFragment.java
+index 6492635b..65fdd86c 100644
+--- a/src/com/android/packageinstaller/permission/ui/handheld/ReviewPermissionsFragment.java
++++ b/src/com/android/packageinstaller/permission/ui/handheld/ReviewPermissionsFragment.java
+@@ -81,6 +81,11 @@ public final class ReviewPermissionsFragment extends PreferenceFragmentCompat
+ 
+     private boolean mHasConfirmedRevoke;
+ 
++    /** Set if this is a newly installed app that was never opened */
++    private NewAppAccess mNewAppAccess;
++    /** Whether there are runtime permissions to review, which only old apps have */
++    private boolean mPermissionReviewRequired;
++
+     public static ReviewPermissionsFragment newInstance(PackageInfo packageInfo) {
+         Bundle arguments = new Bundle();
+         arguments.putParcelable(ReviewPermissionsFragment.EXTRA_PACKAGE_INFO, packageInfo);
+@@ -108,6 +113,10 @@ public final class ReviewPermissionsFragment extends PreferenceFragmentCompat
+         mAppPermissions = new AppPermissions(activity, packageInfo, false, true,
+                 () -> getActivity().finish());
+ 
++        if (NewAppAccess.isReviewRequired(activity, packageInfo)) {
++            mNewAppAccess = new NewAppAccess(activity, packageInfo);
++        }
++
+         boolean reviewRequired = false;
+         for (AppPermissionGroup group : mAppPermissions.getPermissionGroups()) {
+             if (group.isReviewRequired() || (group.getBackgroundPermissions() != null
+@@ -117,7 +126,9 @@ public final class ReviewPermissionsFragment extends PreferenceFragmentCompat
+             }
+         }
+ 
+-        if (!reviewRequired) {
++        mPermissionReviewRequired = reviewRequired;
++
++        if (!reviewRequired && mNewAppAccess == null) {
+             // If the system called for a review but no groups are found, this means that all groups
+             // are restricted. Hence there is nothing to review and instantly continue.
+             confirmPermissionsReview();
+@@ -184,6 +195,10 @@ public final class ReviewPermissionsFragment extends PreferenceFragmentCompat
+     }
+ 
+     private void confirmPermissionsReview() {
++        if (mNewAppAccess != null) {
++            mNewAppAccess.confirm();
++        }
++
+         final List<PreferenceGroup> preferenceGroups = new ArrayList<>();
+         if (mNewPermissionsCategory != null) {
+             preferenceGroups.add(mNewPermissionsCategory);
+@@ -234,6 +249,9 @@ public final class ReviewPermissionsFragment extends PreferenceFragmentCompat
+         PackageInfo pkg = mAppPermissions.getPackageInfo();
+         UserHandle user = UserHandle.getUserHandleForUid(pkg.applicationInfo.uid);
+ 
++        if (pkg.requestedPermissions == null) {
++            return;
++        }
+         for (String perm : pkg.requestedPermissions) {
+             try {
+                 pm.updatePermissionFlags(perm, pkg.packageName, FLAG_PERMISSION_REVIEW_REQUIRED,
+@@ -335,6 +353,13 @@ public final class ReviewPermissionsFragment extends PreferenceFragmentCompat
+         mCurrentPermissionsCategory = null;
+         mNewPermissionsCategory = null;
+ 
++        if (mNewAppAccess != null) {
++            mNewAppAccess.addPreferences(getPreferenceManager().getContext(), screen);
++        }
++        if (!mPermissionReviewRequired) {
++            return;
++        }
++
+         final boolean isPackageUpdated = isPackageUpdated();
+ 
+         for (AppPermissionGroup group : mAppPermissions.getPermissionGroups()) {
+@@ -383,6 +408,9 @@ public final class ReviewPermissionsFragment extends PreferenceFragmentCompat
+     }
+ 
+     private boolean isPackageUpdated() {
++        if (mNewAppAccess != null) {
++            return false;
++        }
+         List<AppPermissionGroup> groups = mAppPermissions.getPermissionGroups();
+         final int groupCount = groups.size();
+         for (int i = 0; i < groupCount; i++) {

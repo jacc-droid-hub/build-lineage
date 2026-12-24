@@ -1,0 +1,315 @@
+# PWD: frameworks/base
+#
+# Lets the user keep the status and navigation bars visible in chosen apps, with the app between them.
+# Apps smaller than the screen are moved, not shrunk. Stored per app as the HIDE_SYSTEM_BARS app op.
+# Needs the other show-bars-in-fullscreen-apps-* and the hardening-review-new-apps-* patches.
+
+diff --git a/core/java/android/app/AppOpsManager.java b/core/java/android/app/AppOpsManager.java
+index c32ce2b34d7..c29034d79b6 100644
+--- a/core/java/android/app/AppOpsManager.java
++++ b/core/java/android/app/AppOpsManager.java
+@@ -842,10 +842,12 @@ public class AppOpsManager {
+     public static final int OP_BOOT_COMPLETED = 92;
+     /** @hide Ignored while the user hasn't seen the review screen of a new app yet */
+     public static final int OP_APP_REVIEW = 93;
++    /** @hide Hide the status and navigation bars */
++    public static final int OP_HIDE_SYSTEM_BARS = 94;
+ 
+     /** @hide */
+     @UnsupportedAppUsage
+-    public static final int _NUM_OP = 94;
++    public static final int _NUM_OP = 95;
+ 
+     /** Access to coarse location information. */
+     public static final String OPSTR_COARSE_LOCATION = "android:coarse_location";
+@@ -1131,6 +1133,8 @@ public class AppOpsManager {
+     public static final String OPSTR_BOOT_COMPLETED = "android:boot_completed";
+     /** @hide Review screen of a new app */
+     public static final String OPSTR_APP_REVIEW = "android:app_review";
++    /** @hide Hide the status and navigation bars */
++    public static final String OPSTR_HIDE_SYSTEM_BARS = "android:hide_system_bars";
+ 
+ 
+     // Warning: If an permission is added here it also has to be added to
+@@ -1298,6 +1302,7 @@ public class AppOpsManager {
+             OP_OTHER_SENSORS,                   // OTHER_SENSORS
+             OP_BOOT_COMPLETED,                  // BOOT_COMPLETED
+             OP_APP_REVIEW,                      // APP_REVIEW
++            OP_HIDE_SYSTEM_BARS,                // HIDE_SYSTEM_BARS
+     };
+ 
+     /**
+@@ -1398,6 +1403,7 @@ public class AppOpsManager {
+             OPSTR_OTHER_SENSORS,
+             OPSTR_BOOT_COMPLETED,
+             OPSTR_APP_REVIEW,
++            OPSTR_HIDE_SYSTEM_BARS,
+     };
+ 
+     /**
+@@ -1499,6 +1505,7 @@ public class AppOpsManager {
+             "OTHER_SENSORS",
+             "BOOT_COMPLETED",
+             "APP_REVIEW",
++            "HIDE_SYSTEM_BARS",
+     };
+ 
+     /**
+@@ -1601,6 +1608,7 @@ public class AppOpsManager {
+             null, // no direct permission for OP_OTHER_SENSORS
+             Manifest.permission.RECEIVE_BOOT_COMPLETED,
+             null, // no permission for OP_APP_REVIEW
++            null, // no permission for OP_HIDE_SYSTEM_BARS
+     };
+ 
+     /**
+@@ -1703,6 +1711,7 @@ public class AppOpsManager {
+             null, // OTHER_SENSORS
+             null, // BOOT_COMPLETED
+             null, // APP_REVIEW
++            null, // HIDE_SYSTEM_BARS
+     };
+ 
+     /**
+@@ -1804,6 +1813,7 @@ public class AppOpsManager {
+             false, // OTHER_SENSORS
+             false, // BOOT_COMPLETED
+             false, // APP_REVIEW
++            false, // HIDE_SYSTEM_BARS
+     };
+ 
+     /**
+@@ -1904,6 +1914,7 @@ public class AppOpsManager {
+             AppOpsManager.MODE_ALLOWED, // OTHER_SENSORS
+             AppOpsManager.MODE_ALLOWED, // BOOT_COMPLETED
+             AppOpsManager.MODE_ALLOWED, // APP_REVIEW
++            AppOpsManager.MODE_ALLOWED, // HIDE_SYSTEM_BARS
+     };
+ 
+     /**
+@@ -2008,6 +2019,7 @@ public class AppOpsManager {
+             true, // OTHER_SENSORS
+             true, // BOOT_COMPLETED
+             true, // APP_REVIEW
++            false, // HIDE_SYSTEM_BARS
+     };
+ 
+     /**
+diff --git a/services/core/java/com/android/server/wm/DisplayPolicy.java b/services/core/java/com/android/server/wm/DisplayPolicy.java
+index 180d5c448ac..839ae6cd34b 100644
+--- a/services/core/java/com/android/server/wm/DisplayPolicy.java
++++ b/services/core/java/com/android/server/wm/DisplayPolicy.java
+@@ -1385,6 +1385,9 @@ public class DisplayPolicy {
+     }
+ 
+     private static int getImpliedSysUiFlagsForLayout(LayoutParams attrs) {
++        if (PolicyControl.alwaysShowBars(attrs)) {
++            return 0;
++        }
+         int impliedFlags = 0;
+         final boolean forceWindowDrawsBarBackgrounds =
+                 (attrs.privateFlags & PRIVATE_FLAG_FORCE_DRAW_BAR_BACKGROUNDS) != 0
+@@ -3485,6 +3488,9 @@ public class DisplayPolicy {
+         if (win == null) {
+             return true;
+         }
++        if (PolicyControl.alwaysShowBars(win.getAttrs())) {
++            return false;
++        }
+ 
+         final boolean drawsSystemBars =
+                 (win.getAttrs().flags & FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS) != 0;
+diff --git a/services/core/java/com/android/server/wm/PolicyControl.java b/services/core/java/com/android/server/wm/PolicyControl.java
+index 87c34908d04..aaa9cfaa07f 100644
+--- a/services/core/java/com/android/server/wm/PolicyControl.java
++++ b/services/core/java/com/android/server/wm/PolicyControl.java
+@@ -61,10 +61,43 @@ class PolicyControl {
+     private static Filter sImmersiveStatusFilter;
+     private static Filter sImmersiveNavigationFilter;
+ 
++    /** Apps with a window for which the user turned off OP_HIDE_SYSTEM_BARS */
++    private static final ArraySet<String> sAlwaysShowBarsApps = new ArraySet<>();
++
++    static void setAlwaysShowBars(String packageName, boolean show) {
++        if (show) {
++            sAlwaysShowBarsApps.add(packageName);
++        } else {
++            sAlwaysShowBarsApps.remove(packageName);
++        }
++    }
++
++    /** Whether an app window has to stay between the bars, which stay visible. */
++    static boolean alwaysShowBars(LayoutParams attrs) {
++        return attrs != null
++                && attrs.type >= WindowManager.LayoutParams.FIRST_APPLICATION_WINDOW
++                && attrs.type <= WindowManager.LayoutParams.LAST_APPLICATION_WINDOW
++                && sAlwaysShowBarsApps.contains(attrs.packageName);
++    }
++
+     static int getSystemUiVisibility(WindowState win, LayoutParams attrs) {
+         attrs = attrs != null ? attrs : win.getAttrs();
+         int vis = win != null ? win.getSystemUiVisibility()
+                 : (attrs.systemUiVisibility | attrs.subtreeSystemUiVisibility);
++        if (alwaysShowBars(attrs)) {
++            // The bars are black then, so no dark icons either
++            return vis & ~(View.SYSTEM_UI_FLAG_FULLSCREEN
++                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
++                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
++                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
++                    | View.SYSTEM_UI_FLAG_IMMERSIVE
++                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
++                    | View.SYSTEM_UI_FLAG_LOW_PROFILE
++                    | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
++                    | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
++                    | View.STATUS_BAR_TRANSLUCENT
++                    | View.NAVIGATION_BAR_TRANSLUCENT);
++        }
+         if (sImmersiveStatusFilter != null && sImmersiveStatusFilter.matches(attrs)) {
+             vis |= View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                     | View.SYSTEM_UI_FLAG_FULLSCREEN;
+@@ -89,6 +122,15 @@ class PolicyControl {
+     static int getWindowFlags(WindowState win, LayoutParams attrs) {
+         attrs = attrs != null ? attrs : win.getAttrs();
+         int flags = attrs.flags;
++        if (alwaysShowBars(attrs)) {
++            return flags & ~(WindowManager.LayoutParams.FLAG_FULLSCREEN
++                    | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
++                    | WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR
++                    | WindowManager.LayoutParams.FLAG_LAYOUT_IN_OVERSCAN
++                    | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
++                    | WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS
++                    | WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
++        }
+         if (sImmersiveStatusFilter != null && sImmersiveStatusFilter.matches(attrs)) {
+             flags |= WindowManager.LayoutParams.FLAG_FULLSCREEN;
+             flags &= ~(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS
+@@ -137,6 +179,7 @@ class PolicyControl {
+         dump("sImmersiveStatusFilter", sImmersiveStatusFilter, prefix, pw);
+         dump("sImmersiveNavigationFilter", sImmersiveNavigationFilter, prefix, pw);
+         dump("sImmersivePreconfirmationsFilter", sImmersivePreconfirmationsFilter, prefix, pw);
++        pw.println(prefix + "PolicyControl.sAlwaysShowBarsApps=" + sAlwaysShowBarsApps);
+     }
+ 
+     private static void dump(String name, Filter filter, String prefix, PrintWriter pw) {
+diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
+index f025aa4d68f..740cad756f1 100644
+--- a/services/core/java/com/android/server/wm/WindowManagerService.java
++++ b/services/core/java/com/android/server/wm/WindowManagerService.java
+@@ -1099,6 +1099,12 @@ public class WindowManagerService extends IWindowManager.Stub
+                 };
+         mAppOps.startWatchingMode(OP_SYSTEM_ALERT_WINDOW, null, opListener);
+         mAppOps.startWatchingMode(AppOpsManager.OP_TOAST_WINDOW, null, opListener);
++        mAppOps.startWatchingMode(AppOpsManager.OP_HIDE_SYSTEM_BARS, null,
++                new AppOpsManager.OnOpChangedInternalListener() {
++                    @Override public void onOpChanged(int op, String packageName) {
++                        onHideSystemBarsOpChanged(packageName);
++                    }
++                });
+ 
+         mPmInternal = LocalServices.getService(PackageManagerInternal.class);
+         final IntentFilter suspendPackagesFilter = new IntentFilter();
+@@ -1452,6 +1458,8 @@ public class WindowManagerService extends IWindowManager.Stub
+                 return WindowManagerGlobal.ADD_INVALID_DISPLAY;
+             }
+ 
++            updateAlwaysShowBars(win);
++
+             final DisplayPolicy displayPolicy = displayContent.getDisplayPolicy();
+             displayPolicy.adjustWindowParamsLw(win, win.mAttrs, Binder.getCallingPid(),
+                     Binder.getCallingUid());
+@@ -1869,6 +1877,35 @@ public class WindowManagerService extends IWindowManager.Stub
+         }
+     }
+ 
++    private void updateAlwaysShowBars(WindowState win) {
++        final String packageName = win.getOwningPackage();
++        if (packageName == null || !UserHandle.isApp(win.mOwnerUid)
++                || win.mAttrs.type < FIRST_APPLICATION_WINDOW
++                || win.mAttrs.type > LAST_APPLICATION_WINDOW) {
++            return;
++        }
++        final long token = Binder.clearCallingIdentity();
++        try {
++            PolicyControl.setAlwaysShowBars(packageName,
++                    mAppOps.checkOpNoThrow(AppOpsManager.OP_HIDE_SYSTEM_BARS, win.mOwnerUid,
++                            packageName) == AppOpsManager.MODE_IGNORED);
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
++    }
++
++    private void onHideSystemBarsOpChanged(String packageName) {
++        synchronized (mGlobalLock) {
++            mRoot.forAllWindows((w) -> {
++                if (packageName != null && packageName.equals(w.getOwningPackage())) {
++                    updateAlwaysShowBars(w);
++                    w.setDisplayLayoutNeeded();
++                }
++            }, true /* traverseTopToBottom */);
++            mWindowPlacerLocked.requestTraversal();
++        }
++    }
++
+     private void updateAppOpsState() {
+         synchronized (mGlobalLock) {
+             mRoot.updateAppOpsState();
+diff --git a/services/core/java/com/android/server/wm/WindowState.java b/services/core/java/com/android/server/wm/WindowState.java
+index 63febc6f2d3..8890ff3726a 100644
+--- a/services/core/java/com/android/server/wm/WindowState.java
++++ b/services/core/java/com/android/server/wm/WindowState.java
+@@ -909,6 +909,30 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+         return super.getDisplayedBounds();
+     }
+ 
++    /**
++     * How far this window was moved out of the way of the bars, see {@link #moveBetweenBars}.
++     */
++    private final Point mBarsOffset = new Point();
++
++    /**
++     * An app that is smaller than the screen starts at the top left corner, below the bars. If the
++     * bars have to stay visible, move it into the free space instead of making it even smaller.
++     */
++    private void moveBetweenBars() {
++        if (mAppToken == null || inMultiWindowMode() || mAppToken.inSizeCompatMode()
++                || !PolicyControl.alwaysShowBars(mAttrs)) {
++            return;
++        }
++        // Unlike the content frame, the stable frame doesn't change with the keyboard
++        final Rect bounds = mWindowFrames.mContainingFrame;
++        final Rect free = mWindowFrames.mStableFrame;
++        mBarsOffset.set(
++                Math.max(0, Math.min(free.left - bounds.left, free.right - bounds.right)),
++                Math.max(0, Math.min(free.top - bounds.top, free.bottom - bounds.bottom)));
++        bounds.offset(mBarsOffset.x, mBarsOffset.y);
++        mInsetFrame.offset(mBarsOffset.x, mBarsOffset.y);
++    }
++
+     @Override
+     public void computeFrameLw() {
+         if (mWillReplaceWindow && (mAnimatingExit || !mReplacingRemoveRequested)) {
+@@ -926,6 +950,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+         final DisplayContent dc = getDisplayContent();
+ 
+         mInsetFrame.set(getBounds());
++        mBarsOffset.set(0, 0);
+ 
+         // Denotes the actual frame used to calculate the insets and to perform the layout. When
+         // resizing in docked mode, we'd like to freeze the layout, so we also need to freeze the
+@@ -959,6 +984,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+                 mWindowFrames.mContainingFrame.bottom =
+                         mWindowFrames.mContainingFrame.top + frozen.height();
+             }
++            moveBetweenBars();
+             // IME is up and obscuring this window. Adjust the window position so it is visible.
+             if (isImeTarget) {
+                 if (inFreeformWindowingMode()) {
+@@ -2305,6 +2331,8 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+                 // A modal window uses the whole compatibility bounds.
+                 flags |= FLAG_NOT_TOUCH_MODAL;
+                 mTmpRect.set(0, 0, appOverrideBounds.width(), appOverrideBounds.height());
++                final Point barsOffset = getTopParentWindow().mBarsOffset;
++                mTmpRect.offset(barsOffset.x, barsOffset.y);
+             } else {
+                 // Non-modal uses the application based frame.
+                 mTmpRect.set(mWindowFrames.mCompatFrame);

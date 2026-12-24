@@ -1,0 +1,330 @@
+# PWD: packages/providers/TelephonyProvider
+#
+# Apps can't break out of the SMS/MMS search filter, delete files outside the MMS folder, or read APN
+# logins with an empty column list.
+
+diff --git a/src/com/android/providers/telephony/MmsProvider.java b/src/com/android/providers/telephony/MmsProvider.java
+index 9f58fc3..0e46d4d 100644
+--- a/src/com/android/providers/telephony/MmsProvider.java
++++ b/src/com/android/providers/telephony/MmsProvider.java
+@@ -114,6 +114,14 @@ public class MmsProvider extends ContentProvider {
+         // or received messages, without wap pushes.
+         final boolean accessRestricted = ProviderUtil.isAccessRestricted(
+                 getContext(), getCallingPackage(), Binder.getCallingUid());
++
++        try {
++            SqlQueryChecker.checkSelection(selection);
++        } catch (IllegalArgumentException e) {
++            Log.w(TAG, "Query rejected: " + e.getMessage());
++            return null;
++        }
++
+         final String pduTable = getPduTable(accessRestricted);
+ 
+         SQLiteQueryBuilder qb = new SQLiteQueryBuilder();
+@@ -709,13 +717,15 @@ public class MmsProvider extends ContentProvider {
+         SQLiteDatabase db = mOpenHelper.getWritableDatabase();
+         int deletedRows = 0;
+ 
++        Context context = getContext();
++
+         if (TABLE_PDU.equals(table)) {
+-            deletedRows = deleteMessages(getContext(), db, finalSelection,
++            deletedRows = deleteMessages(context, db, finalSelection,
+                                          selectionArgs, uri);
+         } else if (TABLE_PART.equals(table)) {
+-            deletedRows = deleteParts(db, finalSelection, selectionArgs);
++            deletedRows = deleteParts(context, db, finalSelection, selectionArgs);
+         } else if (TABLE_DRM.equals(table)) {
+-            deletedRows = deleteTempDrmData(db, finalSelection, selectionArgs);
++            deletedRows = deleteTempDrmData(context, db, finalSelection, selectionArgs);
+         } else {
+             deletedRows = db.delete(table, finalSelection, selectionArgs);
+         }
+@@ -740,7 +750,7 @@ public class MmsProvider extends ContentProvider {
+             }
+ 
+             while (cursor.moveToNext()) {
+-                deleteParts(db, Part.MSG_ID + " = ?",
++                deleteParts(context, db, Part.MSG_ID + " = ?",
+                         new String[] { String.valueOf(cursor.getLong(0)) });
+             }
+         } finally {
+@@ -759,17 +769,17 @@ public class MmsProvider extends ContentProvider {
+         return count;
+     }
+ 
+-    private static int deleteParts(SQLiteDatabase db, String selection,
++    private static int deleteParts(Context context, SQLiteDatabase db, String selection,
+             String[] selectionArgs) {
+-        return deleteDataRows(db, TABLE_PART, selection, selectionArgs);
++        return deleteDataRows(context, db, TABLE_PART, selection, selectionArgs);
+     }
+ 
+-    private static int deleteTempDrmData(SQLiteDatabase db, String selection,
++    private static int deleteTempDrmData(Context context, SQLiteDatabase db, String selection,
+             String[] selectionArgs) {
+-        return deleteDataRows(db, TABLE_DRM, selection, selectionArgs);
++        return deleteDataRows(context, db, TABLE_DRM, selection, selectionArgs);
+     }
+ 
+-    private static int deleteDataRows(SQLiteDatabase db, String table,
++    private static int deleteDataRows(Context context, SQLiteDatabase db, String table,
+             String selection, String[] selectionArgs) {
+         Cursor cursor = db.query(table, new String[] { "_data" },
+                 selection, selectionArgs, null, null, null);
+@@ -788,9 +798,25 @@ public class MmsProvider extends ContentProvider {
+                 try {
+                     // Delete the associated files saved on file-system.
+                     String path = cursor.getString(0);
+-                    if (path != null) {
+-                        new File(path).delete();
++                    if (path == null) {
++                      continue;
+                     }
++                    // Check if the path is canonical and belongs to the parts directory.
++                    File file = new File(path);
++                    boolean isPathCanonical = isFilePathCanonical(context, file);
++                    if (!isPathCanonical) {
++                        Log.e(
++                                TAG,
++                                "deleteFile: path "
++                                        + file.getCanonicalPath()
++                                        + " does not start with "
++                                        + context
++                                                .getDir(PARTS_DIR_NAME, 0)
++                                                .getCanonicalPath());
++                        continue;
++                    }
++
++                    file.delete();
+                 } catch (Throwable ex) {
+                     Log.e(TAG, ex.getMessage(), ex);
+                 }
+@@ -802,6 +828,20 @@ public class MmsProvider extends ContentProvider {
+         return db.delete(table, selection, selectionArgs);
+     }
+ 
++    @VisibleForTesting
++    public static boolean isFilePathCanonical(Context context, File file) {
++        try {
++            return file.getCanonicalPath()
++                    .startsWith(
++                        context
++                            .getDir(PARTS_DIR_NAME, 0)
++                            .getCanonicalPath());
++        } catch (IOException e) {
++            Log.e(TAG, "Exception in context#getDir#getCanonicalPath: " + e);
++            return false;
++        }
++    }
++
+     @Override
+     public int update(Uri uri, ContentValues values, String selection, String[] selectionArgs) {
+         UserManager userManager = (UserManager) getContext().getSystemService(Context.USER_SERVICE);
+@@ -963,14 +1003,13 @@ public class MmsProvider extends ContentProvider {
+         }
+ 
+         File filePath = new File(path);
+-        try {
++       try {
+             // The MmsProvider shouldn't open a file that isn't MMS data, so we verify that the
+             // _data path actually points to MMS data. That safeguards ourselves from callers who
+             // inserted or updated a URI (more specifically the _data column) with disallowed paths.
+             // TODO(afurtado): provide a more robust mechanism to avoid disallowed _data paths to
+             // be inserted/updated in the first place, including via SQL injection.
+-            if (!filePath.getCanonicalPath()
+-                    .startsWith(getContext().getDir(PARTS_DIR_NAME, 0).getCanonicalPath())) {
++            if (!isFilePathCanonical(getContext(), filePath)) {
+                 Log.e(TAG, "openFile: path "
+                         + filePath.getCanonicalPath()
+                         + " does not start with "
+@@ -983,6 +1022,7 @@ public class MmsProvider extends ContentProvider {
+             return null;
+         }
+ 
++
+         int modeBits = ParcelFileDescriptor.parseMode(mode);
+         return ParcelFileDescriptor.open(filePath, modeBits);
+     }
+diff --git a/src/com/android/providers/telephony/MmsSmsProvider.java b/src/com/android/providers/telephony/MmsSmsProvider.java
+index 9877a44..22ba98b 100644
+--- a/src/com/android/providers/telephony/MmsSmsProvider.java
++++ b/src/com/android/providers/telephony/MmsSmsProvider.java
+@@ -354,6 +354,13 @@ public class MmsSmsProvider extends ContentProvider {
+             }
+         }
+ 
++        try {
++            SqlQueryChecker.checkSelection(selection);
++        } catch (IllegalArgumentException e) {
++            Log.w(LOG_TAG, "Query rejected: " + e.getMessage());
++            return null;
++        }
++
+         SQLiteDatabase db = mOpenHelper.getReadableDatabase();
+         Cursor cursor = null;
+         final int match = URI_MATCHER.match(uri);
+diff --git a/src/com/android/providers/telephony/SQLiteTokenizer.java b/src/com/android/providers/telephony/SQLiteTokenizer.java
+index 39749fb..3edcc07 100644
+--- a/src/com/android/providers/telephony/SQLiteTokenizer.java
++++ b/src/com/android/providers/telephony/SQLiteTokenizer.java
+@@ -69,6 +69,12 @@ public class SQLiteTokenizer {
+      */
+     public static final int OPTION_TOKEN_ONLY = 1 << 0;
+ 
++    /**
++     * Checks brackets; an unbalanced expression or one that attempts to close an
++     * earlier bracket will result in an exception.
++     */
++    public static final int OPTION_CHECK_BRACKETS = 1 << 1;
++
+     /**
+      * Tokenize the given SQL, returning the list of each encountered token.
+      *
+@@ -86,11 +92,13 @@ public class SQLiteTokenizer {
+      *
+      * @throws IllegalArgumentException if invalid SQL is encountered.
+      */
+-    public static void tokenize(@Nullable String sql, int options, Consumer<String> checker) {
++    public static void tokenize(@Nullable String sql, int options,
++            @Nullable Consumer<String> checker) {
+         if (sql == null) {
+             return;
+         }
+         int pos = 0;
++        int level = 0;
+         final int len = sql.length();
+         while (pos < len) {
+             final char ch = peek(sql, pos);
+@@ -105,7 +113,9 @@ public class SQLiteTokenizer {
+                 final int end = pos;
+ 
+                 final String token = sql.substring(start, end);
+-                checker.accept(token);
++                if (checker != null) {
++                    checker.accept(token);
++                }
+ 
+                 continue;
+             }
+@@ -142,9 +152,11 @@ public class SQLiteTokenizer {
+                     } else {
+                         token = tokenUnquoted;
+                     }
+-                    checker.accept(token);
++                    if (checker != null) {
++                        checker.accept(token);
++                    }
+                 } else {
+-                    if ((options &= OPTION_TOKEN_ONLY) != 0) {
++                    if ((options & OPTION_TOKEN_ONLY) != 0) {
+                         throw genException("Non-token detected", sql);
+                     }
+                 }
+@@ -164,10 +176,12 @@ public class SQLiteTokenizer {
+ 
+                 final String token = sql.substring(quoteStart + 1, quoteEnd);
+ 
+-                checker.accept(token);
++                if (checker != null) {
++                    checker.accept(token);
++                }
+                 continue;
+             }
+-            if ((options &= OPTION_TOKEN_ONLY) != 0) {
++            if ((options & OPTION_TOKEN_ONLY) != 0) {
+                 throw genException("Non-token detected", sql);
+             }
+ 
+@@ -199,11 +213,31 @@ public class SQLiteTokenizer {
+                 throw genException("Semicolon is not allowed", sql);
+             }
+ 
++            if (ch == '(') {
++                pos++;
++                level++;
++
++                continue;
++            }
++
++            if (ch == ')') {
++                pos++;
++                level--;
++                if (level < 0 && (options & OPTION_CHECK_BRACKETS) != 0) {
++                    throw genException("Unbalanced brackets", sql);
++                }
++
++                continue;
++            }
+             // For this purpose, we can simply ignore other characters.
+             // (Note it doesn't handle the X'' literal properly and reports this X as a token,
+             // but that should be fine...)
+             pos++;
+         }
++
++        if (level != 0 && (options & OPTION_CHECK_BRACKETS) != 0) {
++            throw genException("Unbalanced brackets", sql);
++        }
+     }
+ 
+     /**
+diff --git a/src/com/android/providers/telephony/SmsProvider.java b/src/com/android/providers/telephony/SmsProvider.java
+index 85a224b..d0a46ca 100644
+--- a/src/com/android/providers/telephony/SmsProvider.java
++++ b/src/com/android/providers/telephony/SmsProvider.java
+@@ -143,6 +143,13 @@ public class SmsProvider extends ContentProvider {
+             }
+         }
+ 
++        try {
++            SqlQueryChecker.checkSelection(selection);
++        } catch (IllegalArgumentException e) {
++            Log.w(TAG, "Query rejected: " + e.getMessage());
++            return null;
++        }
++
+         // Generate the body of the query.
+         int match = sURLMatcher.match(url);
+         SQLiteDatabase db = getReadableDatabase(match);
+diff --git a/src/com/android/providers/telephony/SqlQueryChecker.java b/src/com/android/providers/telephony/SqlQueryChecker.java
+index a98dd25..593cdeb 100644
+--- a/src/com/android/providers/telephony/SqlQueryChecker.java
++++ b/src/com/android/providers/telephony/SqlQueryChecker.java
+@@ -43,4 +43,14 @@ public class SqlQueryChecker {
+         SQLiteTokenizer.tokenize(sortOrder, SQLiteTokenizer.OPTION_NONE,
+                 SqlQueryChecker::checkToken);
+     }
++
++    /**
++     * Check the selection's bracketing, throwing an {@link IllegalArgumentException} if
++     * it is invalid. An invalid selection string could have unbalanced parentheses
++     * or attempt to break out of the intended boolean structure, potentially leading to
++     * SQL injection vulnerabilities.
++     */
++    static void checkSelection(String selection) {
++        SQLiteTokenizer.tokenize(selection, SQLiteTokenizer.OPTION_CHECK_BRACKETS, null);
++    }
+ }
+diff --git a/src/com/android/providers/telephony/TelephonyProvider.java b/src/com/android/providers/telephony/TelephonyProvider.java
+index d2b2289..13731f9 100644
+--- a/src/com/android/providers/telephony/TelephonyProvider.java
++++ b/src/com/android/providers/telephony/TelephonyProvider.java
+@@ -3017,7 +3017,7 @@ public class TelephonyProvider extends ContentProvider
+         }
+ 
+         if (match != URL_SIMINFO && match != URL_SIMINFO_USING_SUBID) {
+-            if (projectionIn != null) {
++            if (projectionIn != null && projectionIn.length > 0) {
+                 for (String column : projectionIn) {
+                     if (TYPE.equals(column) ||
+                             MMSC.equals(column) ||
+@@ -3032,7 +3032,7 @@ public class TelephonyProvider extends ContentProvider
+                     }
+                 }
+             } else {
+-                // null returns all columns, so need permission check
++                // null or empty returns all columns, so need permission check
+                 checkPermission();
+             }
+         } else {

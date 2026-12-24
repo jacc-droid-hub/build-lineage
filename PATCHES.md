@@ -65,6 +65,35 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `full-username-in-build-number` | `build/make` |
 | `global-unknown-sources-framework` | `frameworks/base` |
 | `global-unknown-sources-settings` | `packages/apps/Settings` |
+| `hardening-bionic` | `bionic` |
+| `hardening-camera2-privacy` | `packages/apps/Camera2` |
+| `hardening-clock-from-network-time` | `frameworks/base` |
+| `hardening-const-jni-tables-art` | `art` |
+| `hardening-const-jni-tables-bluetooth` | `packages/apps/Bluetooth` |
+| `hardening-const-jni-tables-framework` | `frameworks/base` |
+| `hardening-const-jni-tables-libcore` | `libcore` |
+| `hardening-const-jni-tables-nfc` | `packages/apps/Nfc` |
+| `hardening-const-jni-tables-wifi` | `frameworks/opt/net/wifi` |
+| `hardening-contacts-any-map-app` | `packages/apps/Contacts` |
+| `hardening-contacts-no-google-prompts` | `packages/apps/Contacts` |
+| `hardening-dialer-lookup-off` | `lineage-sdk` |
+| `hardening-explicit-bzero-bionic` | `bionic` |
+| `hardening-explicit-bzero-init` | `system/core` |
+| `hardening-extra-user-limits` | `packages/apps/Settings` |
+| `hardening-hide-build-serial` | `frameworks/base` |
+| `hardening-lock-settings-auth-result` | `packages/apps/Settings` |
+| `hardening-long-passwords-framework` | `frameworks/base` |
+| `hardening-long-passwords-settings` | `packages/apps/Settings` |
+| `hardening-mount-flags` | `system/core` |
+| `hardening-no-play-nearby-devices` | `packages/apps/Settings` |
+| `hardening-no-print-recommendations` | `build/make` |
+| `hardening-old-apps-start-denied` | `packages/apps/PermissionController` |
+| `hardening-protected-fs-sysctls` | `system/core` |
+| `hardening-protected-fs-sysctls-sepolicy` | `system/sepolicy` |
+| `hardening-review-new-apps-framework` | `frameworks/base` |
+| `hardening-review-new-apps-native` | `frameworks/native` |
+| `hardening-review-new-apps-permissioncontroller` | `packages/apps/PermissionController` |
+| `hardening-review-new-apps-settings` | `packages/apps/Settings` |
 | `iptables-wait-for-xtables-lock-by-default` | `external/iptables` |
 | `lineageparts-seekbar-step-buttons` | `packages/apps/LineageParts` |
 | `livedisplay-sdm-saturation-threshold` | `hardware/lineage/livedisplay` |
@@ -84,6 +113,14 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `recovery-lineage16-style-menus` | `bootable/recovery` |
 | `recovery-touch-protocol-a-lift` | `bootable/recovery` |
 | `remove_log_check` | `system/core` |
+| `security-fixes-aac` | `external/aac` |
+| `security-fixes-bitmap-rowbytes` | `frameworks/base` |
+| `security-fixes-dng` | `external/dng_sdk` |
+| `security-fixes-freetype` | `external/freetype` |
+| `security-fixes-libhevc` | `external/libhevc` |
+| `security-fixes-libpng` | `external/libpng` |
+| `security-fixes-messaging` | `packages/apps/Messaging` |
+| `security-fixes-tremolo` | `external/tremolo` |
 | `services-drop-provider-only-services` | `frameworks/base` |
 | `settings-show-imei-without-meid` | `packages/apps/Settings` |
 | `settings-show-injected-tiles-after-setup` | `packages/apps/Settings` |
@@ -93,6 +130,10 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `setupwizard-enable-wifi-only-once` | `packages/apps/SetupWizard` |
 | `setupdesign-fillcontentlayout-max-size-setter` | `external/setupdesign` |
 | `show-adb-root-option` | `packages/apps/Settings` |
+| `show-bars-in-fullscreen-apps-framework` | `frameworks/base` |
+| `show-bars-in-fullscreen-apps-native` | `frameworks/native` |
+| `show-bars-in-fullscreen-apps-permissioncontroller` | `packages/apps/PermissionController` |
+| `show-bars-in-fullscreen-apps-settings` | `packages/apps/Settings` |
 | `suppress-bool-operation-warning` | `system/tools/hidl` |
 | `systemui-legacy-recents-builtin` | `frameworks/base` |
 | `systemui-skip-wallpaper-reveal-unless-display-sized` | `frameworks/base` |
@@ -127,8 +168,19 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `configurable_fp_Settings` | `packages/apps/Settings` |
 | `fix_charge_sound_uri` | `frameworks/base` |
 | `fix-custom-apn-script` | `vendor/lineage` |
+| `hardening-browser-no-default-location` | `frameworks/base` |
+| `hardening-keep-default-keyboard` | `packages/apps/Settings` |
+| `hardening-qs-tiles-need-unlock` | `frameworks/base` |
+| `hardening-supl-no-imsi` | `frameworks/base` |
 | `microg-classic-signature-spoofing` | `frameworks/base` |
 | `remove-updater` | `vendor/lineage` |
+| `security-fixes-binder-parcel` | `frameworks/native` |
+| `security-fixes-bluetooth` | `system/bt` |
+| `security-fixes-bluetooth-qti` | `vendor/qcom/opensource/commonsys/system/bt` |
+| `security-fixes-media` | `frameworks/av` |
+| `security-fixes-nfc` | `system/nfc` |
+| `security-fixes-telephony` | `frameworks/opt/telephony` |
+| `security-fixes-telephonyprovider` | `packages/providers/TelephonyProvider` |
 | `settings-refresh-rate-ui-1-port-from-18.1` | `packages/apps/Settings` |
 | `settings-refresh-rate-ui-2-fixes` | `packages/apps/Settings` |
 | `settings-slider-for-animation-scales` | `packages/apps/Settings` |
@@ -241,6 +293,14 @@ updated or adapted since:
 - `lineage/` and `rr/`: allow-newer-kernel-clang, fix_charge_sound_uri (17.1), fix-custom-apn-script, remove-updater, update-kernel-clang-for-host-cc
 - `rr-asb/`: all of them, from his `asb-2023-12` .. `asb-2025-05` folders (three re-anchored for RR-Q)
 - `applyPatches.sh`: based on his script of the same name (the `# PWD:` format, skip detection)
+
+The `hardening-*` patches are from [lin17-microg](https://github.com/lin17-microg), which took most
+of them from [GrapheneOS](https://github.com/GrapheneOS). Each patch's header says which. The mobile
+data part of `hardening-qs-tiles-need-unlock`, and the Camera2, Contacts and print patches, are from
+[lin18-microG](https://codeberg.org/lin18-microG).
+
+The `security-fixes-*` patches are Android security fixes that LineageOS 18.1 and Resurrection Remix Q
+took after LineageOS 17.1 ended, put together per repo.
 
 The rest are our own, or upstream commits ported from later LineageOS branches (their
 descriptions say which).

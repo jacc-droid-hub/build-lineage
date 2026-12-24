@@ -1,0 +1,100 @@
+# PWD: packages/apps/Settings
+#
+# App info: "Always show system bars" switch.
+# Needs the other show-bars-in-fullscreen-apps-* and the hardening-review-new-apps-* patches.
+
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index e7987736d1..38b722ac8b 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -8994,6 +8994,10 @@
+     <!-- Label for showing categories with notifications that override dnd in list [CHAR LIMIT=30] -->
+     <string name="filter_notif_dnd_channels">Categories: Overrides Do Not Disturb</string>
+ 
++    <!-- App info: switch that turns off full screen for one app -->
++    <string name="app_always_show_bars">Always show system bars</string>
++    <string name="app_always_show_bars_summary">Keep the status and navigation bars visible when this app wants the full screen</string>
++
+     <!-- App info: access that Android has no permission dialog for [CHAR LIMIT=30] -->
+     <string name="app_access_category">Other access</string>
+     <string name="app_access_sensors">Sensors</string>
+diff --git a/res/xml/app_info_settings.xml b/res/xml/app_info_settings.xml
+index 244905a7f2..8227b6ff5c 100644
+--- a/res/xml/app_info_settings.xml
++++ b/res/xml/app_info_settings.xml
+@@ -94,6 +94,13 @@
+         android:summary="@string/summary_placeholder"
+         android:enabled="false" />
+ 
++    <SwitchPreference
++        android:key="app_always_show_bars"
++        android:title="@string/app_always_show_bars"
++        android:summary="@string/app_always_show_bars_summary"
++        android:persistent="false"
++        settings:controller="com.android.settings.applications.appinfo.AppAlwaysShowBarsPreferenceController" />
++
+     <!-- Default apps shortcuts -->
+     <Preference
+         android:key="default_home"
+diff --git a/src/com/android/settings/applications/appinfo/AppAlwaysShowBarsPreferenceController.java b/src/com/android/settings/applications/appinfo/AppAlwaysShowBarsPreferenceController.java
+new file mode 100644
+index 0000000000..ed92beadf7
+--- /dev/null
++++ b/src/com/android/settings/applications/appinfo/AppAlwaysShowBarsPreferenceController.java
+@@ -0,0 +1,44 @@
++package com.android.settings.applications.appinfo;
++
++import android.app.AppOpsManager;
++import android.content.Context;
++import android.content.pm.PackageInfo;
++
++import androidx.preference.Preference;
++import androidx.preference.SwitchPreference;
++
++/** Keeps the status and navigation bars visible in an app that hides them. */
++public class AppAlwaysShowBarsPreferenceController extends AppInfoPreferenceControllerBase
++        implements Preference.OnPreferenceChangeListener {
++
++    private final AppOpsManager mAppOps;
++
++    public AppAlwaysShowBarsPreferenceController(Context context, String key) {
++        super(context, key);
++        mAppOps = context.getSystemService(AppOpsManager.class);
++    }
++
++    @Override
++    public void updateState(Preference preference) {
++        final PackageInfo pkg = mParent.getPackageInfo();
++        final boolean visible = pkg != null && mContext.getPackageManager()
++                .getLaunchIntentForPackage(pkg.packageName) != null;
++        preference.setVisible(visible);
++        if (visible) {
++            ((SwitchPreference) preference).setChecked(mAppOps.checkOpNoThrow(
++                    AppOpsManager.OP_HIDE_SYSTEM_BARS, pkg.applicationInfo.uid, pkg.packageName)
++                    == AppOpsManager.MODE_IGNORED);
++        }
++    }
++
++    @Override
++    public boolean onPreferenceChange(Preference preference, Object newValue) {
++        final PackageInfo pkg = mParent.getPackageInfo();
++        if (pkg == null) {
++            return false;
++        }
++        mAppOps.setUidMode(AppOpsManager.OP_HIDE_SYSTEM_BARS, pkg.applicationInfo.uid,
++                (Boolean) newValue ? AppOpsManager.MODE_IGNORED : AppOpsManager.MODE_ALLOWED);
++        return true;
++    }
++}
+diff --git a/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java b/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java
+index 34c102abc0..4f1bb9bdb0 100644
+--- a/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java
++++ b/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java
+@@ -145,6 +145,7 @@ public class AppInfoDashboardFragment extends DashboardFragment
+         installer.setPackageName(packageName);
+         installer.setParentFragment(this);
+         use(AppInstallerPreferenceCategoryController.class).setChildren(Arrays.asList(installer));
++        use(AppAlwaysShowBarsPreferenceController.class).setParentFragment(this);
+         use(AppNotificationPreferenceController.class).setParentFragment(this);
+         use(AppOtherAccessPreferenceController.class).setParentFragment(this);
+         use(AppOpenByDefaultPreferenceController.class).setParentFragment(this);

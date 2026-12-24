@@ -1,0 +1,774 @@
+# PWD: system/bt
+#
+# Fixes buffer overflows a nearby Bluetooth device could trigger (service discovery and L2CAP), and
+# makes passkey pairing wait until you accept it.
+
+diff --git a/btif/src/btif_dm.cc b/btif/src/btif_dm.cc
+index d22bc2fb6..937a82aa5 100644
+--- a/btif/src/btif_dm.cc
++++ b/btif/src/btif_dm.cc
+@@ -324,6 +324,22 @@ bt_status_t btif_in_execute_service_request(tBTA_SERVICE_ID service_id,
+     case BTA_HIDD_SERVICE_ID: {
+       btif_hd_execute_service(b_enable);
+     } break;
++    case BTA_PBAP_SERVICE_ID:
++      FALLTHROUGH_INTENDED; /* FALLTHROUGH */
++    case BTA_PCE_SERVICE_ID:
++      FALLTHROUGH_INTENDED; /* FALLTHROUGH */
++    case BTA_MAP_SERVICE_ID:
++      FALLTHROUGH_INTENDED; /* FALLTHROUGH */
++    case BTA_MN_SERVICE_ID: {
++      /**
++       * Do nothing; these services were started elsewhere. However, we need to flow through this
++       * codepath in order to properly report back the local UUIDs back to adapter properties in
++       * Java. To achieve this, we need to catch these service IDs in order for {@link
++       * btif_in_execute_service_request} to return {@code BT_STATUS_SUCCESS}, so that in {@link
++       * btif_dm_enable_service} the check passes and the UUIDs are allowed to be passed up into
++       * the Java layer.
++       */
++    } break;
+     default:
+       BTIF_TRACE_ERROR("%s: Unknown service %d being %s", __func__, service_id,
+                        (b_enable) ? "enabled" : "disabled");
+@@ -2833,6 +2849,9 @@ static void btif_dm_ble_key_notif_evt(tBTA_DM_SP_KEY_NOTIF* p_ssp_key_notif) {
+   pairing_cb.is_ssp = false;
+   cod = COD_UNCLASSIFIED;
+ 
++  pairing_cb.is_le_only = true;
++  pairing_cb.is_le_nc = false;
++
+   HAL_CBACK(bt_hal_cbacks, ssp_request_cb, &bd_addr, &bd_name, cod,
+             BT_SSP_VARIANT_PASSKEY_NOTIFICATION, p_ssp_key_notif->passkey);
+ }
+diff --git a/btif/src/btif_sdp_server.cc b/btif/src/btif_sdp_server.cc
+index ef1b02f4d..326514311 100644
+--- a/btif/src/btif_sdp_server.cc
++++ b/btif/src/btif_sdp_server.cc
+@@ -34,6 +34,7 @@
+ #include <string.h>
+ 
+ #include <mutex>
++#include <vector>
+ 
+ #include <hardware/bluetooth.h>
+ #include <hardware/bt_sdp.h>
+@@ -48,14 +49,12 @@
+ 
+ // Protects the sdp_slots array from concurrent access.
+ static std::recursive_mutex sdp_lock;
++static std::vector<int> sdp_record_creation_pending_ids;
+ 
+-/**
+- * The need for a state variable have been reduced to two states.
+- * The remaining state control is handled by program flow
+- */
+ typedef enum {
+   SDP_RECORD_FREE = 0,
+   SDP_RECORD_ALLOCED,
++  SDP_RECORD_CREATE_INITIATED,
+ } sdp_state_t;
+ 
+ typedef struct {
+@@ -253,15 +252,16 @@ static const sdp_slot_t* start_create_sdp(int id) {
+   }
+ 
+   std::unique_lock<std::recursive_mutex> lock(sdp_lock);
+-  if (sdp_slots[id].state != SDP_RECORD_ALLOCED) {
++  if (sdp_slots[id].state == SDP_RECORD_FREE) {
+     /* The record have been removed before this event occurred - e.g. deinit */
+     APPL_TRACE_ERROR(
+-        "%s() failed - state for id %d is "
+-        "sdp_slots[id].state = %d expected %d",
+-        __func__, id, sdp_slots[id].state, SDP_RECORD_ALLOCED);
++        "%s() failed - state for id %d is sdp_slots[id].state = %d expected %d",
++        __func__, id, sdp_slots[id].state, SDP_RECORD_CREATE_INITIATED);
+     return NULL;
+   }
+ 
++  sdp_slots[id].state = SDP_RECORD_CREATE_INITIATED;
++
+   return &(sdp_slots[id]);
+ }
+ 
+@@ -290,6 +290,50 @@ bt_status_t create_sdp_record(bluetooth_sdp_record* record,
+ bt_status_t remove_sdp_record(int record_id) {
+   int handle;
+ 
++  bluetooth_sdp_record* record;
++  bluetooth_sdp_types sdp_type = SDP_TYPE_RAW;
++
++  {
++    std::unique_lock<std::recursive_mutex> lock(sdp_lock);
++
++    if (sdp_slots[record_id].state == SDP_RECORD_CREATE_INITIATED) {
++      sdp_record_creation_pending_ids.push_back(record_id);
++      return BT_STATUS_SUCCESS;
++    }
++    if (sdp_slots[record_id].state == SDP_RECORD_FREE) {
++      BTIF_TRACE_WARNING("Sdp Server %s attempted to remove record already removed or never "
++                         "created", __func__);
++      return BT_STATUS_FAIL;
++    }
++    record = sdp_slots[record_id].record_data;
++    if (record != NULL) {
++      sdp_type = record->hdr.type;
++    }
++  }
++
++  tBTA_SERVICE_ID service_id = -1;
++  switch (sdp_type) {
++    case SDP_TYPE_MAP_MAS:
++      service_id = BTA_MAP_SERVICE_ID;
++      break;
++    case SDP_TYPE_MAP_MNS:
++      service_id = BTA_MN_SERVICE_ID;
++      break;
++    case SDP_TYPE_PBAP_PSE:
++      service_id = BTA_PBAP_SERVICE_ID;
++      break;
++    case SDP_TYPE_PBAP_PCE:
++      service_id = BTA_PCE_SERVICE_ID;
++      break;
++    default:
++      /* other enumeration values were not enabled in {@link on_create_record_event} */
++      break;
++  }
++  if (service_id > 0) {
++    // {@link btif_disable_service} sets the mask {@link btif_enabled_services}.
++    btif_disable_service(service_id);
++  }
++
+   /* Get the Record handle, and free the slot */
+   handle = free_sdp_slot(record_id);
+   BTIF_TRACE_DEBUG("Sdp Server %s id=%d to handle=0x%08x", __func__, record_id,
+@@ -300,11 +344,22 @@ bt_status_t remove_sdp_record(int record_id) {
+     BTA_SdpRemoveRecordByUser(INT_TO_PTR(handle));
+     return BT_STATUS_SUCCESS;
+   }
+-  BTIF_TRACE_DEBUG("Sdp Server %s - record already removed - or never created",
+-                   __func__);
+   return BT_STATUS_FAIL;
+ }
+ 
++static void sdp_check_pending_records() {
++  std::vector<int> pending_ids;
++  {
++    std::unique_lock<std::recursive_mutex> lock(sdp_lock);
++    pending_ids = sdp_record_creation_pending_ids;
++    sdp_record_creation_pending_ids.clear();
++  }
++
++  for (int id : pending_ids) {
++    remove_sdp_record(id);
++  }
++}
++
+ /******************************************************************************
+  * CALLBACK FUNCTIONS
+  * Called in BTA context to create/remove SDP records.
+@@ -319,6 +374,7 @@ void on_create_record_event(int id) {
+    * */
+   BTIF_TRACE_DEBUG("Sdp Server %s", __func__);
+   const sdp_slot_t* sdp_slot = start_create_sdp(id);
++  tBTA_SERVICE_ID service_id = -1;
+   /* In the case we are shutting down, sdp_slot is NULL */
+   if (sdp_slot != NULL) {
+     bluetooth_sdp_record* record = sdp_slot->record_data;
+@@ -326,12 +382,15 @@ void on_create_record_event(int id) {
+     switch (record->hdr.type) {
+       case SDP_TYPE_MAP_MAS:
+         handle = add_maps_sdp(&record->mas);
++        service_id = BTA_MAP_SERVICE_ID;
+         break;
+       case SDP_TYPE_MAP_MNS:
+         handle = add_mapc_sdp(&record->mns);
++        service_id = BTA_MN_SERVICE_ID;
+         break;
+       case SDP_TYPE_PBAP_PSE:
+         handle = add_pbaps_sdp(&record->pse);
++        service_id = BTA_PBAP_SERVICE_ID;
+         break;
+       case SDP_TYPE_OPP_SERVER:
+         handle = add_opps_sdp(&record->ops);
+@@ -341,6 +400,7 @@ void on_create_record_event(int id) {
+         break;
+       case SDP_TYPE_PBAP_PCE:
+         handle = add_pbapc_sdp(&record->pce);
++        service_id = BTA_PCE_SERVICE_ID;
+         break;
+       default:
+         BTIF_TRACE_DEBUG("Record type %d is not supported", record->hdr.type);
+@@ -348,6 +408,31 @@ void on_create_record_event(int id) {
+     }
+     if (handle != -1) {
+       set_sdp_handle(id, handle);
++      if (service_id > 0) {
++        /**
++         * {@link btif_enable_service} calls {@link btif_dm_enable_service}, which calls {@link
++         * btif_in_execute_service_request}.
++         *     - {@link btif_enable_service} sets the mask {@link btif_enabled_services}.
++         *     - {@link btif_dm_enable_service} invokes the java callback to return uuids based
++         *       on the enabled services mask.
++         *     - {@link btif_in_execute_service_request} gates the java callback in {@link
++         *       btif_dm_enable_service}.
++         */
++        btif_enable_service(service_id);
++      }
++
++      bool has_pending = false;
++
++      {
++        std::unique_lock<std::recursive_mutex> lock(sdp_lock);
++        sdp_slots[id].state = SDP_RECORD_ALLOCED;
++        has_pending = !sdp_record_creation_pending_ids.empty();
++      }
++
++      /* Check if any records were pending removal */
++      if (has_pending) {
++        sdp_check_pending_records();
++      }
+     }
+   }
+ }
+diff --git a/btif/src/btif_storage.cc b/btif/src/btif_storage.cc
+index ecbf2b50a..40c26f87c 100644
+--- a/btif/src/btif_storage.cc
++++ b/btif/src/btif_storage.cc
+@@ -730,11 +730,27 @@ bt_status_t btif_storage_get_adapter_property(bt_property_t* property) {
+             *(p_uuid + num_uuids) = Uuid::From16Bit(UUID_SERVCLASS_AUDIO_SINK);
+             num_uuids++;
+           } break;
++          case BTA_PBAP_SERVICE_ID: {
++            *(p_uuid + num_uuids) = Uuid::From16Bit(UUID_SERVCLASS_PBAP_PSE);
++            num_uuids++;
++          } break;
+           case BTA_HFP_HS_SERVICE_ID: {
+             *(p_uuid + num_uuids) =
+                 Uuid::From16Bit(UUID_SERVCLASS_HF_HANDSFREE);
+             num_uuids++;
+           } break;
++          case BTA_MAP_SERVICE_ID: {
++            *(p_uuid + num_uuids) = Uuid::From16Bit(UUID_SERVCLASS_MESSAGE_ACCESS);
++            num_uuids++;
++          } break;
++          case BTA_MN_SERVICE_ID: {
++            *(p_uuid + num_uuids) = Uuid::From16Bit(UUID_SERVCLASS_MESSAGE_NOTIFICATION);
++            num_uuids++;
++          } break;
++          case BTA_PCE_SERVICE_ID: {
++            *(p_uuid + num_uuids) = Uuid::From16Bit(UUID_SERVCLASS_PBAP_PCE);
++            num_uuids++;
++          } break;
+         }
+       }
+     }
+diff --git a/stack/btm/btm_sec.cc b/stack/btm/btm_sec.cc
+index d5d698c27..d5685ca81 100644
+--- a/stack/btm/btm_sec.cc
++++ b/stack/btm/btm_sec.cc
+@@ -1981,6 +1981,14 @@ static bool btm_sec_is_upgrade_possible(tBTM_SEC_DEV_REC* p_dev_rec,
+        * security level database */
+       is_possible = true;
+     }
++
++    /*if authentication is requirement & currently on temp bonding
++    * trigger pairing */
++    if ((p_dev_rec->security_required &
++        (is_originator ? BTM_SEC_OUT_AUTHENTICATE : BTM_SEC_IN_AUTHENTICATE)) &&
++        p_dev_rec->is_bond_type_temporary()) {
++      is_possible = true;
++    }
+   }
+   BTM_TRACE_DEBUG("%s() is_possible: %d sec_flags: 0x%x", __func__, is_possible,
+                   p_dev_rec->sec_flags);
+@@ -4873,7 +4881,8 @@ static void btm_sec_pairing_timeout(UNUSED_ATTR void* data) {
+ 
+   p_dev_rec = btm_find_dev(p_cb->pairing_bda);
+ 
+-  BTM_TRACE_EVENT("%s  State: %s   Flags: %u", __func__,
++  BTM_TRACE_WARNING("%s  State: %s   Flags: %u", __func__,
++
+                   btm_pair_state_descr(p_cb->pairing_state),
+                   p_cb->pairing_flags);
+ 
+@@ -4942,6 +4951,10 @@ static void btm_sec_pairing_timeout(UNUSED_ATTR void* data) {
+       break;
+ 
+     case BTM_PAIR_STATE_WAIT_AUTH_COMPLETE:
++      if (btm_cb.pairing_flags & BTM_PAIR_FLAGS_LE_ACTIVE) {
++        SMP_PairCancel(p_cb->pairing_bda);
++      }
++      FALLTHROUGH_INTENDED;
+     case BTM_PAIR_STATE_GET_REM_NAME:
+       /* We need to notify the UI that timeout has happened while waiting for
+        * authentication*/
+diff --git a/stack/l2cap/l2c_fcr.cc b/stack/l2cap/l2c_fcr.cc
+index 857a0bfdb..ba108639d 100644
+--- a/stack/l2cap/l2c_fcr.cc
++++ b/stack/l2cap/l2c_fcr.cc
+@@ -347,7 +347,8 @@ BT_HDR* l2c_fcr_clone_buf(BT_HDR* p_buf, uint16_t new_offset,
+    * NOTE: We allocate extra L2CAP_FCS_LEN octets, in case we need to put
+    * the FCS (Frame Check Sequence) at the end of the buffer.
+    */
+-  uint16_t buf_size = no_of_bytes + sizeof(BT_HDR) + new_offset + L2CAP_FCS_LEN;
++  uint32_t buf_size = no_of_bytes + sizeof(BT_HDR) + new_offset + L2CAP_FCS_LEN;
++
+ #if (L2CAP_ERTM_STATS == TRUE)
+   /*
+    * NOTE: If L2CAP_ERTM_STATS is enabled, we need 4 extra octets at the
+@@ -2305,6 +2306,13 @@ uint8_t l2c_fcr_process_peer_cfg_req(tL2C_CCB* p_ccb, tL2CAP_CFG_INFO* p_cfg) {
+                          L2CAP_MIN_OFFSET - L2CAP_SDU_LEN_OFFSET -
+                          L2CAP_FCS_LEN;
+ 
++      /* Ensure the MPS is at least the minimum */
++      if (p_cfg->fcr.mps > 0 && p_cfg->fcr.mps < 8) {
++        p_cfg->fcr.mps = 8;
++        p_ccb->out_cfg_fcr_present = true;
++        fcr_ok = L2CAP_PEER_CFG_UNACCEPTABLE;
++      }
++
+       /* Ensure the MPS is not bigger than the MTU */
+       if ((p_cfg->fcr.mps == 0) || (p_cfg->fcr.mps > p_ccb->peer_cfg.mtu)) {
+         p_cfg->fcr.mps = p_ccb->peer_cfg.mtu;
+diff --git a/stack/sdp/sdp_db.cc b/stack/sdp/sdp_db.cc
+index 4130ae71a..eb3ad5d74 100644
+--- a/stack/sdp/sdp_db.cc
++++ b/stack/sdp/sdp_db.cc
+@@ -443,8 +443,7 @@ bool SDP_AddAttribute(uint32_t handle, uint16_t attr_id, uint8_t attr_type,
+               attr_len, SDP_MAX_PAD_LEN - p_rec->free_pad_ptr);
+ 
+           attr_len = SDP_MAX_PAD_LEN - p_rec->free_pad_ptr;
+-          p_val[SDP_MAX_PAD_LEN - p_rec->free_pad_ptr] = '\0';
+-          p_val[SDP_MAX_PAD_LEN - p_rec->free_pad_ptr + 1] = '\0';
++          p_val[SDP_MAX_PAD_LEN - p_rec->free_pad_ptr - 1] = '\0';
+         } else
+           attr_len = 0;
+       }
+diff --git a/stack/sdp/sdp_discovery.cc b/stack/sdp/sdp_discovery.cc
+index b38cabf9b..886106ebf 100644
+--- a/stack/sdp/sdp_discovery.cc
++++ b/stack/sdp/sdp_discovery.cc
+@@ -154,9 +154,9 @@ static void sdp_snd_service_search_req(tCONN_CB* p_ccb, uint8_t cont_len,
+   /* Account for header size, max service record count and
+    * continuation state */
+   const uint16_t base_bytes = (sizeof(BT_HDR) + L2CAP_MIN_OFFSET +
+-                               3u + /* service search request header */
+-                               2u + /* param len */
+-                               3u + ((p_cont) ? cont_len : 0));
++                               3u +        /* service search request header */
++                               2u + 2u +   /* param len, max service records */
++                               1u + ((p_cont) ? cont_len : 0));   /* continuation state */
+ 
+   if (base_bytes > bytes_left) {
+     DCHECK(0) << "SDP: Overran SDP data buffer";
+@@ -490,6 +490,7 @@ static void process_service_attr_rsp(tCONN_CB* p_ccb, uint8_t* p_reply,
+   if (p_ccb->cur_handle < p_ccb->num_handles) {
+     BT_HDR* p_msg = (BT_HDR*)osi_malloc(SDP_DATA_BUF_SIZE);
+     uint8_t* p;
++    uint16_t bytes_left = SDP_DATA_BUF_SIZE;
+ 
+     p_msg->offset = L2CAP_MIN_OFFSET;
+     p = p_start = (uint8_t*)(p_msg + 1) + L2CAP_MIN_OFFSET;
+@@ -503,6 +504,19 @@ static void process_service_attr_rsp(tCONN_CB* p_ccb, uint8_t* p_reply,
+     p_param_len = p;
+     p += 2;
+ 
++    /* Account for header size, handles, max attr count and continuation state */
++    const uint16_t base_bytes =
++            (sizeof(BT_HDR) + L2CAP_MIN_OFFSET + 3u + /* service attr request header */
++             2u + 4u + 2u +                           /* param len, handles, max attr count */
++             1u + ((p_reply) ? (*p_reply) : 0));      /* continuation state */
++
++    if (base_bytes > bytes_left) {
++      sdp_disconnect(p_ccb, SDP_INVALID_CONT_STATE);
++      osi_free(p_msg);
++      return;
++    }
++    bytes_left -= base_bytes;
++
+     UINT32_TO_BE_STREAM(p, p_ccb->handles[p_ccb->cur_handle]);
+ 
+     /* Max attribute byte count */
+@@ -511,9 +525,9 @@ static void process_service_attr_rsp(tCONN_CB* p_ccb, uint8_t* p_reply,
+     /* If no attribute filters, build a wildcard attribute sequence */
+     if (p_ccb->p_db->num_attr_filters)
+       p = sdpu_build_attrib_seq(p, p_ccb->p_db->attr_filters,
+-                                p_ccb->p_db->num_attr_filters);
++                                p_ccb->p_db->num_attr_filters, bytes_left);
+     else
+-      p = sdpu_build_attrib_seq(p, NULL, 0);
++      p = sdpu_build_attrib_seq(p, NULL, 0, bytes_left);
+ 
+     /* Was this a continuation request ? */
+     if (cont_request_needed) {
+@@ -623,13 +637,11 @@ static void process_service_search_attr_rsp(tCONN_CB* p_ccb, uint8_t* p_reply,
+     p_param_len = p;
+     p += 2;
+ 
+-    /* Account for header size, max service record count and
+-     * continuation state */
+-    const uint16_t base_bytes = (sizeof(BT_HDR) + L2CAP_MIN_OFFSET +
+-                                 3u + /* service search request header */
+-                                 2u + /* param len */
+-                                 3u + /* max service record count */
+-                                 ((p_reply) ? (*p_reply) : 0));
++    /* Account for header size, max attr count and continuation state */
++    const uint16_t base_bytes =
++            (sizeof(BT_HDR) + L2CAP_MIN_OFFSET + 3u + /* service search attr request header */
++             2u + 2u +                                /* param len, max attr count */
++             1u + ((p_reply) ? (*p_reply) : 0));      /* continuation state */
+ 
+     if (base_bytes > bytes_left) {
+       sdp_disconnect(p_ccb, SDP_INVALID_CONT_STATE);
+@@ -654,9 +666,9 @@ static void process_service_search_attr_rsp(tCONN_CB* p_ccb, uint8_t* p_reply,
+     /* If no attribute filters, build a wildcard attribute sequence */
+     if (p_ccb->p_db->num_attr_filters)
+       p = sdpu_build_attrib_seq(p, p_ccb->p_db->attr_filters,
+-                                p_ccb->p_db->num_attr_filters);
++                                p_ccb->p_db->num_attr_filters, bytes_left);
+     else
+-      p = sdpu_build_attrib_seq(p, NULL, 0);
++      p = sdpu_build_attrib_seq(p, NULL, 0, bytes_left);
+ 
+     /* No continuation for first request */
+     if (p_reply) {
+diff --git a/stack/sdp/sdp_server.cc b/stack/sdp/sdp_server.cc
+index a457bb8fa..69a3af5e3 100644
+--- a/stack/sdp/sdp_server.cc
++++ b/stack/sdp/sdp_server.cc
+@@ -423,6 +423,13 @@ static void process_service_attr_req(tCONN_CB* p_ccb, uint16_t trans_num,
+       }
+ 
+       attr_len = sdpu_get_attrib_entry_len(p_attr);
++      if (p_attr->len > SDP_MAX_ATTR_LEN) {
++        SDP_TRACE_ERROR(
++            "SDP attr too big: SDP_MAX_ATTR_LEN=%d,attr_len=%d,val_len=%d",
++            SDP_MAX_ATTR_LEN, attr_len, p_attr->len);
++        sdpu_build_n_send_error(p_ccb, trans_num, SDP_NO_RESOURCES, NULL);
++        return;
++      }
+       /* if there is a partial attribute pending to be sent */
+       if (p_ccb->cont_info.attr_offset) {
+         if (attr_len < p_ccb->cont_info.attr_offset) {
+@@ -443,12 +450,6 @@ static void process_service_attr_req(tCONN_CB* p_ccb, uint16_t trans_num,
+       } else if (rem_len <
+                  attr_len) /* Not enough space for attr... so add partially */
+       {
+-        if (attr_len >= SDP_MAX_ATTR_LEN) {
+-          SDP_TRACE_ERROR("SDP attr too big: max_list_len=%d,attr_len=%d",
+-                          max_list_len, attr_len);
+-          sdpu_build_n_send_error(p_ccb, trans_num, SDP_NO_RESOURCES, NULL);
+-          return;
+-        }
+ 
+         /* add the partial attribute if possible */
+         p_rsp = sdpu_build_partial_attrib_entry(
+@@ -670,6 +671,13 @@ static void process_service_search_attr_req(tCONN_CB* p_ccb, uint16_t trans_num,
+         }
+ 
+         attr_len = sdpu_get_attrib_entry_len(p_attr);
++        if (p_attr->len > SDP_MAX_ATTR_LEN) {
++          SDP_TRACE_ERROR(
++              "SDP attr too big: SDP_MAX_ATTR_LEN=%d,attr_len=%d,val_len=%d",
++              SDP_MAX_ATTR_LEN, attr_len, p_attr->len);
++          sdpu_build_n_send_error(p_ccb, trans_num, SDP_NO_RESOURCES, NULL);
++          return;
++        }
+         /* if there is a partial attribute pending to be sent */
+         if (p_ccb->cont_info.attr_offset) {
+           if (attr_len < p_ccb->cont_info.attr_offset) {
+@@ -691,12 +699,6 @@ static void process_service_search_attr_req(tCONN_CB* p_ccb, uint16_t trans_num,
+         } else if (rem_len <
+                    attr_len) /* Not enough space for attr... so add partially */
+         {
+-          if (attr_len >= SDP_MAX_ATTR_LEN) {
+-            SDP_TRACE_ERROR("SDP attr too big: max_list_len=%d,attr_len=%d",
+-                            max_list_len, attr_len);
+-            sdpu_build_n_send_error(p_ccb, trans_num, SDP_NO_RESOURCES, NULL);
+-            return;
+-          }
+ 
+           /* add the partial attribute if possible */
+           p_rsp = sdpu_build_partial_attrib_entry(
+diff --git a/stack/sdp/sdp_utils.cc b/stack/sdp/sdp_utils.cc
+index 94368ecbc..4bb8d0af9 100644
+--- a/stack/sdp/sdp_utils.cc
++++ b/stack/sdp/sdp_utils.cc
+@@ -296,11 +296,12 @@ void sdpu_log_attribute_metrics(const RawAddress& bda,
+  *
+  ******************************************************************************/
+ tCONN_CB* sdpu_find_ccb_by_cid(uint16_t cid) {
+-  uint16_t xx;
+-  tCONN_CB* p_ccb;
++  tCONN_CB* p_ccb = sdp_cb.ccb;
++
+ 
+   /* Look through each connection control block */
+-  for (xx = 0, p_ccb = sdp_cb.ccb; xx < SDP_MAX_CONNECTIONS; xx++, p_ccb++) {
++  for (uint16_t xx = 0; xx < SDP_MAX_CONNECTIONS; xx++, p_ccb++) {
++
+     if ((p_ccb->con_state != SDP_STATE_IDLE) && (p_ccb->connection_id == cid))
+       return (p_ccb);
+   }
+@@ -320,12 +321,13 @@ tCONN_CB* sdpu_find_ccb_by_cid(uint16_t cid) {
+  *
+  ******************************************************************************/
+ tCONN_CB* sdpu_find_ccb_by_db(tSDP_DISCOVERY_DB* p_db) {
+-  uint16_t xx;
+-  tCONN_CB* p_ccb;
++  tCONN_CB* p_ccb = sdp_cb.ccb;
++
+ 
+   if (p_db) {
+     /* Look through each connection control block */
+-    for (xx = 0, p_ccb = sdp_cb.ccb; xx < SDP_MAX_CONNECTIONS; xx++, p_ccb++) {
++    for (uint16_t xx = 0; xx < SDP_MAX_CONNECTIONS; xx++, p_ccb++) {
++
+       if ((p_ccb->con_state != SDP_STATE_IDLE) && (p_ccb->p_db == p_db))
+         return (p_ccb);
+     }
+@@ -344,11 +346,10 @@ tCONN_CB* sdpu_find_ccb_by_db(tSDP_DISCOVERY_DB* p_db) {
+  *
+  ******************************************************************************/
+ tCONN_CB* sdpu_allocate_ccb(void) {
+-  uint16_t xx;
+-  tCONN_CB* p_ccb;
++  tCONN_CB* p_ccb = sdp_cb.ccb;
+ 
+   /* Look through each connection control block for a free one */
+-  for (xx = 0, p_ccb = sdp_cb.ccb; xx < SDP_MAX_CONNECTIONS; xx++, p_ccb++) {
++  for (uint16_t xx = 0; xx < SDP_MAX_CONNECTIONS; xx++, p_ccb++) {
+     if (p_ccb->con_state == SDP_STATE_IDLE) {
+       alarm_t* alarm = p_ccb->sdp_conn_timer;
+       memset(p_ccb, 0, sizeof(tCONN_CB));
+@@ -395,24 +396,37 @@ void sdpu_release_ccb(tCONN_CB* p_ccb) {
+  *
+  ******************************************************************************/
+ uint8_t* sdpu_build_attrib_seq(uint8_t* p_out, uint16_t* p_attr,
+-                               uint16_t num_attrs) {
+-  uint16_t xx;
++                               uint16_t num_attrs, uint16_t& bytes_left) {
++  int content_len, header_len;
+ 
+-  /* First thing is the data element header. See if the length fits 1 byte */
+   /* If no attributes, assume a 4-byte wildcard */
+-  if (!p_attr)
+-    xx = 5;
+-  else
+-    xx = num_attrs * 3;
++  if (!p_attr) {
++    content_len = 5;
++  } else {
++    content_len = num_attrs * 3;
++  }
++
++  /* First thing is the data element header. See if the length fits 1 byte */
++  if (content_len > 255) {
++    header_len = 3;
++  } else {
++    header_len = 2;
++  }
+ 
+-  if (xx > 255) {
++  if (bytes_left < content_len + header_len) {
++    DCHECK(0) << "SDP: No space for attrib seq";
++    return p_out;
++  }
++  bytes_left -= (header_len + content_len);
++
++  if (content_len > 255) {
+     UINT8_TO_BE_STREAM(p_out,
+                        (DATA_ELE_SEQ_DESC_TYPE << 3) | SIZE_IN_NEXT_WORD);
+-    UINT16_TO_BE_STREAM(p_out, xx);
++    UINT16_TO_BE_STREAM(p_out, content_len);
+   } else {
+     UINT8_TO_BE_STREAM(p_out,
+                        (DATA_ELE_SEQ_DESC_TYPE << 3) | SIZE_IN_NEXT_BYTE);
+-    UINT8_TO_BE_STREAM(p_out, xx);
++    UINT8_TO_BE_STREAM(p_out, content_len);
+   }
+ 
+   /* If there are no attributes specified, assume caller wants wildcard */
+@@ -422,7 +436,7 @@ uint8_t* sdpu_build_attrib_seq(uint8_t* p_out, uint16_t* p_attr,
+     UINT16_TO_BE_STREAM(p_out, 0xFFFF);
+   } else {
+     /* Loop through and put in all the attributes(s) */
+-    for (xx = 0; xx < num_attrs; xx++, p_attr++) {
++    for (uint16_t xx = 0; xx < num_attrs; xx++, p_attr++) {
+       UINT8_TO_BE_STREAM(p_out, (UINT_DESC_TYPE << 3) | SIZE_TWO_BYTES);
+       UINT16_TO_BE_STREAM(p_out, *p_attr);
+     }
+@@ -846,9 +860,8 @@ uint8_t* sdpu_get_len_from_type(uint8_t* p, uint8_t* p_end, uint8_t type,
+  *
+  ******************************************************************************/
+ bool sdpu_is_base_uuid(uint8_t* p_uuid) {
+-  uint16_t xx;
+ 
+-  for (xx = 4; xx < Uuid::kNumBytes128; xx++)
++  for (uint16_t xx = 4; xx < Uuid::kNumBytes128; xx++)
+     if (p_uuid[xx] != sdp_base_uuid[xx]) return (false);
+ 
+   /* If here, matched */
+@@ -1049,11 +1062,10 @@ uint16_t sdpu_get_list_len(tSDP_UUID_SEQ* uid_seq, tSDP_ATTR_SEQ* attr_seq) {
+ uint16_t sdpu_get_attrib_seq_len(tSDP_RECORD* p_rec, tSDP_ATTR_SEQ* attr_seq) {
+   tSDP_ATTRIBUTE* p_attr;
+   uint16_t len1 = 0;
+-  uint16_t xx;
+   bool is_range = false;
+   uint16_t start_id = 0, end_id = 0;
+ 
+-  for (xx = 0; xx < attr_seq->num_attr; xx++) {
++  for (uint16_t xx = 0; xx < attr_seq->num_attr; xx++) {
+     if (!is_range) {
+       start_id = attr_seq->attr_entry[xx].start;
+       end_id = attr_seq->attr_entry[xx].end;
+@@ -1149,17 +1161,35 @@ uint16_t sdpu_get_attrib_entry_len(tSDP_ATTRIBUTE* p_attr) {
+  ******************************************************************************/
+ uint8_t* sdpu_build_partial_attrib_entry(uint8_t* p_out, tSDP_ATTRIBUTE* p_attr,
+                                          uint16_t len, uint16_t* offset) {
+-  uint8_t* p_attr_buff =
+-      (uint8_t*)osi_malloc(sizeof(uint8_t) * SDP_MAX_ATTR_LEN);
+-  sdpu_build_attrib_entry(p_attr_buff, p_attr);
+-
+   uint16_t attr_len = sdpu_get_attrib_entry_len(p_attr);
+ 
++  if (p_attr->len > SDP_MAX_ATTR_LEN) {
++    SDP_TRACE_ERROR("%s attr payload len %d exceeds SDP_MAX_ATTR_LEN", __func__,
++                    p_attr->len);
++    return p_out;
++  }
++
++  uint8_t* p_attr_buff = (uint8_t*)osi_malloc(attr_len);
++  if (p_attr_buff == nullptr) {
++    SDP_TRACE_ERROR("%s Failed to allocate buffer for attribute entry",
++                    __func__);
++    return p_out;
++  }
++
++  sdpu_build_attrib_entry(p_attr_buff, p_attr);
++
+   if (len > SDP_MAX_ATTR_LEN) {
+     SDP_TRACE_ERROR("%s len %d exceeds SDP_MAX_ATTR_LEN", __func__, len);
+     len = SDP_MAX_ATTR_LEN;
+   }
+ 
++  if (*offset >= attr_len) {
++    SDP_TRACE_ERROR("%s invalid offset %d for attr_len %d", __func__, *offset,
++                    attr_len);
++    osi_free(p_attr_buff);
++    return p_out;
++  }
++
+   size_t len_to_copy =
+       ((attr_len - *offset) < len) ? (attr_len - *offset) : len;
+   memcpy(p_out, &p_attr_buff[*offset], len_to_copy);
+diff --git a/stack/sdp/sdpint.h b/stack/sdp/sdpint.h
+index 20c6fbd46..46df1a98a 100644
+--- a/stack/sdp/sdpint.h
++++ b/stack/sdp/sdpint.h
+@@ -255,7 +255,8 @@ extern tCONN_CB* sdpu_allocate_ccb(void);
+ extern void sdpu_release_ccb(tCONN_CB* p_ccb);
+ 
+ extern uint8_t* sdpu_build_attrib_seq(uint8_t* p_out, uint16_t* p_attr,
+-                                      uint16_t num_attrs);
++                                      uint16_t num_attrs, uint16_t& bytes_left);
++
+ extern uint8_t* sdpu_build_attrib_entry(uint8_t* p_out, tSDP_ATTRIBUTE* p_attr);
+ extern void sdpu_build_n_send_error(tCONN_CB* p_ccb, uint16_t trans_num,
+                                     uint16_t error_code, char* p_error_text);
+diff --git a/stack/smp/smp_api.cc b/stack/smp/smp_api.cc
+index f8e8a68b6..51a393f53 100644
+--- a/stack/smp/smp_api.cc
++++ b/stack/smp/smp_api.cc
+@@ -247,7 +247,36 @@ bool SMP_PairCancel(const RawAddress& bd_addr) {
+  *
+  ******************************************************************************/
+ void SMP_SecurityGrant(const RawAddress& bd_addr, uint8_t res) {
+-  SMP_TRACE_EVENT("SMP_SecurityGrant ");
++  SMP_TRACE_EVENT("SMP_SecurityGrant: bd_addr:%s res:%d br_state:%d cb_evt:%hhu "
++                  "pairing_bda:%s assoc_model:%d", bd_addr.ToString().c_str(),
++               res, smp_cb.br_state, smp_cb.cb_evt,
++               smp_cb.pairing_bda.ToString().c_str(),
++               smp_cb.selected_association_model);
++
++  if (smp_cb.pairing_bda == bd_addr &&
++      (smp_cb.selected_association_model == SMP_MODEL_SEC_CONN_PASSKEY_DISP ||
++       smp_cb.selected_association_model == SMP_MODEL_KEY_NOTIF)) {
++    if (res == SMP_SUCCESS) {
++      // Passkey/Entry pairing approved
++      smp_cb.passkey_display_state.approved = true;
++      if (smp_cb.passkey_display_state.confirmed) {
++        SMP_TRACE_EVENT("Passkey/Display pairing approved %s",
++                        smp_cb.pairing_bda.ToString().c_str());
++        tSMP_INT_DATA smp_int_data;
++        smp_int_data.key = {.key_type = SMP_KEY_TYPE_TK, .p_data = smp_cb.tk.data()};
++        smp_sm_event(&smp_cb, SMP_KEY_READY_EVT, &smp_int_data);
++      } else {
++        SMP_TRACE_EVENT("Waiting for %s to enter passkey",
++                        smp_cb.pairing_bda.ToString().c_str());
++      }
++    } else {
++      // Passkey/Entry pairing rejected
++      tSMP_INT_DATA smp_int_data;
++      smp_int_data.status = SMP_PAIR_AUTH_FAIL;
++      smp_sm_event(&smp_cb, SMP_AUTH_CMPL_EVT, &smp_int_data);
++    }
++    return;
++  }
+ 
+   // If just showing consent dialog, send response
+   if (smp_cb.cb_evt == SMP_CONSENT_REQ_EVT) {
+diff --git a/stack/smp/smp_int.h b/stack/smp/smp_int.h
+index e3063c57d..30e517bf8 100644
+--- a/stack/smp/smp_int.h
++++ b/stack/smp/smp_int.h
+@@ -329,6 +329,11 @@ typedef struct {
+   bool wait_for_authorization_complete;
+   uint8_t cert_failure; /*failure case for certification */
+   alarm_t* delayed_auth_timer_ent;
++
++  struct {
++    bool approved;   // User has approved the pairing
++    bool confirmed;  // Remote device has confirmed the passkey
++  } passkey_display_state;
+ } tSMP_CB;
+ 
+ /* Server Action functions are of this type */
+diff --git a/stack/smp/smp_keys.cc b/stack/smp/smp_keys.cc
+index da8d0f438..e67061bd2 100644
+--- a/stack/smp/smp_keys.cc
++++ b/stack/smp/smp_keys.cc
+@@ -468,19 +468,26 @@ void smp_generate_compare(tSMP_CB* p_cb, UNUSED_ATTR tSMP_INT_DATA* p_data) {
+ /** This function is called when STK is generated proceed to send the encrypt
+  * the link using STK. */
+ static void smp_process_stk(tSMP_CB* p_cb, Octet16* p) {
+-  tSMP_KEY key;
+-
+-  SMP_TRACE_DEBUG("smp_process_stk ");
+ #if (SMP_DEBUG == TRUE)
+   SMP_TRACE_ERROR("STK Generated");
+ #endif
+   smp_mask_enc_key(p_cb->loc_enc_size, p);
+ 
+-  key.key_type = SMP_KEY_TYPE_STK;
+-  key.p_data = p->data();
++    if (p_cb->selected_association_model == SMP_MODEL_SEC_CONN_PASSKEY_DISP ||
++       p_cb->selected_association_model == SMP_MODEL_KEY_NOTIF) {
++    p_cb->passkey_display_state.confirmed = true;
++    p_cb->tk = *p;
++    if (!p_cb->passkey_display_state.approved) {
++      SMP_TRACE_DEBUG("Waiting for user to approve pairing %s",
++                      p_cb->pairing_bda.ToString().c_str());
++      return;
++    }
++  }
++
++  SMP_TRACE_EVENT("addr:%s", p_cb->pairing_bda.ToString().c_str());
++
++  tSMP_INT_DATA smp_int_data = {.key = {.key_type = SMP_KEY_TYPE_STK, .p_data = p->data()}};
+ 
+-  tSMP_INT_DATA smp_int_data;
+-  smp_int_data.key = key;
+   smp_sm_event(p_cb, SMP_KEY_READY_EVT, &smp_int_data);
+ }
+ 

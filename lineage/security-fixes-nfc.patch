@@ -1,0 +1,203 @@
+# PWD: system/nfc
+#
+# Crafted NFC tags and oversized packets from the NFC chip can no longer write past a buffer.
+
+diff --git a/src/nfa/dm/nfa_dm_act.cc b/src/nfa/dm/nfa_dm_act.cc
+index 5476749..edccdf5 100644
+--- a/src/nfa/dm/nfa_dm_act.cc
++++ b/src/nfa/dm/nfa_dm_act.cc
+@@ -22,6 +22,7 @@
+  *  machine.
+  *
+  ******************************************************************************/
++#include <log/log.h>
+ #include <string.h>
+ 
+ #include <android-base/stringprintf.h>
+@@ -1736,6 +1737,11 @@ void nfa_dm_notify_activation_status(tNFA_STATUS status,
+                p_nfcid, nfcid_len);
+       } else {
+         nfcid_len = p_tech_params->param.pa.nfcid1_len;
++        if (nfcid_len > NCI_NFCID1_MAX_LEN) {
++          android_errorWriteLog(0x534e4554, "522373576");
++          nfcid_len = NCI_NFCID1_MAX_LEN;
++          p_tech_params->param.pa.nfcid1_len = nfcid_len;
++        }
+         p_nfcid = p_tech_params->param.pa.nfcid1;
+       }
+     } else if (p_tech_params->mode == NFC_DISCOVERY_TYPE_POLL_B) {
+@@ -1749,6 +1755,11 @@ void nfa_dm_notify_activation_status(tNFA_STATUS status,
+       p_nfcid = p_tech_params->param.pi93.uid;
+     } else if (p_tech_params->mode == NFC_DISCOVERY_TYPE_POLL_KOVIO) {
+       nfcid_len = p_tech_params->param.pk.uid_len;
++      if (nfcid_len > NFC_KOVIO_MAX_LEN) {
++          android_errorWriteLog(0x534e4554, "522373576");
++          nfcid_len = NFC_KOVIO_MAX_LEN;
++          p_tech_params->param.pk.uid_len = nfcid_len;
++      }
+       p_nfcid = p_tech_params->param.pk.uid;
+     } else {
+       nfcid_len = 0;
+diff --git a/src/nfc/nfc/nfc_main.cc b/src/nfc/nfc/nfc_main.cc
+index a1a2c7f..35541fa 100644
+--- a/src/nfc/nfc/nfc_main.cc
++++ b/src/nfc/nfc/nfc_main.cc
+@@ -28,6 +28,7 @@
+ #include <android-base/stringprintf.h>
+ #include <android/hardware/nfc/1.1/types.h>
+ #include <base/logging.h>
++#include <log/log.h>
+ 
+ #include "nfc_target.h"
+ 
+@@ -620,6 +621,15 @@ static void nfc_main_hal_data_cback(uint16_t data_len, uint8_t* p_data) {
+   }
+ 
+   if (p_data) {
++    uint16_t max_len = GKI_get_pool_bufsize(NFC_NCI_POOL_ID) - sizeof(NFC_HDR) -
++                       NFC_RECEIVE_MSGS_OFFSET;
++    if (data_len > max_len) {
++      LOG(ERROR) << StringPrintf(
++          "%s: dropping oversized HAL packet (%u bytes > %u capacity)",
++          __func__, data_len, max_len);
++      android_errorWriteLog(0x534e4554, "508389591");
++      return;
++    }
+     p_msg = (NFC_HDR*)GKI_getpoolbuf(NFC_NCI_POOL_ID);
+     if (p_msg != nullptr) {
+       /* Initialize NFC_HDR */
+diff --git a/src/nfc/nfc/nfc_ncif.cc b/src/nfc/nfc/nfc_ncif.cc
+index 60cca32..58326ae 100644
+--- a/src/nfc/nfc/nfc_ncif.cc
++++ b/src/nfc/nfc/nfc_ncif.cc
+@@ -903,7 +903,7 @@ void nfc_ncif_proc_activate(uint8_t* p, uint8_t len) {
+ 
+   nfc_set_state(NFC_STATE_OPEN);
+ 
+-  memset(p_intf, 0, sizeof(tNFC_INTF_PARAMS));
++  memset(&evt_data.activate, 0, sizeof(evt_data.activate));
+   evt_data.activate.rf_disc_id = *p++;
+   p_intf->type = *p++;
+   evt_data.activate.protocol = *p++;
+diff --git a/src/nfc/tags/rw_mfc.cc b/src/nfc/tags/rw_mfc.cc
+index e78f3fc..79575bd 100644
+--- a/src/nfc/tags/rw_mfc.cc
++++ b/src/nfc/tags/rw_mfc.cc
+@@ -1002,7 +1002,6 @@ static void rw_mfc_handle_read_op(uint8_t* data) {
+   NFC_HDR* mfc_data;
+   uint16_t len;
+   uint16_t offset;
+-  uint16_t saved_length;
+   bool failed = false;
+   bool done = false;
+   tRW_READ_DATA evt_data;
+@@ -1024,30 +1023,32 @@ static void rw_mfc_handle_read_op(uint8_t* data) {
+       /* On the first read, adjust for any partial block offset */
+       offset = 0;
+       len = RW_MFC_1K_BLOCK_SIZE;
+-      saved_length = p_mfc->ndef_length;
+ 
+       if (p_mfc->work_offset == 0) {
+         /* The Ndef Message offset may be present in the read 16 bytes */
+         offset = p_mfc->ndef_start_pos;
+ 
+-        if (!rw_nfc_decodeTlv(data)) {
+-          failed = true;
++        uint16_t saved_len = p_mfc->ndef_length;
++        uint8_t saved_pos = p_mfc->ndef_start_pos;
++        if (!rw_nfc_decodeTlv(data) || p_mfc->ndef_length > saved_len) {
+           DLOG_IF(INFO, nfc_debug_enabled) << __func__ << " FAILED finding TLV";
++          if (p_mfc->ndef_length > saved_len) {
++            android_errorWriteLog(0x534e4554, "178725766");
++          }
++          p_mfc->ndef_length = saved_len; /* roll back */
++          p_mfc->ndef_start_pos = saved_pos;
++          failed = true;
+         }
+       }
+ 
+-      if (!failed && saved_length >= p_mfc->ndef_length) {
++      if (!failed) {
+         /* Skip all reserved and lock bytes */
+-        while ((offset < len) && (p_mfc->work_offset < p_mfc->ndef_length))
+-
+-        {
++        while ((offset < len) && (p_mfc->work_offset < p_mfc->ndef_length)) {
+           /* Collect the NDEF Message */
+           p_mfc->p_ndef_buffer[p_mfc->work_offset] = p[offset];
+           p_mfc->work_offset++;
+           offset++;
+         }
+-      } else {
+-        android_errorWriteLog(0x534e4554, "178725766");
+       }
+ 
+       if (p_mfc->work_offset >= p_mfc->ndef_length) {
+diff --git a/src/nfc/tags/rw_t3t.cc b/src/nfc/tags/rw_t3t.cc
+index d017ac3..4e6ede0 100644
+--- a/src/nfc/tags/rw_t3t.cc
++++ b/src/nfc/tags/rw_t3t.cc
+@@ -736,7 +736,6 @@ tNFC_STATUS rw_t3t_send_update_ndef_attribute_cmd(tRW_T3T_CB* p_cb,
+ *****************************************************************************/
+ tNFC_STATUS rw_t3t_send_next_ndef_update_cmd(tRW_T3T_CB* p_cb) {
+   tNFC_STATUS retval = NFC_STATUS_OK;
+-  uint16_t block_id;
+   uint16_t first_block_to_write;
+   uint16_t ndef_blocks_to_write, ndef_blocks_remaining;
+   uint32_t ndef_bytes_remaining, ndef_padding = 0;
+@@ -745,7 +744,7 @@ tNFC_STATUS rw_t3t_send_next_ndef_update_cmd(tRW_T3T_CB* p_cb) {
+   NFC_HDR* p_cmd_buf;
+   uint8_t *p_cmd_start, *p;
+   uint8_t blocks_per_update;
+-  uint32_t timeout;
++  uint32_t timeout, block_id;
+ 
+   p_cmd_buf = rw_t3t_get_cmd_buf();
+   if (p_cmd_buf != nullptr) {
+@@ -807,8 +806,16 @@ tNFC_STATUS rw_t3t_send_next_ndef_update_cmd(tRW_T3T_CB* p_cb) {
+         ndef_blocks_to_write); /* Number of blocks to write in this command */
+     timeout = rw_t3t_update_timeout(ndef_blocks_to_write);
+ 
++    if ((uint32_t)first_block_to_write + ndef_blocks_to_write > 0x10000) {
++        GKI_freebuf(p_cmd_buf);
++        LOG(ERROR) << StringPrintf("%s: Heap out-of-bounds",
++                               __func__);
++        android_errorWriteLog(0x534e4554, "508389055");
++        return NFC_STATUS_FAILED;
++    }
++
+     for (block_id = first_block_to_write;
+-         block_id < (first_block_to_write + ndef_blocks_to_write); block_id++) {
++         block_id < ((uint32_t)first_block_to_write + ndef_blocks_to_write); block_id++) {
+       if (block_id < 256) {
+         /* Block IDs 0-255 can be specified in '2-byte' format: byte0=0,
+          * byte1=blocknumber */
+@@ -882,9 +889,8 @@ tNFC_STATUS rw_t3t_send_next_ndef_update_cmd(tRW_T3T_CB* p_cb) {
+ *****************************************************************************/
+ tNFC_STATUS rw_t3t_send_next_ndef_check_cmd(tRW_T3T_CB* p_cb) {
+   tNFC_STATUS retval = NFC_STATUS_OK;
+-  uint16_t block_id;
+   uint16_t ndef_blocks_remaining, first_block_to_read, cur_blocks_to_read;
+-  uint32_t ndef_bytes_remaining;
++  uint32_t ndef_bytes_remaining, block_id;
+   NFC_HDR* p_cmd_buf;
+   uint8_t *p_cmd_start, *p;
+ 
+@@ -944,8 +950,16 @@ tNFC_STATUS rw_t3t_send_next_ndef_check_cmd(tRW_T3T_CB* p_cb) {
+     UINT8_TO_STREAM(
+         p, cur_blocks_to_read); /* Number of blocks to check in this command */
+ 
++    if ((uint32_t)first_block_to_read + cur_blocks_to_read > 0x10000) {
++        GKI_freebuf(p_cmd_buf);
++        LOG(ERROR) << StringPrintf("%s: Heap out-of-bounds",
++                               __func__);
++        android_errorWriteLog(0x534e4554, "508389055");
++        return NFC_STATUS_FAILED;
++    }
++
+     for (block_id = first_block_to_read;
+-         block_id < (first_block_to_read + cur_blocks_to_read); block_id++) {
++         block_id < ((uint32_t)first_block_to_read + cur_blocks_to_read); block_id++) {
+       if (block_id < 256) {
+         /* Block IDs 0-255 can be specified in '2-byte' format: byte0=0,
+          * byte1=blocknumber */

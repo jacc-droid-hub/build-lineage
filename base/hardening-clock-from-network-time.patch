@@ -1,0 +1,97 @@
+# PWD: frameworks/base
+#
+# The clock is set from the internet (NTP) only, not from the mobile network, so a fake cell tower
+# can't change it. The time zone still comes from the mobile network. config_nitzTimeUpdate turns the
+# old behaviour back on. Idea from GrapheneOS, via lin18-microG; rewritten for Android 10.
+
+diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
+index 3d9c605cc69..bf3d9fee1d9 100644
+--- a/core/res/res/values/config.xml
++++ b/core/res/res/values/config.xml
+@@ -2254,6 +2254,9 @@
+     <integer name="config_ntpThreshold">5000</integer>
+     <!-- Timeout to wait for NTP server response in milliseconds. -->
+     <integer name="config_ntpTimeout">5000</integer>
++    <!-- Whether the clock may be set from the time the mobile network sends (NITZ). If false,
++         only network time (NTP) sets it. The time zone still comes from the mobile network. -->
++    <bool name="config_nitzTimeUpdate">false</bool>
+ 
+     <!-- Default network policy warning threshold, in megabytes. -->
+     <integer name="config_networkPolicyDefaultWarning">2048</integer>
+diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
+index 5225ac363ef..56e10d94387 100644
+--- a/core/res/res/values/symbols.xml
++++ b/core/res/res/values/symbols.xml
+@@ -487,6 +487,7 @@
+   <java-symbol type="integer" name="config_ntpRetry" />
+   <java-symbol type="integer" name="config_ntpThreshold" />
+   <java-symbol type="integer" name="config_ntpTimeout" />
++  <java-symbol type="bool" name="config_nitzTimeUpdate" />
+   <java-symbol type="integer" name="config_shortPressOnPowerBehavior" />
+   <java-symbol type="integer" name="config_toastDefaultGravity" />
+   <java-symbol type="integer" name="config_triplePressOnPowerBehavior" />
+diff --git a/services/core/java/com/android/server/timedetector/SimpleTimeDetectorStrategy.java b/services/core/java/com/android/server/timedetector/SimpleTimeDetectorStrategy.java
+index 7bdc8a32815..744b335bb40 100644
+--- a/services/core/java/com/android/server/timedetector/SimpleTimeDetectorStrategy.java
++++ b/services/core/java/com/android/server/timedetector/SimpleTimeDetectorStrategy.java
+@@ -73,6 +73,11 @@ public final class SimpleTimeDetectorStrategy implements TimeDetectorStrategy {
+ 
+         // NITZ logic
+ 
++        if (!mCallback.isNitzTimeUpdateEnabled()) {
++            Slog.d(TAG, "Ignoring NITZ signal, only network time sets the clock");
++            return;
++        }
++
+         TimestampedValue<Long> newNitzUtcTime = timeSignal.getUtcTime();
+         boolean nitzTimeIsValid = validateNewNitzTime(newNitzUtcTime, mLastNitzTime);
+         if (!nitzTimeIsValid) {
+diff --git a/services/core/java/com/android/server/timedetector/TimeDetectorStrategy.java b/services/core/java/com/android/server/timedetector/TimeDetectorStrategy.java
+index e050865d96c..3f05f667e0e 100644
+--- a/services/core/java/com/android/server/timedetector/TimeDetectorStrategy.java
++++ b/services/core/java/com/android/server/timedetector/TimeDetectorStrategy.java
+@@ -49,6 +49,11 @@ public interface TimeDetectorStrategy {
+         /** Returns true if automatic time detection is enabled. */
+         boolean isTimeDetectionEnabled();
+ 
++        /** Returns true if the mobile network's time (NITZ) may set the system clock. */
++        default boolean isNitzTimeUpdateEnabled() {
++            return true;
++        }
++
+         /** Acquire a suitable wake lock. Must be followed by {@link #releaseWakeLock()} */
+         void acquireWakeLock();
+ 
+diff --git a/services/core/java/com/android/server/timedetector/TimeDetectorStrategyCallbackImpl.java b/services/core/java/com/android/server/timedetector/TimeDetectorStrategyCallbackImpl.java
+index 77b9e628108..3e6701a4594 100644
+--- a/services/core/java/com/android/server/timedetector/TimeDetectorStrategyCallbackImpl.java
++++ b/services/core/java/com/android/server/timedetector/TimeDetectorStrategyCallbackImpl.java
+@@ -50,6 +50,7 @@ public final class TimeDetectorStrategyCallbackImpl implements TimeDetectorStrat
+     @NonNull private final ContentResolver mContentResolver;
+     @NonNull private final PowerManager.WakeLock mWakeLock;
+     @NonNull private final AlarmManager mAlarmManager;
++    private final boolean mNitzTimeUpdateEnabled;
+ 
+     public TimeDetectorStrategyCallbackImpl(@NonNull Context context) {
+         mContext = Objects.requireNonNull(context);
+@@ -64,6 +65,8 @@ public final class TimeDetectorStrategyCallbackImpl implements TimeDetectorStrat
+         mSystemClockUpdateThresholdMillis =
+                 SystemProperties.getInt("ro.sys.time_detector_update_diff",
+                         SYSTEM_CLOCK_UPDATE_THRESHOLD_MILLIS_DEFAULT);
++        mNitzTimeUpdateEnabled = context.getResources().getBoolean(
++                com.android.internal.R.bool.config_nitzTimeUpdate);
+     }
+ 
+     @Override
+@@ -80,6 +83,11 @@ public final class TimeDetectorStrategyCallbackImpl implements TimeDetectorStrat
+         }
+     }
+ 
++    @Override
++    public boolean isNitzTimeUpdateEnabled() {
++        return mNitzTimeUpdateEnabled;
++    }
++
+     @Override
+     public void acquireWakeLock() {
+         if (mWakeLock.isHeld()) {

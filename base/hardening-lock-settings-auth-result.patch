@@ -1,0 +1,44 @@
+# PWD: packages/apps/Settings
+#
+# A cancelled PIN/password check in the screen lock settings now counts as failed.
+# From GrapheneOS, via lin17-microg.
+
+diff --git a/src/com/android/settings/password/ChooseLockGeneric.java b/src/com/android/settings/password/ChooseLockGeneric.java
+index 2a7de05719..dc74b9db9d 100644
+--- a/src/com/android/settings/password/ChooseLockGeneric.java
++++ b/src/com/android/settings/password/ChooseLockGeneric.java
+@@ -198,7 +198,7 @@ public class ChooseLockGeneric extends SettingsActivity {
+             mFingerprintManager = Utils.getFingerprintManagerOrNull(getActivity());
+             mFaceManager = Utils.getFaceManagerOrNull(getActivity());
+             mDPM = (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
+-            mChooseLockSettingsHelper = new ChooseLockSettingsHelper(this.getActivity());
++            mChooseLockSettingsHelper = new ChooseLockSettingsHelper(this.getActivity(), this);
+             mLockPatternUtils = new LockPatternUtils(getActivity());
+             mIsSetNewPassword = ACTION_SET_NEW_PARENT_PROFILE_PASSWORD.equals(chooseLockAction)
+                     || ACTION_SET_NEW_PASSWORD.equals(chooseLockAction);
+diff --git a/src/com/android/settings/password/ChooseLockPassword.java b/src/com/android/settings/password/ChooseLockPassword.java
+index d5888843fb..a921cc07be 100644
+--- a/src/com/android/settings/password/ChooseLockPassword.java
++++ b/src/com/android/settings/password/ChooseLockPassword.java
+@@ -389,7 +389,7 @@ public class ChooseLockPassword extends SettingsActivity {
+                     mLockPatternUtils.getRequestedPasswordQuality(mUserId));
+ 
+             loadDpmPasswordRequirements();
+-            mChooseLockSettingsHelper = new ChooseLockSettingsHelper(getActivity());
++            mChooseLockSettingsHelper = new ChooseLockSettingsHelper(getActivity(), this);
+ 
+             if (intent.getBooleanExtra(
+                     ChooseLockSettingsHelper.EXTRA_KEY_FOR_CHANGE_CRED_REQUIRED_FOR_BOOT, false)) {
+diff --git a/src/com/android/settings/password/ChooseLockPattern.java b/src/com/android/settings/password/ChooseLockPattern.java
+index 3b9c3b4093..8ceaa4a0ad 100644
+--- a/src/com/android/settings/password/ChooseLockPattern.java
++++ b/src/com/android/settings/password/ChooseLockPattern.java
+@@ -447,7 +447,7 @@ public class ChooseLockPattern extends SettingsActivity {
+         @Override
+         public void onCreate(Bundle savedInstanceState) {
+             super.onCreate(savedInstanceState);
+-            mChooseLockSettingsHelper = new ChooseLockSettingsHelper(getActivity());
++            mChooseLockSettingsHelper = new ChooseLockSettingsHelper(getActivity(), this);
+             if (!(getActivity() instanceof ChooseLockPattern)) {
+                 throw new SecurityException("Fragment contained in wrong activity");
+             }

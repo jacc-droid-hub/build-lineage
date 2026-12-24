@@ -1,0 +1,801 @@
+# PWD: frameworks/base
+#
+# Quick settings tiles for Wi-Fi, mobile data, Bluetooth, NFC, hotspot, airplane mode, data
+# saver, battery saver and work profile ask for the PIN/pattern/password on a locked phone.
+# From GrapheneOS and lin17-microg; mobile data ported from lin18-microG.
+
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/tiles/AirplaneModeTile.java b/packages/SystemUI/src/com/android/systemui/qs/tiles/AirplaneModeTile.java
+index 19e20a93ce6..5d6697f3739 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/tiles/AirplaneModeTile.java
++++ b/packages/SystemUI/src/com/android/systemui/qs/tiles/AirplaneModeTile.java
+@@ -32,12 +32,15 @@ import com.android.internal.logging.MetricsLogger;
+ import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
+ import com.android.internal.telephony.TelephonyIntents;
+ import com.android.internal.telephony.TelephonyProperties;
++import com.android.systemui.Dependency;
+ import com.android.systemui.R;
+ import com.android.systemui.plugins.ActivityStarter;
+ import com.android.systemui.plugins.qs.QSTile.BooleanState;
+ import com.android.systemui.qs.GlobalSetting;
+ import com.android.systemui.qs.QSHost;
+ import com.android.systemui.qs.tileimpl.QSTileImpl;
++import com.android.systemui.plugins.ActivityStarter;
++import com.android.systemui.statusbar.policy.KeyguardMonitor;
+ 
+ import javax.inject.Inject;
+ 
+@@ -49,10 +52,14 @@ public class AirplaneModeTile extends QSTileImpl<BooleanState> {
+ 
+     private boolean mListening;
+ 
++    private final KeyguardMonitor mKeyguard;
++    private final KeyguardCallback mKeyguardCallback = new KeyguardCallback();
++
+     @Inject
+     public AirplaneModeTile(QSHost host, ActivityStarter activityStarter) {
+         super(host);
+         mActivityStarter = activityStarter;
++        mKeyguard = Dependency.get(KeyguardMonitor.class);
+ 
+         mSetting = new GlobalSetting(mContext, mHandler, Global.AIRPLANE_MODE_ON) {
+             @Override
+@@ -67,8 +74,7 @@ public class AirplaneModeTile extends QSTileImpl<BooleanState> {
+         return new BooleanState();
+     }
+ 
+-    @Override
+-    public void handleClick() {
++    private void handleClickInner() {
+         boolean airplaneModeEnabled = mState.value;
+         MetricsLogger.action(mContext, getMetricsCategory(), !airplaneModeEnabled);
+         if (!airplaneModeEnabled && Boolean.parseBoolean(
+@@ -80,6 +86,18 @@ public class AirplaneModeTile extends QSTileImpl<BooleanState> {
+         setEnabled(!airplaneModeEnabled);
+     }
+ 
++    @Override
++    public void handleClick() {
++        if (mKeyguard.isSecure() && mKeyguard.isShowing()) {
++            Dependency.get(ActivityStarter.class).postQSRunnableDismissingKeyguard(() -> {
++                mHost.openPanels();
++                handleClickInner();
++            });
++            return;
++        }
++        handleClickInner();
++    }
++
+     private void setEnabled(boolean enabled) {
+         final ConnectivityManager mgr =
+                 (ConnectivityManager) mContext.getSystemService(Context.CONNECTIVITY_SERVICE);
+@@ -127,6 +145,7 @@ public class AirplaneModeTile extends QSTileImpl<BooleanState> {
+         }
+     }
+ 
++    @Override
+     public void handleSetListening(boolean listening) {
+         if (mListening == listening) return;
+         mListening = listening;
+@@ -134,8 +153,10 @@ public class AirplaneModeTile extends QSTileImpl<BooleanState> {
+             final IntentFilter filter = new IntentFilter();
+             filter.addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED);
+             mContext.registerReceiver(mReceiver, filter);
++            mKeyguard.addCallback(mKeyguardCallback);
+         } else {
+             mContext.unregisterReceiver(mReceiver);
++            mKeyguard.removeCallback(mKeyguardCallback);
+         }
+         mSetting.setListening(listening);
+     }
+@@ -148,4 +169,11 @@ public class AirplaneModeTile extends QSTileImpl<BooleanState> {
+             }
+         }
+     };
++
++    private final class KeyguardCallback implements KeyguardMonitor.Callback {
++        @Override
++        public void onKeyguardShowingChanged() {
++            refreshState();
++        }
++    }
+ }
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/tiles/BatterySaverTile.java b/packages/SystemUI/src/com/android/systemui/qs/tiles/BatterySaverTile.java
+index d62f10d312d..ae29043d625 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/tiles/BatterySaverTile.java
++++ b/packages/SystemUI/src/com/android/systemui/qs/tiles/BatterySaverTile.java
+@@ -21,12 +21,15 @@ import android.service.quicksettings.Tile;
+ import android.widget.Switch;
+ 
+ import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
++import com.android.systemui.Dependency;
+ import com.android.systemui.R;
+ import com.android.systemui.plugins.qs.QSTile.BooleanState;
+ import com.android.systemui.qs.QSHost;
+ import com.android.systemui.qs.SecureSetting;
+ import com.android.systemui.qs.tileimpl.QSTileImpl;
+ import com.android.systemui.statusbar.policy.BatteryController;
++import com.android.systemui.plugins.ActivityStarter;
++import com.android.systemui.statusbar.policy.KeyguardMonitor;
+ 
+ import javax.inject.Inject;
+ 
+@@ -42,12 +45,15 @@ public class BatterySaverTile extends QSTileImpl<BooleanState> implements
+     private boolean mPluggedIn;
+ 
+     private Icon mIcon = ResourceIcon.get(com.android.internal.R.drawable.ic_qs_battery_saver);
++    private final KeyguardMonitor mKeyguard;
++    private final KeyguardCallback mKeyguardCallback = new KeyguardCallback();
+ 
+     @Inject
+     public BatterySaverTile(QSHost host, BatteryController batteryController) {
+         super(host);
+         mBatteryController = batteryController;
+         mBatteryController.observe(getLifecycle(), this);
++        mKeyguard = Dependency.get(KeyguardMonitor.class);
+         mSetting = new SecureSetting(mContext, mHandler, Secure.LOW_POWER_WARNING_ACKNOWLEDGED) {
+             @Override
+             protected void handleValueChanged(int value, boolean observedChange) {
+@@ -75,6 +81,11 @@ public class BatterySaverTile extends QSTileImpl<BooleanState> implements
+     @Override
+     public void handleSetListening(boolean listening) {
+         mSetting.setListening(listening);
++        if (listening) {
++            mKeyguard.addCallback(mKeyguardCallback);
++        } else {
++            mKeyguard.removeCallback(mKeyguardCallback);
++        }
+     }
+ 
+     @Override
+@@ -87,6 +98,13 @@ public class BatterySaverTile extends QSTileImpl<BooleanState> implements
+         if (getState().state == Tile.STATE_UNAVAILABLE) {
+             return;
+         }
++        if (mKeyguard.isSecure() && mKeyguard.isShowing()) {
++            Dependency.get(ActivityStarter.class).postQSRunnableDismissingKeyguard(() -> {
++                mHost.openPanels();
++                mBatteryController.setPowerSaveMode(!mPowerSave);
++            });
++            return;
++        }
+         mBatteryController.setPowerSaveMode(!mPowerSave);
+     }
+ 
+@@ -120,4 +138,11 @@ public class BatterySaverTile extends QSTileImpl<BooleanState> implements
+         mPowerSave = isPowerSave;
+         refreshState(null);
+     }
++
++    private final class KeyguardCallback implements KeyguardMonitor.Callback {
++        @Override
++        public void onKeyguardShowingChanged() {
++            refreshState();
++        }
++    }
+ }
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/tiles/BluetoothTile.java b/packages/SystemUI/src/com/android/systemui/qs/tiles/BluetoothTile.java
+index dcffc3c81c9..28a98db64e9 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/tiles/BluetoothTile.java
++++ b/packages/SystemUI/src/com/android/systemui/qs/tiles/BluetoothTile.java
+@@ -36,6 +36,7 @@ import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
+ import com.android.settingslib.Utils;
+ import com.android.settingslib.bluetooth.CachedBluetoothDevice;
+ import com.android.settingslib.graph.BluetoothDeviceLayerDrawable;
++import com.android.systemui.Dependency;
+ import com.android.systemui.R;
+ import com.android.systemui.plugins.ActivityStarter;
+ import com.android.systemui.plugins.qs.DetailAdapter;
+@@ -45,6 +46,7 @@ import com.android.systemui.qs.QSDetailItems.Item;
+ import com.android.systemui.qs.QSHost;
+ import com.android.systemui.qs.tileimpl.QSTileImpl;
+ import com.android.systemui.statusbar.policy.BluetoothController;
++import com.android.systemui.statusbar.policy.KeyguardMonitor;
+ 
+ import java.util.ArrayList;
+ import java.util.Collection;
+@@ -60,6 +62,9 @@ public class BluetoothTile extends QSTileImpl<BooleanState> {
+     private final BluetoothDetailAdapter mDetailAdapter;
+     private final ActivityStarter mActivityStarter;
+ 
++    private final KeyguardMonitor mKeyguard;
++    private final KeyguardCallback mKeyguardCallback = new KeyguardCallback();
++
+     @Inject
+     public BluetoothTile(QSHost host,
+             BluetoothController bluetoothController,
+@@ -69,6 +74,7 @@ public class BluetoothTile extends QSTileImpl<BooleanState> {
+         mActivityStarter = activityStarter;
+         mDetailAdapter = (BluetoothDetailAdapter) createDetailAdapter();
+         mController.observe(getLifecycle(), mCallback);
++        mKeyguard = Dependency.get(KeyguardMonitor.class);
+     }
+ 
+     @Override
+@@ -83,10 +89,14 @@ public class BluetoothTile extends QSTileImpl<BooleanState> {
+ 
+     @Override
+     public void handleSetListening(boolean listening) {
++        if (listening) {
++            mKeyguard.addCallback(mKeyguardCallback);
++        } else {
++            mKeyguard.removeCallback(mKeyguardCallback);
++        }
+     }
+ 
+-    @Override
+-    protected void handleClick() {
++    private void handleClickInner() {
+         // Secondary clicks are header clicks, just toggle.
+         final boolean isEnabled = mState.value;
+         // Immediately enter transient enabling state when turning bluetooth on.
+@@ -94,6 +104,18 @@ public class BluetoothTile extends QSTileImpl<BooleanState> {
+         mController.setBluetoothEnabled(!isEnabled);
+     }
+ 
++    @Override
++    protected void handleClick() {
++        if (mKeyguard.isSecure() && mKeyguard.isShowing()) {
++            Dependency.get(ActivityStarter.class).postQSRunnableDismissingKeyguard(() -> {
++                mHost.openPanels();
++                handleClickInner();
++            });
++            return;
++        }
++        handleClickInner();
++    }
++
+     @Override
+     public Intent getLongClickIntent() {
+         return new Intent(Settings.ACTION_BLUETOOTH_SETTINGS);
+@@ -101,6 +123,13 @@ public class BluetoothTile extends QSTileImpl<BooleanState> {
+ 
+     @Override
+     protected void handleSecondaryClick() {
++        if (mKeyguard.isSecure() && mKeyguard.isShowing()) {
++            Dependency.get(ActivityStarter.class).postQSRunnableDismissingKeyguard(() -> {
++                mHost.openPanels();
++                showDetail(true);
++            });
++            return;
++        }
+         if (!mController.canConfigBluetooth()) {
+             mActivityStarter.postStartActivityDismissingKeyguard(
+                     new Intent(Settings.ACTION_BLUETOOTH_SETTINGS), 0);
+@@ -438,4 +467,11 @@ public class BluetoothTile extends QSTileImpl<BooleanState> {
+             }
+         }
+     }
++
++    private final class KeyguardCallback implements KeyguardMonitor.Callback {
++        @Override
++        public void onKeyguardShowingChanged() {
++            refreshState();
++        }
++    }
+ }
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/tiles/CellularTile.java b/packages/SystemUI/src/com/android/systemui/qs/tiles/CellularTile.java
+index 6a6e4c625e1..7b6ef24e5ea 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/tiles/CellularTile.java
++++ b/packages/SystemUI/src/com/android/systemui/qs/tiles/CellularTile.java
+@@ -48,7 +48,6 @@ import com.android.systemui.qs.QSHost;
+ import com.android.systemui.qs.SignalTileView;
+ import com.android.systemui.qs.tileimpl.QSTileImpl;
+ import com.android.systemui.statusbar.phone.SystemUIDialog;
+-import com.android.systemui.statusbar.phone.UnlockMethodCache;
+ import com.android.systemui.statusbar.policy.KeyguardMonitor;
+ import com.android.systemui.statusbar.policy.NetworkController;
+ import com.android.systemui.statusbar.policy.NetworkController.IconState;
+@@ -67,7 +66,6 @@ public class CellularTile extends QSTileImpl<SignalState> {
+     private final CellSignalCallback mSignalCallback = new CellSignalCallback();
+     private final ActivityStarter mActivityStarter;
+     private final KeyguardMonitor mKeyguardMonitor;
+-    private final UnlockMethodCache mUnlockMethodCache;
+ 
+     @Inject
+     public CellularTile(QSHost host, NetworkController networkController,
+@@ -76,10 +74,15 @@ public class CellularTile extends QSTileImpl<SignalState> {
+         mController = networkController;
+         mActivityStarter = activityStarter;
+         mKeyguardMonitor = keyguardMonitor;
+-        mUnlockMethodCache = UnlockMethodCache.getInstance(mHost.getContext());
+         mDataController = mController.getMobileDataController();
+         mDetailAdapter = new CellularDetailAdapter();
+         mController.observe(getLifecycle(), mSignalCallback);
++        mKeyguardMonitor.observe(getLifecycle(), new KeyguardMonitor.Callback() {
++            @Override
++            public void onKeyguardShowingChanged() {
++                refreshState();
++            }
++        });
+     }
+ 
+     @Override
+@@ -106,16 +109,27 @@ public class CellularTile extends QSTileImpl<SignalState> {
+         return getCellularSettingIntent();
+     }
+ 
++    private void handleClickInner() {
++        if (mDataController.isMobileDataEnabled()) {
++            maybeShowDisableDialog();
++        } else {
++            mDataController.setMobileDataEnabled(true);
++        }
++    }
++
+     @Override
+     protected void handleClick() {
+         if (getState().state == Tile.STATE_UNAVAILABLE) {
+             return;
+         }
+-        if (mDataController.isMobileDataEnabled()) {
+-            maybeShowDisableDialog();
+-        } else {
+-            mDataController.setMobileDataEnabled(true);
++        if (mKeyguardMonitor.isSecure() && mKeyguardMonitor.isShowing()) {
++            mActivityStarter.postQSRunnableDismissingKeyguard(() -> {
++                mHost.openPanels();
++                handleClickInner();
++            });
++            return;
+         }
++        handleClickInner();
+     }
+ 
+     private void maybeShowDisableDialog() {
+@@ -152,8 +166,9 @@ public class CellularTile extends QSTileImpl<SignalState> {
+             return;
+         }
+         if (mDataController.isMobileDataSupported()) {
+-            if (mKeyguardMonitor.isSecure() && !mUnlockMethodCache.canSkipBouncer()) {
++            if (mKeyguardMonitor.isSecure() && mKeyguardMonitor.isShowing()) {
+                 mActivityStarter.postQSRunnableDismissingKeyguard(() -> {
++                    mHost.openPanels();
+                     showDetail(true);
+                 });
+                 return;
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/tiles/DataSaverTile.java b/packages/SystemUI/src/com/android/systemui/qs/tiles/DataSaverTile.java
+index 29c6a5f9412..b2126aa9820 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/tiles/DataSaverTile.java
++++ b/packages/SystemUI/src/com/android/systemui/qs/tiles/DataSaverTile.java
+@@ -21,6 +21,7 @@ import android.service.quicksettings.Tile;
+ import android.widget.Switch;
+ 
+ import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
++import com.android.systemui.Dependency;
+ import com.android.systemui.Prefs;
+ import com.android.systemui.R;
+ import com.android.systemui.plugins.qs.QSTile.BooleanState;
+@@ -29,19 +30,24 @@ import com.android.systemui.qs.tileimpl.QSTileImpl;
+ import com.android.systemui.statusbar.phone.SystemUIDialog;
+ import com.android.systemui.statusbar.policy.DataSaverController;
+ import com.android.systemui.statusbar.policy.NetworkController;
++import com.android.systemui.plugins.ActivityStarter;
++import com.android.systemui.statusbar.policy.KeyguardMonitor;
+ 
+ import javax.inject.Inject;
+ 
+ public class DataSaverTile extends QSTileImpl<BooleanState> implements
+         DataSaverController.Listener{
+-
+     private final DataSaverController mDataSaverController;
+ 
++    private final KeyguardMonitor mKeyguard;
++    private final KeyguardCallback mKeyguardCallback = new KeyguardCallback();
++
+     @Inject
+     public DataSaverTile(QSHost host, NetworkController networkController) {
+         super(host);
+         mDataSaverController = networkController.getDataSaverController();
+         mDataSaverController.observe(getLifecycle(), this);
++        mKeyguard = Dependency.get(KeyguardMonitor.class);
+     }
+ 
+     @Override
+@@ -51,14 +57,21 @@ public class DataSaverTile extends QSTileImpl<BooleanState> implements
+ 
+     @Override
+     public void handleSetListening(boolean listening) {
++        if (listening) {
++            mDataSaverController.addCallback(this);
++            mKeyguard.addCallback(mKeyguardCallback);
++        } else {
++            mDataSaverController.removeCallback(this);
++            mKeyguard.removeCallback(mKeyguardCallback);
++        }
+     }
+ 
+     @Override
+     public Intent getLongClickIntent() {
+         return new Intent(Settings.ACTION_DATA_SAVER_SETTINGS);
+     }
+-    @Override
+-    protected void handleClick() {
++
++    private void handleClickInner() {
+         if (mState.value
+                 || Prefs.getBoolean(mContext, Prefs.Key.QS_DATA_SAVER_DIALOG_SHOWN, false)) {
+             // Do it right away.
+@@ -79,6 +92,18 @@ public class DataSaverTile extends QSTileImpl<BooleanState> implements
+         dialog.show();
+     }
+ 
++    @Override
++    protected void handleClick() {
++        if (mKeyguard.isSecure() && mKeyguard.isShowing()) {
++            Dependency.get(ActivityStarter.class).postQSRunnableDismissingKeyguard(() -> {
++                mHost.openPanels();
++                handleClickInner();
++            });
++            return;
++        }
++        handleClickInner();
++    }
++
+     private void toggleDataSaver() {
+         mState.value = !mDataSaverController.isDataSaverEnabled();
+         mDataSaverController.setDataSaverEnabled(mState.value);
+@@ -120,4 +145,11 @@ public class DataSaverTile extends QSTileImpl<BooleanState> implements
+     public void onDataSaverChanged(boolean isDataSaving) {
+         refreshState(isDataSaving);
+     }
++
++    private final class KeyguardCallback implements KeyguardMonitor.Callback {
++        @Override
++        public void onKeyguardShowingChanged() {
++            refreshState();
++        }
++    }
+ }
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/tiles/HotspotTile.java b/packages/SystemUI/src/com/android/systemui/qs/tiles/HotspotTile.java
+index 001e09406e3..9df915c4a17 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/tiles/HotspotTile.java
++++ b/packages/SystemUI/src/com/android/systemui/qs/tiles/HotspotTile.java
+@@ -24,12 +24,15 @@ import android.service.quicksettings.Tile;
+ import android.widget.Switch;
+ 
+ import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
++import com.android.systemui.Dependency;
+ import com.android.systemui.R;
+ import com.android.systemui.plugins.qs.QSTile.BooleanState;
+ import com.android.systemui.qs.QSHost;
+ import com.android.systemui.qs.tileimpl.QSTileImpl;
+ import com.android.systemui.statusbar.policy.DataSaverController;
+ import com.android.systemui.statusbar.policy.HotspotController;
++import com.android.systemui.plugins.ActivityStarter;
++import com.android.systemui.statusbar.policy.KeyguardMonitor;
+ 
+ import javax.inject.Inject;
+ 
+@@ -46,6 +49,9 @@ public class HotspotTile extends QSTileImpl<BooleanState> {
+     private final HotspotAndDataSaverCallbacks mCallbacks = new HotspotAndDataSaverCallbacks();
+     private boolean mListening;
+ 
++    private final KeyguardMonitor mKeyguard;
++    private final KeyguardCallback mKeyguardCallback = new KeyguardCallback();
++
+     @Inject
+     public HotspotTile(QSHost host, HotspotController hotspotController,
+             DataSaverController dataSaverController) {
+@@ -54,6 +60,7 @@ public class HotspotTile extends QSTileImpl<BooleanState> {
+         mDataSaverController = dataSaverController;
+         mHotspotController.observe(this, mCallbacks);
+         mDataSaverController.observe(this, mCallbacks);
++        mKeyguard = Dependency.get(KeyguardMonitor.class);
+     }
+ 
+     @Override
+@@ -71,7 +78,10 @@ public class HotspotTile extends QSTileImpl<BooleanState> {
+         if (mListening == listening) return;
+         mListening = listening;
+         if (listening) {
++            mKeyguard.addCallback(mKeyguardCallback);
+             refreshState();
++        } else {
++            mKeyguard.removeCallback(mKeyguardCallback);
+         }
+     }
+ 
+@@ -85,8 +95,7 @@ public class HotspotTile extends QSTileImpl<BooleanState> {
+         return new BooleanState();
+     }
+ 
+-    @Override
+-    protected void handleClick() {
++    private void handleClickInner() {
+         final boolean isEnabled = mState.value;
+         if (!isEnabled && mDataSaverController.isDataSaverEnabled()) {
+             return;
+@@ -96,6 +105,18 @@ public class HotspotTile extends QSTileImpl<BooleanState> {
+         mHotspotController.setHotspotEnabled(!isEnabled);
+     }
+ 
++    @Override
++    protected void handleClick() {
++        if (mKeyguard.isSecure() && mKeyguard.isShowing()) {
++            Dependency.get(ActivityStarter.class).postQSRunnableDismissingKeyguard(() -> {
++                mHost.openPanels();
++                handleClickInner();
++            });
++            return;
++        }
++        handleClickInner();
++    }
++
+     @Override
+     public CharSequence getTileLabel() {
+         return mContext.getString(R.string.quick_settings_hotspot_label);
+@@ -220,4 +241,11 @@ public class HotspotTile extends QSTileImpl<BooleanState> {
+                     .append(']').toString();
+         }
+     }
++
++    private final class KeyguardCallback implements KeyguardMonitor.Callback {
++        @Override
++        public void onKeyguardShowingChanged() {
++            refreshState();
++        }
++    }
+ }
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/tiles/NfcTile.java b/packages/SystemUI/src/com/android/systemui/qs/tiles/NfcTile.java
+index 61f5a5898e7..e0a9500a58c 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/tiles/NfcTile.java
++++ b/packages/SystemUI/src/com/android/systemui/qs/tiles/NfcTile.java
+@@ -28,10 +28,13 @@ import android.service.quicksettings.Tile;
+ import android.widget.Switch;
+ 
+ import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
++import com.android.systemui.Dependency;
+ import com.android.systemui.R;
+ import com.android.systemui.plugins.qs.QSTile.BooleanState;
+ import com.android.systemui.qs.QSHost;
+ import com.android.systemui.qs.tileimpl.QSTileImpl;
++import com.android.systemui.plugins.ActivityStarter;
++import com.android.systemui.statusbar.policy.KeyguardMonitor;
+ 
+ import javax.inject.Inject;
+ 
+@@ -44,9 +47,13 @@ public class NfcTile extends QSTileImpl<BooleanState> {
+ 
+     private boolean mListening;
+ 
++    private final KeyguardMonitor mKeyguard;
++    private final KeyguardCallback mKeyguardCallback = new KeyguardCallback();
++
+     @Inject
+     public NfcTile(QSHost host) {
+         super(host);
++        mKeyguard = Dependency.get(KeyguardMonitor.class);
+     }
+ 
+     @Override
+@@ -61,8 +68,10 @@ public class NfcTile extends QSTileImpl<BooleanState> {
+         if (mListening) {
+             mContext.registerReceiver(mNfcReceiver,
+                     new IntentFilter(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED));
++            mKeyguard.addCallback(mKeyguardCallback);
+         } else {
+             mContext.unregisterReceiver(mNfcReceiver);
++            mKeyguard.removeCallback(mKeyguardCallback);
+         }
+     }
+ 
+@@ -80,8 +89,7 @@ public class NfcTile extends QSTileImpl<BooleanState> {
+         return new Intent(Settings.ACTION_NFC_SETTINGS);
+     }
+ 
+-    @Override
+-    protected void handleClick() {
++    private void handleClickInner() {
+         if (getAdapter() == null) {
+             return;
+         }
+@@ -92,6 +100,18 @@ public class NfcTile extends QSTileImpl<BooleanState> {
+         }
+     }
+ 
++    @Override
++    protected void handleClick() {
++        if (mKeyguard.isSecure() && mKeyguard.isShowing()) {
++            Dependency.get(ActivityStarter.class).postQSRunnableDismissingKeyguard(() -> {
++                mHost.openPanels();
++                handleClickInner();
++            });
++            return;
++        }
++        handleClickInner();
++    }
++
+     @Override
+     protected void handleSecondaryClick() {
+         handleClick();
+@@ -145,4 +165,11 @@ public class NfcTile extends QSTileImpl<BooleanState> {
+             refreshState();
+         }
+     };
++
++    private final class KeyguardCallback implements KeyguardMonitor.Callback {
++        @Override
++        public void onKeyguardShowingChanged() {
++            refreshState();
++        }
++    }
+ }
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/tiles/WifiTile.java b/packages/SystemUI/src/com/android/systemui/qs/tiles/WifiTile.java
+index 0e7362c3d08..a150995c95e 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/tiles/WifiTile.java
++++ b/packages/SystemUI/src/com/android/systemui/qs/tiles/WifiTile.java
+@@ -31,6 +31,7 @@ import android.widget.Switch;
+ import com.android.internal.logging.MetricsLogger;
+ import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
+ import com.android.settingslib.wifi.AccessPoint;
++import com.android.systemui.Dependency;
+ import com.android.systemui.R;
+ import com.android.systemui.plugins.ActivityStarter;
+ import com.android.systemui.plugins.qs.DetailAdapter;
+@@ -43,6 +44,7 @@ import com.android.systemui.qs.QSDetailItems.Item;
+ import com.android.systemui.qs.QSHost;
+ import com.android.systemui.qs.tileimpl.QSIconViewImpl;
+ import com.android.systemui.qs.tileimpl.QSTileImpl;
++import com.android.systemui.statusbar.policy.KeyguardMonitor;
+ import com.android.systemui.statusbar.policy.NetworkController;
+ import com.android.systemui.statusbar.policy.NetworkController.AccessPointController;
+ import com.android.systemui.statusbar.policy.NetworkController.IconState;
+@@ -66,11 +68,15 @@ public class WifiTile extends QSTileImpl<SignalState> {
+     private final ActivityStarter mActivityStarter;
+     private boolean mExpectDisabled;
+ 
++    private final KeyguardMonitor mKeyguard;
++    private final KeyguardCallback mKeyguardCallback = new KeyguardCallback();
++
+     @Inject
+     public WifiTile(QSHost host, NetworkController networkController,
+             ActivityStarter activityStarter) {
+         super(host);
+         mController = networkController;
++        mKeyguard = Dependency.get(KeyguardMonitor.class);
+         mWifiController = mController.getAccessPointController();
+         mDetailAdapter = (WifiDetailAdapter) createDetailAdapter();
+         mActivityStarter = activityStarter;
+@@ -84,6 +90,13 @@ public class WifiTile extends QSTileImpl<SignalState> {
+ 
+     @Override
+     public void handleSetListening(boolean listening) {
++        if (listening) {
++            mController.addCallback(mSignalCallback);
++            mKeyguard.addCallback(mKeyguardCallback);
++        } else {
++            mController.removeCallback(mSignalCallback);
++            mKeyguard.removeCallback(mKeyguardCallback);
++        }
+     }
+ 
+     @Override
+@@ -115,8 +128,7 @@ public class WifiTile extends QSTileImpl<SignalState> {
+         return WIFI_SETTINGS;
+     }
+ 
+-    @Override
+-    protected void handleClick() {
++    private void handleClickInner() {
+         // Secondary clicks are header clicks, just toggle.
+         mState.copyTo(mStateBeforeClick);
+         boolean wifiEnabled = mState.value;
+@@ -134,6 +146,18 @@ public class WifiTile extends QSTileImpl<SignalState> {
+         }
+     }
+ 
++    @Override
++    protected void handleClick() {
++        if (mKeyguard.isSecure() && mKeyguard.isShowing()) {
++            Dependency.get(ActivityStarter.class).postQSRunnableDismissingKeyguard(() -> {
++                mHost.openPanels();
++                handleClickInner();
++            });
++            return;
++        }
++        handleClickInner();
++    }
++
+     @Override
+     protected void handleSecondaryClick() {
+         if (!mWifiController.canConfigWifi()) {
+@@ -141,6 +165,13 @@ public class WifiTile extends QSTileImpl<SignalState> {
+                     new Intent(Settings.ACTION_WIFI_SETTINGS), 0);
+             return;
+         }
++        if (mKeyguard.isSecure() && mKeyguard.isShowing()) {
++            Dependency.get(ActivityStarter.class).postQSRunnableDismissingKeyguard(() -> {
++                mHost.openPanels();
++                showDetail(true);
++            });
++            return;
++        }
+         showDetail(true);
+         if (!mState.value) {
+             mController.setWifiEnabled(true);
+@@ -446,4 +477,11 @@ public class WifiTile extends QSTileImpl<SignalState> {
+             mItems.setItems(items);
+         }
+     }
++
++    private final class KeyguardCallback implements KeyguardMonitor.Callback {
++        @Override
++        public void onKeyguardShowingChanged() {
++            refreshState();
++        }
++    }
+ }
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/tiles/WorkModeTile.java b/packages/SystemUI/src/com/android/systemui/qs/tiles/WorkModeTile.java
+index 7853dc388bc..f12845dec89 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/tiles/WorkModeTile.java
++++ b/packages/SystemUI/src/com/android/systemui/qs/tiles/WorkModeTile.java
+@@ -22,11 +22,14 @@ import android.service.quicksettings.Tile;
+ import android.widget.Switch;
+ 
+ import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
++import com.android.systemui.Dependency;
+ import com.android.systemui.R;
+ import com.android.systemui.plugins.qs.QSTile.BooleanState;
+ import com.android.systemui.qs.QSHost;
+ import com.android.systemui.qs.tileimpl.QSTileImpl;
+ import com.android.systemui.statusbar.phone.ManagedProfileController;
++import com.android.systemui.plugins.ActivityStarter;
++import com.android.systemui.statusbar.policy.KeyguardMonitor;
+ 
+ import javax.inject.Inject;
+ 
+@@ -34,6 +37,8 @@ import javax.inject.Inject;
+ public class WorkModeTile extends QSTileImpl<BooleanState> implements
+         ManagedProfileController.Callback {
+     private final Icon mIcon = ResourceIcon.get(R.drawable.stat_sys_managed_profile_status);
++    private final KeyguardMonitor mKeyguard;
++    private final KeyguardCallback mKeyguardCallback = new KeyguardCallback();
+ 
+     private final ManagedProfileController mProfileController;
+ 
+@@ -42,6 +47,7 @@ public class WorkModeTile extends QSTileImpl<BooleanState> implements
+         super(host);
+         mProfileController = managedProfileController;
+         mProfileController.observe(getLifecycle(), this);
++        mKeyguard = Dependency.get(KeyguardMonitor.class);
+     }
+ 
+     @Override
+@@ -51,6 +57,11 @@ public class WorkModeTile extends QSTileImpl<BooleanState> implements
+ 
+     @Override
+     public void handleSetListening(boolean listening) {
++        if (listening) {
++            mKeyguard.addCallback(mKeyguardCallback);
++        } else {
++            mKeyguard.removeCallback(mKeyguardCallback);
++        }
+     }
+ 
+     @Override
+@@ -60,6 +71,13 @@ public class WorkModeTile extends QSTileImpl<BooleanState> implements
+ 
+     @Override
+     public void handleClick() {
++        if (mKeyguard.isSecure() && mKeyguard.isShowing()) {
++            Dependency.get(ActivityStarter.class).postQSRunnableDismissingKeyguard(() -> {
++                mHost.openPanels();
++                mProfileController.setWorkModeEnabled(!mState.value);
++            });
++            return;
++        }
+         mProfileController.setWorkModeEnabled(!mState.value);
+     }
+ 
+@@ -128,4 +146,11 @@ public class WorkModeTile extends QSTileImpl<BooleanState> implements
+             return mContext.getString(R.string.accessibility_quick_settings_work_mode_changed_off);
+         }
+     }
++
++    private final class KeyguardCallback implements KeyguardMonitor.Callback {
++        @Override
++        public void onKeyguardShowingChanged() {
++            refreshState();
++        }
++    }
+ }

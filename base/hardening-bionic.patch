@@ -1,0 +1,572 @@
+# PWD: bionic
+#
+# Bionic hardening from GrapheneOS, via lin17-microg:
+# - threads: guard pages between stack, TLS and pthread_internal_t, and a random gap above the stack
+# - the linker's copy of the stack canary is read-only at runtime (libc.so's own copy is not), and
+#   its first byte is zero on 64-bit
+# - pthread_atfork and at_quick_exit handlers live in read-only memory, thread-local destructors
+#   are XOR-mangled
+# - brk/sbrk always fail, smaller out-of-bounds and junk-fill fixes
+# Left out: hardened_malloc, blocking getrandom, 8 MB thread stacks.
+
+diff --git a/libc/bionic/__cxa_thread_atexit_impl.cpp b/libc/bionic/__cxa_thread_atexit_impl.cpp
+index 99077c101..74608513e 100644
+--- a/libc/bionic/__cxa_thread_atexit_impl.cpp
++++ b/libc/bionic/__cxa_thread_atexit_impl.cpp
+@@ -13,15 +13,17 @@
+  * See the License for the specific language governing permissions and
+  * limitations under the License.
+  */
++#include <stdint.h>
+ #include <sys/cdefs.h>
+ 
+ #include <private/bionic_defs.h>
++#include <private/bionic_globals.h>
+ 
+ #include "pthread_internal.h"
+ 
+ class thread_local_dtor {
+  public:
+-  void (*func) (void *);
++  uintptr_t func;
+   void *arg;
+   void *dso_handle; // unused...
+   thread_local_dtor* next;
+@@ -35,7 +37,7 @@ __BIONIC_WEAK_FOR_NATIVE_BRIDGE
+ int __cxa_thread_atexit_impl(void (*func) (void *), void *arg, void *dso_handle) {
+   thread_local_dtor* dtor = new thread_local_dtor();
+ 
+-  dtor->func = func;
++  dtor->func = __libc_globals->dtor_cookie ^ reinterpret_cast<uintptr_t>(func);
+   dtor->arg = arg;
+   dtor->dso_handle = dso_handle;
+ 
+@@ -54,7 +56,7 @@ extern "C" __LIBC_HIDDEN__ void __cxa_thread_finalize() {
+     thread_local_dtor* current = thread->thread_local_dtors;
+     thread->thread_local_dtors = current->next;
+ 
+-    current->func(current->arg);
++    (reinterpret_cast<void (*)(void*)>(__libc_globals->dtor_cookie ^ current->func))(current->arg);
+     if (__loader_remove_thread_local_dtor != nullptr) {
+       __loader_remove_thread_local_dtor(current->dso_handle);
+     }
+diff --git a/libc/bionic/__libc_init_main_thread.cpp b/libc/bionic/__libc_init_main_thread.cpp
+index 4984e38a1..f5128de9e 100644
+--- a/libc/bionic/__libc_init_main_thread.cpp
++++ b/libc/bionic/__libc_init_main_thread.cpp
+@@ -28,6 +28,9 @@
+ 
+ #include "libc_init_common.h"
+ 
++#include <limits.h>
++#include <sys/mman.h>
++
+ #include <async_safe/log.h>
+ 
+ #include "private/KernelArgumentBlock.h"
+@@ -35,17 +38,23 @@
+ #include "private/bionic_defs.h"
+ #include "private/bionic_elf_tls.h"
+ #include "private/bionic_globals.h"
+-#include "private/bionic_ssp.h"
+ #include "pthread_internal.h"
+ 
+ extern "C" pid_t __getpid();
+ extern "C" int __set_tid_address(int* tid_address);
+ 
+ // Declared in "private/bionic_ssp.h".
+-uintptr_t __stack_chk_guard = 0;
++__attribute__((aligned(PAGE_SIZE)))
++uintptr_t __stack_chk_guard[PAGE_SIZE / sizeof(uintptr_t)] = {0};
+ 
+ static pthread_internal_t main_thread;
+ 
++#if __LP64__
++static const uintptr_t canary_mask = __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ ?
++  0xffffffffffffff00UL :
++  0x00ffffffffffffffUL;
++#endif
++
+ // Setup for the main thread. For dynamic executables, this is called by the
+ // linker _before_ libc is mapped in memory. This means that all writes to
+ // globals from this function will apply to linker-private copies and will not
+@@ -101,7 +110,14 @@ extern "C" void __libc_init_main_thread_late() {
+   // The TLS stack guard is set from the global, so ensure that we've initialized the global
+   // before we initialize the TLS. Dynamic executables will initialize their copy of the global
+   // stack protector from the one in the main thread's TLS.
+-  __libc_safe_arc4random_buf(&__stack_chk_guard, sizeof(__stack_chk_guard));
++  __libc_safe_arc4random_buf(&__stack_chk_guard[0], sizeof(__stack_chk_guard[0]));
++#if __LP64__
++  // Sacrifice 8 bits of entropy on 64-bit to mitigate non-terminated C string overflows
++  __stack_chk_guard[0] &= canary_mask;
++#endif
++  if (mprotect(__stack_chk_guard, sizeof(__stack_chk_guard), PROT_READ) == -1) {
++    async_safe_fatal("mprotect __stack_chk_guard: %s", strerror(errno));
++  }
+   __init_tcb_stack_guard(__get_bionic_tcb());
+ 
+   __init_thread(&main_thread);
+diff --git a/libc/bionic/bionic_systrace.cpp b/libc/bionic/bionic_systrace.cpp
+index 6182ed801..ccb15a995 100644
+--- a/libc/bionic/bionic_systrace.cpp
++++ b/libc/bionic/bionic_systrace.cpp
+@@ -26,8 +26,6 @@
+ 
+ #include <cutils/trace.h> // For ATRACE_TAG_BIONIC.
+ 
+-#define WRITE_OFFSET   32
+-
+ static Lock g_lock;
+ static CachedProperty g_debug_atrace_tags_enableflags("debug.atrace.tags.enableflags");
+ static uint64_t g_tags;
+@@ -61,15 +59,9 @@ void bionic_trace_begin(const char* message) {
+     return;
+   }
+ 
+-  // If bionic tracing has been enabled, then write the message to the
+-  // kernel trace_marker.
+-  int length = strlen(message);
+-  char buf[length + WRITE_OFFSET];
+-  size_t len = snprintf(buf, length + WRITE_OFFSET, "B|%d|%s", getpid(), message);
+-
+   // Tracing may stop just after checking property and before writing the message.
+   // So the write is acceptable to fail. See b/20666100.
+-  TEMP_FAILURE_RETRY(write(trace_marker_fd, buf, len));
++  dprintf(trace_marker_fd, "B|%d|%s", getpid(), message);
+ }
+ 
+ void bionic_trace_end() {
+diff --git a/libc/bionic/brk.cpp b/libc/bionic/brk.cpp
+index 566c33a7a..ef9305513 100644
+--- a/libc/bionic/brk.cpp
++++ b/libc/bionic/brk.cpp
+@@ -29,48 +29,16 @@
+ #include <errno.h>
+ #include <unistd.h>
+ 
+-#if defined(__LP64__)
+-static void* __bionic_brk;
+-#else
+-void* __bionic_brk; // Accidentally exported by the NDK.
++#if !defined(__LP64__)
++void* __bionic_brk = reinterpret_cast<void*>(-1); // Accidentally exported by the NDK.
+ #endif
+ 
+-extern "C" void* __brk(void* __addr);
+-
+-int brk(void* end_data) {
+-  __bionic_brk = __brk(end_data);
+-  if (__bionic_brk < end_data) {
+-    errno = ENOMEM;
+-    return -1;
+-  }
+-  return 0;
++int brk(void*) {
++  errno = ENOMEM;
++  return -1;
+ }
+ 
+-void* sbrk(ptrdiff_t increment) {
+-  // Initialize __bionic_brk if necessary.
+-  if (__bionic_brk == nullptr) {
+-    __bionic_brk = __brk(nullptr);
+-  }
+-
+-  // Don't ask the kernel if we already know the answer.
+-  if (increment == 0) {
+-    return __bionic_brk;
+-  }
+-
+-  // Avoid overflow.
+-  uintptr_t old_brk = reinterpret_cast<uintptr_t>(__bionic_brk);
+-  if ((increment > 0 && static_cast<uintptr_t>(increment) > (UINTPTR_MAX - old_brk)) ||
+-      (increment < 0 && static_cast<uintptr_t>(-increment) > old_brk)) {
+-    errno = ENOMEM;
+-    return reinterpret_cast<void*>(-1);
+-  }
+-
+-  void* desired_brk = reinterpret_cast<void*>(old_brk + increment);
+-  __bionic_brk = __brk(desired_brk);
+-  if (__bionic_brk < desired_brk) {
+-    errno = ENOMEM;
+-    return reinterpret_cast<void*>(-1);
+-  }
+-
+-  return reinterpret_cast<void*>(old_brk);
++void* sbrk(ptrdiff_t) {
++  errno = ENOMEM;
++  return reinterpret_cast<void*>(-1);
+ }
+diff --git a/libc/bionic/libc_init_common.cpp b/libc/bionic/libc_init_common.cpp
+index b229cda2f..e928c02f1 100644
+--- a/libc/bionic/libc_init_common.cpp
++++ b/libc/bionic/libc_init_common.cpp
+@@ -44,6 +44,7 @@
+ #include <async_safe/log.h>
+ 
+ #include "private/WriteProtected.h"
++#include "private/bionic_arc4random.h"
+ #include "private/bionic_defs.h"
+ #include "private/bionic_globals.h"
+ #include "private/bionic_tls.h"
+@@ -65,6 +66,7 @@ void __libc_init_globals() {
+   __libc_globals.mutate([](libc_globals* globals) {
+     __libc_init_vdso(globals);
+     __libc_init_setjmp_cookie(globals);
++    arc4random_buf(&globals->dtor_cookie, sizeof(globals->dtor_cookie));
+   });
+ }
+ 
+diff --git a/libc/bionic/pthread_atfork.cpp b/libc/bionic/pthread_atfork.cpp
+index fb12a3ba7..d11dab84a 100644
+--- a/libc/bionic/pthread_atfork.cpp
++++ b/libc/bionic/pthread_atfork.cpp
+@@ -29,6 +29,9 @@
+ #include <errno.h>
+ #include <pthread.h>
+ #include <stdlib.h>
++#include <sys/mman.h>
++#include <sys/prctl.h>
++#include <unistd.h>
+ 
+ #include "private/bionic_macros.h"
+ 
+@@ -43,6 +46,9 @@ struct atfork_t {
+   void* dso_handle;
+ };
+ 
++static atfork_t* pool;
++static atfork_t* page_list;
++
+ class atfork_list_t {
+  public:
+   constexpr atfork_list_t() : first_(nullptr), last_(nullptr) {}
+@@ -101,7 +107,8 @@ class atfork_list_t {
+       last_ = entry->prev;
+     }
+ 
+-    free(entry);
++    entry->next = pool;
++    pool = entry;
+   }
+ 
+   atfork_t* first_;
+@@ -154,20 +161,54 @@ void __bionic_atfork_run_parent() {
+ // __register_atfork is the name used by glibc
+ extern "C" int __register_atfork(void (*prepare)(void), void (*parent)(void),
+                                  void(*child)(void), void* dso) {
+-  atfork_t* entry = reinterpret_cast<atfork_t*>(malloc(sizeof(atfork_t)));
+-  if (entry == nullptr) {
+-    return ENOMEM;
++  size_t page_size = getpagesize();
++
++  pthread_mutex_lock(&g_atfork_list_mutex);
++
++  for (atfork_t* page_it = page_list; page_it; page_it = page_it->next) {
++    mprotect(page_it, page_size, PROT_READ|PROT_WRITE);
++  }
++
++  if (!pool) {
++    char* page = static_cast<char*>(mmap(NULL, page_size, PROT_READ|PROT_WRITE,
++                                         MAP_ANONYMOUS|MAP_PRIVATE, -1, 0));
++    if (page == MAP_FAILED) {
++      for (atfork_t* page_it = page_list; page_it; page_it = page_it->next) {
++        mprotect(page_it, page_size, PROT_READ);
++      }
++
++      pthread_mutex_unlock(&g_atfork_list_mutex);
++      return ENOMEM;
++    }
++
++    prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, page, page_size,
++      "atfork handlers");
++
++    for (char* it = page + sizeof(atfork_t); it < page + page_size - sizeof(atfork_t); it += sizeof(atfork_t)) {
++      atfork_t* node = reinterpret_cast<atfork_t*>(it);
++      node->next = pool;
++      pool = node;
++    }
++
++    atfork_t* page_node = reinterpret_cast<atfork_t*>(page);
++    page_node->next = page_list;
++    page_list = page_node;
+   }
+ 
++  atfork_t* entry = pool;
++  pool = entry->next;
++
+   entry->prepare = prepare;
+   entry->parent = parent;
+   entry->child = child;
+   entry->dso_handle = dso;
+ 
+-  pthread_mutex_lock(&g_atfork_list_mutex);
+-
+   g_atfork_list.push_back(entry);
+ 
++  for (atfork_t* page_it = page_list; page_it; page_it = page_it->next) {
++    mprotect(page_it, page_size, PROT_READ);
++  }
++
+   pthread_mutex_unlock(&g_atfork_list_mutex);
+ 
+   return 0;
+@@ -175,8 +216,20 @@ extern "C" int __register_atfork(void (*prepare)(void), void (*parent)(void),
+ 
+ extern "C" __LIBC_HIDDEN__ void __unregister_atfork(void* dso) {
+   pthread_mutex_lock(&g_atfork_list_mutex);
++
++  size_t page_size = getpagesize();
++
++  for (atfork_t* page_it = page_list; page_it; page_it = page_it->next) {
++    mprotect(page_it, page_size, PROT_READ|PROT_WRITE);
++  }
++
+   g_atfork_list.remove_if([&](const atfork_t* entry) {
+     return entry->dso_handle == dso;
+   });
++
++  for (atfork_t* page_it = page_list; page_it; page_it = page_it->next) {
++    mprotect(page_it, page_size, PROT_READ);
++  }
++
+   pthread_mutex_unlock(&g_atfork_list_mutex);
+ }
+diff --git a/libc/bionic/pthread_attr.cpp b/libc/bionic/pthread_attr.cpp
+index 3c4b169ee..a27201706 100644
+--- a/libc/bionic/pthread_attr.cpp
++++ b/libc/bionic/pthread_attr.cpp
+@@ -53,7 +53,7 @@ int pthread_attr_init(pthread_attr_t* attr) {
+ 
+ __BIONIC_WEAK_FOR_NATIVE_BRIDGE
+ int pthread_attr_destroy(pthread_attr_t* attr) {
+-  memset(attr, 0x42, sizeof(pthread_attr_t));
++  memset(attr, 0xdf, sizeof(pthread_attr_t));
+   return 0;
+ }
+ 
+diff --git a/libc/bionic/pthread_create.cpp b/libc/bionic/pthread_create.cpp
+index 4cf14ad72..c2b61a217 100644
+--- a/libc/bionic/pthread_create.cpp
++++ b/libc/bionic/pthread_create.cpp
+@@ -29,6 +29,7 @@
+ #include <pthread.h>
+ 
+ #include <errno.h>
++#include <stdlib.h>
+ #include <string.h>
+ #include <sys/mman.h>
+ #include <sys/prctl.h>
+@@ -218,9 +219,25 @@ int __init_thread(pthread_internal_t* thread) {
+ ThreadMapping __allocate_thread_mapping(size_t stack_size, size_t stack_guard_size) {
+   const StaticTlsLayout& layout = __libc_shared_globals()->static_tls_layout;
+ 
+-  // Allocate in order: stack guard, stack, static TLS, guard page.
++  // round up if the given stack size is not in multiples of PAGE_SIZE
++  stack_size = __BIONIC_ALIGN(stack_size, PAGE_SIZE);
++  size_t thread_page_size = __BIONIC_ALIGN(sizeof(pthread_internal_t), PAGE_SIZE);
++
++  // Place a randomly sized gap above the stack, up to 10% as large as the stack
++  // on 32-bit and 50% on 64-bit where virtual memory is plentiful.
++#if __LP64__
++  size_t max_gap_size = stack_size / 2;
++#else
++  size_t max_gap_size = stack_size / 10;
++#endif
++  // Make sure random stack top guard size are multiples of PAGE_SIZE.
++  size_t gap_size = __BIONIC_ALIGN(arc4random_uniform(max_gap_size), PAGE_SIZE);
++
++  // Allocate in order: stack guard, stack, (random) guard page(s), pthread_internal_t, static TLS, guard page.
+   size_t mmap_size;
+   if (__builtin_add_overflow(stack_size, stack_guard_size, &mmap_size)) return {};
++  if (__builtin_add_overflow(mmap_size, gap_size, &mmap_size)) return {};
++  if (__builtin_add_overflow(mmap_size, thread_page_size, &mmap_size)) return {};
+   if (__builtin_add_overflow(mmap_size, layout.size(), &mmap_size)) return {};
+   if (__builtin_add_overflow(mmap_size, PTHREAD_GUARD_SIZE, &mmap_size)) return {};
+ 
+@@ -229,8 +246,8 @@ ThreadMapping __allocate_thread_mapping(size_t stack_size, size_t stack_guard_si
+   mmap_size = __BIONIC_ALIGN(mmap_size, PAGE_SIZE);
+   if (mmap_size < unaligned_size) return {};
+ 
+-  // Create a new private anonymous map. Make the entire mapping PROT_NONE, then carve out a
+-  // read+write area in the middle.
++  // Create a new private anonymous map. Make the entire mapping PROT_NONE, then carve out
++  // read+write areas for the stack and static TLS
+   const int flags = MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE;
+   char* const space = static_cast<char*>(mmap(nullptr, mmap_size, PROT_NONE, flags, -1, 0));
+   if (space == MAP_FAILED) {
+@@ -240,13 +257,28 @@ ThreadMapping __allocate_thread_mapping(size_t stack_size, size_t stack_guard_si
+                           mmap_size, strerror(errno));
+     return {};
+   }
+-  const size_t writable_size = mmap_size - stack_guard_size - PTHREAD_GUARD_SIZE;
+-  if (mprotect(space + stack_guard_size,
+-               writable_size,
+-               PROT_READ | PROT_WRITE) != 0) {
++
++  // Stack is at the lower end of mapped space, stack guard region is at the lower end of stack.
++  // Make the usable portion of the stack between the guard region and random gap readable and
++  // writable.
++  if (mprotect((space + stack_guard_size), stack_size, PROT_READ | PROT_WRITE) == -1) {
+     async_safe_format_log(ANDROID_LOG_WARN, "libc",
+                           "pthread_create failed: couldn't mprotect R+W %zu-byte thread mapping region: %s",
+-                          writable_size, strerror(errno));
++                          stack_size, strerror(errno));
++    munmap(space, mmap_size);
++    return {};
++  }
++  prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, space, stack_guard_size, "stack guard");
++  char* const stack_top_guard = space + stack_guard_size + stack_size;
++  prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, stack_top_guard, gap_size, "stack top guard");
++
++  char* const thread = space + stack_guard_size + stack_size + gap_size;
++  char* const static_tls_space = thread + thread_page_size;
++
++  if (mprotect(thread, thread_page_size + layout.size(), PROT_READ | PROT_WRITE) != 0) {
++    async_safe_format_log(ANDROID_LOG_WARN, "libc",
++                          "pthread_create failed: couldn't mprotect R+W %zu-byte static TLS mapping region: %s",
++                          layout.size(), strerror(errno));
+     munmap(space, mmap_size);
+     return {};
+   }
+@@ -254,9 +286,12 @@ ThreadMapping __allocate_thread_mapping(size_t stack_size, size_t stack_guard_si
+   ThreadMapping result = {};
+   result.mmap_base = space;
+   result.mmap_size = mmap_size;
+-  result.static_tls = space + mmap_size - PTHREAD_GUARD_SIZE - layout.size();
++  result.static_tls = static_tls_space;
+   result.stack_base = space;
+-  result.stack_top = result.static_tls;
++  // Choose a random base within the first page of the stack. Waste no more
++  // than the space originally wasted by pthread_internal_t for compatibility.
++  result.stack_top = space + stack_guard_size + stack_size - arc4random_uniform(sizeof(pthread_internal_t));
++  result.stack_top = reinterpret_cast<char*>(__BIONIC_ALIGN_DOWN(reinterpret_cast<size_t>(result.stack_top), 16));
+   return result;
+ }
+ 
+@@ -286,13 +321,8 @@ static int __allocate_thread(pthread_attr_t* attr, bionic_tcb** tcbp, void** chi
+     stack_top = static_cast<char*>(attr->stack_base) + attr->stack_size;
+   }
+ 
+-  // Carve out space from the stack for the thread's pthread_internal_t. This
+-  // memory isn't counted in pthread_attr_getstacksize.
+-
+-  // To safely access the pthread_internal_t and thread stack, we need to find a 16-byte aligned boundary.
+-  stack_top = align_down(stack_top - sizeof(pthread_internal_t), 16);
+-
+-  pthread_internal_t* thread = reinterpret_cast<pthread_internal_t*>(stack_top);
++  pthread_internal_t* thread = reinterpret_cast<pthread_internal_t*>(
++      mapping.static_tls - __BIONIC_ALIGN(sizeof(pthread_internal_t), PAGE_SIZE));
+   if (!stack_clean) {
+     // If thread was not allocated by mmap(), it may not have been cleared to zero.
+     // So assume the worst and zero it.
+diff --git a/libc/include/sched.h b/libc/include/sched.h
+index 1f5036677..fc622cbd7 100644
+--- a/libc/include/sched.h
++++ b/libc/include/sched.h
+@@ -71,7 +71,10 @@ int setns(int __fd, int __ns_type) __INTRODUCED_IN(21);
+ #define __CPU_MASK(x)  ((__CPU_BITTYPE)1 << ((x) & (__CPU_BITS - 1)))
+ 
+ typedef struct {
+-  __CPU_BITTYPE  __bits[ CPU_SETSIZE / __CPU_BITS ];
++  union {
++    __CPU_BITTYPE  __bits_minimum[ CPU_SETSIZE / __CPU_BITS ];
++    __CPU_BITTYPE  __bits[0];
++  };
+ } cpu_set_t;
+ 
+ int sched_setaffinity(pid_t __pid, size_t __set_size, const cpu_set_t* __set) __INTRODUCED_IN(12);
+diff --git a/libc/include/sys/cdefs.h b/libc/include/sys/cdefs.h
+index a919a7922..d223f7f87 100644
+--- a/libc/include/sys/cdefs.h
++++ b/libc/include/sys/cdefs.h
+@@ -57,6 +57,7 @@
+ #endif
+ 
+ #define __BIONIC_ALIGN(__value, __alignment) (((__value) + (__alignment)-1) & ~((__alignment)-1))
++#define __BIONIC_ALIGN_DOWN(value, alignment) ((value) & ~((alignment) - 1))
+ 
+ /*
+  * The __CONCAT macro is used to concatenate parts of symbol names, e.g.
+diff --git a/libc/private/bionic_globals.h b/libc/private/bionic_globals.h
+index d73079e33..4c296037b 100644
+--- a/libc/private/bionic_globals.h
++++ b/libc/private/bionic_globals.h
+@@ -43,6 +43,7 @@
+ 
+ struct libc_globals {
+   vdso_entry vdso[VDSO_END];
++  long dtor_cookie;
+   long setjmp_cookie;
+ 
+   // In order to allow a complete switch between dispatch tables without
+diff --git a/libc/upstream-freebsd/lib/libc/stdlib/quick_exit.c b/libc/upstream-freebsd/lib/libc/stdlib/quick_exit.c
+index ef8cdb1b4..63b54e3fb 100644
+--- a/libc/upstream-freebsd/lib/libc/stdlib/quick_exit.c
++++ b/libc/upstream-freebsd/lib/libc/stdlib/quick_exit.c
+@@ -28,6 +28,9 @@
+ 
+ #include <stdlib.h>
+ #include <pthread.h>
++#include <sys/mman.h>
++#include <sys/prctl.h>
++#include <unistd.h>
+ 
+ /**
+  * Linked list of quick exit handlers.  This is simpler than the atexit()
+@@ -39,6 +42,10 @@ struct quick_exit_handler {
+ 	void (*cleanup)(void);
+ };
+ 
++static struct quick_exit_handler *pool_page;
++static struct quick_exit_handler *pool;
++static size_t pool_size;
++
+ /**
+  * Lock protecting the handlers list.
+  */
+@@ -51,16 +58,39 @@ static struct quick_exit_handler *handlers;
+ int
+ at_quick_exit(void (*func)(void))
+ {
++	size_t page_size = getpagesize();
+ 	struct quick_exit_handler *h;
+-	
+-	h = malloc(sizeof(*h));
+ 
+-	if (NULL == h)
+-		return (1);
+-	h->cleanup = func;
+ 	pthread_mutex_lock(&atexit_mutex);
++
++	if (pool_size < sizeof(*h)) {
++		void *ptr = mmap(NULL, page_size, PROT_READ|PROT_WRITE,
++		    MAP_ANONYMOUS|MAP_PRIVATE, -1, 0);
++		if (ptr == MAP_FAILED) {
++			pthread_mutex_unlock(&atexit_mutex);
++			return (1);
++		}
++		prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, ptr, page_size,
++		    "at_quick_exit handlers");
++		pool_page = pool = ptr;
++		pool_size = page_size;
++	} else {
++		if (mprotect(pool_page, page_size, PROT_READ|PROT_WRITE)) {
++			pthread_mutex_unlock(&atexit_mutex);
++			return (1);
++		}
++	}
++
++	h = pool++;
++	pool_size -= sizeof(*h);
++
++	h->cleanup = func;
++
+ 	h->next = handlers;
+ 	handlers = h;
++
++	mprotect(pool_page, page_size, PROT_READ);
++
+ 	pthread_mutex_unlock(&atexit_mutex);
+ 	return (0);
+ }

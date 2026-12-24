@@ -1,0 +1,18 @@
+# PWD: frameworks/opt/net/wifi
+#
+# Read-only JNI method tables, so an attacker can't redirect native methods.
+# From GrapheneOS, via lin17-microg.
+
+diff --git a/service/jni/com_android_server_wifi_WifiNative.cpp b/service/jni/com_android_server_wifi_WifiNative.cpp
+index 262357ac6..90fd2d2cf 100644
+--- a/service/jni/com_android_server_wifi_WifiNative.cpp
++++ b/service/jni/com_android_server_wifi_WifiNative.cpp
+@@ -76,7 +76,7 @@ static jbyteArray android_net_wifi_readKernelLogNative(JNIEnv *env, jclass cls)
+ /*
+  * JNI registration.
+  */
+-static JNINativeMethod gWifiMethods[] = {
++static const JNINativeMethod gWifiMethods[] = {
+     NATIVE_METHOD(android_net_wifi, readKernelLogNative, "()[B"),
+ };
+ 

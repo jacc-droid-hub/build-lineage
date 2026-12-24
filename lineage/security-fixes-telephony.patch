@@ -1,0 +1,518 @@
+# PWD: frameworks/opt/telephony
+#
+# A crafted MMS, SMS or SIM card can no longer crash or restart the phone app, the SIM can't open the
+# browser while the phone is locked, and network codes sent by apps can't control a running call.
+
+diff --git a/src/java/com/android/internal/telephony/GsmCdmaPhone.java b/src/java/com/android/internal/telephony/GsmCdmaPhone.java
+index 06040d623..29e573ce9 100644
+--- a/src/java/com/android/internal/telephony/GsmCdmaPhone.java
++++ b/src/java/com/android/internal/telephony/GsmCdmaPhone.java
+@@ -1322,7 +1322,7 @@ public class GsmCdmaPhone extends Phone {
+ 
+         if (isPhoneTypeGsm()) {
+             // handle in-call MMI first if applicable
+-            if (handleInCallMmiCommands(newDialString)) {
++            if (wrappedCallback == null && handleInCallMmiCommands(newDialString)) {
+                 return null;
+             }
+ 
+diff --git a/src/java/com/android/internal/telephony/InboundSmsHandler.java b/src/java/com/android/internal/telephony/InboundSmsHandler.java
+index 616681a9c..3fd2697cb 100644
+--- a/src/java/com/android/internal/telephony/InboundSmsHandler.java
++++ b/src/java/com/android/internal/telephony/InboundSmsHandler.java
+@@ -477,7 +477,19 @@ public abstract class InboundSmsHandler extends StateMachine {
+                 case EVENT_BROADCAST_SMS:
+                     // if any broadcasts were sent, transition to waiting state
+                     InboundSmsTracker inboundSmsTracker = (InboundSmsTracker) msg.obj;
+-                    if (processMessagePart(inboundSmsTracker)) {
++                    boolean success = false;
++                    if (inboundSmsTracker != null) {
++                        try {
++                            success = processMessagePart(inboundSmsTracker);
++                        } catch (RuntimeException e) {
++                            loge("Exception delivering message part", e);
++                            deleteFromRawTable(inboundSmsTracker.getDeleteWhere(),
++                                    inboundSmsTracker.getDeleteWhereArgs(), MARK_DELETED);
++                        }
++                    } else {
++                        loge("EVENT_BROADCAST_SMS with null inboundSmsTracker");
++                    }
++                    if (success) {
+                         sendMessage(obtainMessage(EVENT_UPDATE_TRACKER, msg.obj));
+                         transitionTo(mWaitingState);
+                     } else {
+diff --git a/src/java/com/android/internal/telephony/SmsUsageMonitor.java b/src/java/com/android/internal/telephony/SmsUsageMonitor.java
+index f3a0550ef..6047dee43 100644
+--- a/src/java/com/android/internal/telephony/SmsUsageMonitor.java
++++ b/src/java/com/android/internal/telephony/SmsUsageMonitor.java
+@@ -383,6 +383,9 @@ public class SmsUsageMonitor {
+      */
+     public int checkDestination(String destAddress, String countryIso) {
+         synchronized (mSettingsObserverHandler) {
++            if (destAddress != null && destAddress.startsWith("+")) {
++                destAddress = destAddress.substring(1);
++            }
+             // always allow emergency numbers
+             if (PhoneNumberUtils.isEmergencyNumber(destAddress, countryIso)) {
+                 if (DBG) Rlog.d(TAG, "isEmergencyNumber");
+diff --git a/src/java/com/android/internal/telephony/WapPushOverSms.java b/src/java/com/android/internal/telephony/WapPushOverSms.java
+index 14942b16b..4b0c9953a 100755
+--- a/src/java/com/android/internal/telephony/WapPushOverSms.java
++++ b/src/java/com/android/internal/telephony/WapPushOverSms.java
+@@ -312,10 +312,10 @@ public class WapPushOverSms implements ServiceConnection {
+             result.intentData = intentData;
+             result.contentTypeParameters = pduDecoder.getContentParameters();
+             result.statusCode = Activity.RESULT_OK;
+-        } catch (ArrayIndexOutOfBoundsException aie) {
++        } catch (RuntimeException e) {
+             // 0-byte WAP PDU or other unexpected WAP PDU contents can easily throw this;
+             // log exception string without stack trace and return false.
+-            Rlog.e(TAG, "ignoring dispatchWapPdu() array index exception: " + aie);
++            Rlog.e(TAG, "ignoring decodeWapPdu() runtime exception: " + e);
+             result.statusCode = Intents.RESULT_SMS_GENERIC_ERROR;
+         }
+         return result;
+diff --git a/src/java/com/android/internal/telephony/cat/CatService.java b/src/java/com/android/internal/telephony/cat/CatService.java
+index 76d2e4acb..b86d02486 100644
+--- a/src/java/com/android/internal/telephony/cat/CatService.java
++++ b/src/java/com/android/internal/telephony/cat/CatService.java
+@@ -159,7 +159,7 @@ public class CatService extends Handler implements AppInterface {
+         mSlotId = slotId;
+ 
+         // Get the RilMessagesDecoder for decoding the messages.
+-        mMsgDecoder = RilMessageDecoder.getInstance(this, fh, slotId);
++        mMsgDecoder = RilMessageDecoder.getInstance(this, fh, context, slotId);
+         if (null == mMsgDecoder) {
+             CatLog.d(this, "Null RilMessageDecoder instance");
+             return;
+diff --git a/src/java/com/android/internal/telephony/cat/CommandParamsFactory.java b/src/java/com/android/internal/telephony/cat/CommandParamsFactory.java
+index bafb8bbee..e8463fbbc 100644
+--- a/src/java/com/android/internal/telephony/cat/CommandParamsFactory.java
++++ b/src/java/com/android/internal/telephony/cat/CommandParamsFactory.java
+@@ -17,6 +17,8 @@
+ package com.android.internal.telephony.cat;
+ 
+ import android.annotation.UnsupportedAppUsage;
++import android.app.KeyguardManager;
++import android.content.Context;
+ import android.graphics.Bitmap;
+ import android.os.Handler;
+ import android.os.Message;
+@@ -87,19 +89,22 @@ class CommandParamsFactory extends Handler {
+     private static final int MAX_GSM7_DEFAULT_CHARS = 239;
+     private static final int MAX_UCS2_CHARS = 118;
+ 
++    private Context mContext;
++
+     static synchronized CommandParamsFactory getInstance(RilMessageDecoder caller,
+-            IccFileHandler fh) {
++            IccFileHandler fh, Context context) {
+         if (sInstance != null) {
+             return sInstance;
+         }
+         if (fh != null) {
+-            return new CommandParamsFactory(caller, fh);
++            return new CommandParamsFactory(caller, fh, context);
+         }
+         return null;
+     }
+ 
+-    private CommandParamsFactory(RilMessageDecoder caller, IccFileHandler fh) {
++    private CommandParamsFactory(RilMessageDecoder caller, IccFileHandler fh, Context context) {
+         mCaller = caller;
++        mContext = context;
+         mIconLoader = IconLoader.getInstance(this, fh);
+     }
+ 
+@@ -792,7 +797,12 @@ class CommandParamsFactory extends Handler {
+      */
+     private boolean processLaunchBrowser(CommandDetails cmdDet,
+             List<ComprehensionTlv> ctlvs) throws ResultException {
+-
++        KeyguardManager keyguardManager = mContext.getSystemService(KeyguardManager.class);
++        if (keyguardManager != null && keyguardManager.isDeviceLocked()) {
++            CatLog.d(this, "The device is locked, cannot launch the Browser");
++            throw new ResultException(ResultCode.LAUNCH_BROWSER_ERROR,
++                    "The device is locked, unable to process the command.");
++        }
+         CatLog.d(this, "process LaunchBrowser");
+ 
+         TextMessage confirmMsg = new TextMessage();
+diff --git a/src/java/com/android/internal/telephony/cat/ResultException.java b/src/java/com/android/internal/telephony/cat/ResultException.java
+index 32acae8d7..459fbcefc 100644
+--- a/src/java/com/android/internal/telephony/cat/ResultException.java
++++ b/src/java/com/android/internal/telephony/cat/ResultException.java
+@@ -33,13 +33,12 @@ public class ResultException extends CatException {
+     public ResultException(ResultCode result) {
+         super();
+ 
+-        // ETSI TS 102 223, 8.12 -- For the general results '20', '21', '26',
++        // ETSI TS 102 223, 8.12 -- For the general results '20', '21',
+         // '38', '39', '3A', '3C', and '3D', it is mandatory for the terminal
+         // to provide a specific cause value as additional information.
+         switch (result) {
+             case TERMINAL_CRNTLY_UNABLE_TO_PROCESS:    // 0x20
+             case NETWORK_CRNTLY_UNABLE_TO_PROCESS:     // 0x21
+-            case LAUNCH_BROWSER_ERROR:                 // 0x26
+             case MULTI_CARDS_CMD_ERROR:                // 0x38
+             case USIM_CALL_CONTROL_PERMANENT:          // 0x39
+             case BIP_ERROR:                            // 0x3a
+diff --git a/src/java/com/android/internal/telephony/cat/RilMessageDecoder.java b/src/java/com/android/internal/telephony/cat/RilMessageDecoder.java
+index 2e41dd4f1..60550e853 100755
+--- a/src/java/com/android/internal/telephony/cat/RilMessageDecoder.java
++++ b/src/java/com/android/internal/telephony/cat/RilMessageDecoder.java
+@@ -17,6 +17,7 @@
+ package com.android.internal.telephony.cat;
+ 
+ import android.annotation.UnsupportedAppUsage;
++import android.content.Context;
+ import android.os.Handler;
+ import android.os.Message;
+ import android.telephony.SubscriptionManager;
+@@ -61,7 +62,7 @@ class RilMessageDecoder extends StateMachine {
+      */
+     @UnsupportedAppUsage
+     public static synchronized RilMessageDecoder getInstance(Handler caller, IccFileHandler fh,
+-            int slotId) {
++            Context context, int slotId) {
+         if (null == mInstance) {
+             mSimCount = TelephonyManager.getDefault().getSimCount();
+             mInstance = new RilMessageDecoder[mSimCount];
+@@ -72,7 +73,7 @@ class RilMessageDecoder extends StateMachine {
+ 
+         if (slotId != SubscriptionManager.INVALID_SIM_SLOT_INDEX && slotId < mSimCount) {
+             if (null == mInstance[slotId]) {
+-                mInstance[slotId] = new RilMessageDecoder(caller, fh);
++                mInstance[slotId] = new RilMessageDecoder(caller, fh, context);
+             }
+         } else {
+             CatLog.d("RilMessageDecoder", "invaild slot id: " + slotId);
+@@ -113,7 +114,7 @@ class RilMessageDecoder extends StateMachine {
+         msg.sendToTarget();
+     }
+ 
+-    private RilMessageDecoder(Handler caller, IccFileHandler fh) {
++    private RilMessageDecoder(Handler caller, IccFileHandler fh, Context context) {
+         super("RilMessageDecoder");
+ 
+         addState(mStateStart);
+@@ -121,7 +122,7 @@ class RilMessageDecoder extends StateMachine {
+         setInitialState(mStateStart);
+ 
+         mCaller = caller;
+-        mCmdParamsFactory = CommandParamsFactory.getInstance(this, fh);
++        mCmdParamsFactory = CommandParamsFactory.getInstance(this, fh, context);
+     }
+ 
+     private RilMessageDecoder() {
+diff --git a/src/java/com/android/internal/telephony/imsphone/ImsPhone.java b/src/java/com/android/internal/telephony/imsphone/ImsPhone.java
+index 138f875dd..e4c5cf22f 100644
+--- a/src/java/com/android/internal/telephony/imsphone/ImsPhone.java
++++ b/src/java/com/android/internal/telephony/imsphone/ImsPhone.java
+@@ -726,7 +726,7 @@ public class ImsPhone extends ImsPhoneBase {
+         String newDialString = PhoneNumberUtils.stripSeparators(dialString);
+ 
+         // handle in-call MMI first if applicable
+-        if (handleInCallMmiCommands(newDialString)) {
++        if (wrappedCallback == null && handleInCallMmiCommands(newDialString)) {
+             return null;
+         }
+ 
+diff --git a/src/java/com/android/internal/telephony/uicc/SIMRecords.java b/src/java/com/android/internal/telephony/uicc/SIMRecords.java
+index 4f5f37068..0cd52c728 100755
+--- a/src/java/com/android/internal/telephony/uicc/SIMRecords.java
++++ b/src/java/com/android/internal/telephony/uicc/SIMRecords.java
+@@ -29,6 +29,7 @@ import android.telephony.SmsMessage;
+ import android.telephony.SubscriptionInfo;
+ import android.text.TextUtils;
+ 
++import com.android.internal.annotations.VisibleForTesting;
+ import com.android.internal.telephony.CommandsInterface;
+ import com.android.internal.telephony.MccTable;
+ import com.android.internal.telephony.SmsConstants;
+@@ -156,11 +157,13 @@ public class SIMRecords extends IccRecords {
+     private static final int EVENT_SET_MBDN_DONE = 20 + SIM_RECORD_EVENT_BASE;
+     private static final int EVENT_SMS_ON_SIM = 21 + SIM_RECORD_EVENT_BASE;
+     private static final int EVENT_GET_SMS_DONE = 22 + SIM_RECORD_EVENT_BASE;
+-    private static final int EVENT_GET_CFF_DONE = 24 + SIM_RECORD_EVENT_BASE;
++    @VisibleForTesting
++    static final int EVENT_GET_CFF_DONE = 24 + SIM_RECORD_EVENT_BASE;
+     private static final int EVENT_SET_CPHS_MAILBOX_DONE = 25 + SIM_RECORD_EVENT_BASE;
+     private static final int EVENT_GET_INFO_CPHS_DONE = 26 + SIM_RECORD_EVENT_BASE;
+     private static final int EVENT_SET_MSISDN_DONE = 30 + SIM_RECORD_EVENT_BASE;
+-    private static final int EVENT_GET_CFIS_DONE = 32 + SIM_RECORD_EVENT_BASE;
++    @VisibleForTesting
++    static final int EVENT_GET_CFIS_DONE = 32 + SIM_RECORD_EVENT_BASE;
+     private static final int EVENT_GET_CSP_CPHS_DONE = 33 + SIM_RECORD_EVENT_BASE;
+     private static final int EVENT_GET_GID1_DONE = 34 + SIM_RECORD_EVENT_BASE;
+     private static final int EVENT_GET_GID2_DONE = 36 + SIM_RECORD_EVENT_BASE;
+@@ -446,7 +449,9 @@ public class SIMRecords extends IccRecords {
+ 
+     // Validate data is not null and not empty.
+     private boolean validEfCfis(byte[] data) {
+-        if (data != null) {
++        if (data != null && data.length >= 16) {
++            // EF_CFIS record size is 16 bytes per TS 51.011 Section 10.3.46.
++            // We must have at least 16 bytes to safely read and write all fields (up to offset 15).
+             if (data[0] < 1 || data[0] > 4) {
+                 // The MSP (Multiple Subscriber Profile) byte should be between
+                 // 1 and 4 according to ETSI TS 131 102 v11.3.0 section 4.2.64.
+@@ -549,7 +554,7 @@ public class SIMRecords extends IccRecords {
+                         + " invalid mEfCfis=" + IccUtils.bytesToHexString(mEfCfis));
+             }
+ 
+-            if (mEfCff != null) {
++            if (mEfCff != null && mEfCff.length > 0) {
+                 if (enable) {
+                     mEfCff[0] = (byte) ((mEfCff[0] & CFF_LINE1_RESET)
+                             | CFF_UNCONDITIONAL_ACTIVE);
+@@ -1395,7 +1400,7 @@ public class SIMRecords extends IccRecords {
+             // Refer TS 51.011 Section 10.3.46 for the content description
+             mCallForwardingStatus = (mEfCfis[1] & 0x01);
+             log("EF_CFIS: callForwardingEnabled=" + mCallForwardingStatus);
+-        } else if (mEfCff != null) {
++        } else if (mEfCff != null && mEfCff.length > 0) {
+             mCallForwardingStatus =
+                     ((mEfCff[0] & CFF_LINE1_MASK) == CFF_UNCONDITIONAL_ACTIVE) ?
+                             CALL_FORWARDING_STATUS_ENABLED : CALL_FORWARDING_STATUS_DISABLED;
+diff --git a/src/java/com/google/android/mms/pdu/PduParser.java b/src/java/com/google/android/mms/pdu/PduParser.java
+index 9fbdb667c..c61cab2d9 100755
+--- a/src/java/com/google/android/mms/pdu/PduParser.java
++++ b/src/java/com/google/android/mms/pdu/PduParser.java
+@@ -52,6 +52,16 @@ public class PduParser {
+      */
+     private static final int THE_FIRST_PART = 0;
+     private static final int THE_LAST_PART = 1;
++    /**
++     * Maximum nesting depth allowed when parsing recursive multipart parts.
++     * Prevents malicious payloads from causing a StackOverflowError.
++     * Value 30 is chosen because real-world MMS nesting depth is typically
++     * less than 5, leaving a safe margin while avoiding stack exhaustions.
++     * Android background thread stacks are limited (256KB-512KB). A recursion
++     * depth of 30 prevents crashes from StackOverflowError.
++     */
++    private static final int MAX_PARSING_DEPTH = 30;
++
+ 
+     /**
+      * The pdu data.
+@@ -833,16 +843,34 @@ public class PduParser {
+      * @return parts in PduBody structure
+      */
+     protected PduBody parseParts(ByteArrayInputStream pduDataStream) {
++        return parseParts(pduDataStream, 0);
++    }
++
++    private PduBody parseParts(ByteArrayInputStream pduDataStream, int depth) {
+         if (pduDataStream == null) {
+             return null;
+         }
++        if (depth > MAX_PARSING_DEPTH) {
++            Log.e(LOG_TAG, "parseParts: recursion depth limit exceeded (depth: " + depth + ")");
++            return null;
++        }
+ 
+         int count = parseUnsignedInt(pduDataStream); // get the number of parts
+         PduBody body = new PduBody();
+ 
+         for (int i = 0 ; i < count ; i++) {
+             int headerLength = parseUnsignedInt(pduDataStream);
++            if (isInvalidLength(headerLength, pduDataStream)) {
++                Log.e(LOG_TAG, "parseParts: Invalid header length: " + headerLength
++                        + " (available: " + pduDataStream.available() + ")");
++                return null;
++            }
+             int dataLength = parseUnsignedInt(pduDataStream);
++            if (isInvalidLength(dataLength, pduDataStream)) {
++                Log.e(LOG_TAG, "parseParts: Invalid data length: " + dataLength
++                        + " (available: " + pduDataStream.available() + ")");
++                return null;
++            }
+             PduPart part = new PduPart();
+             int startPos = pduDataStream.available();
+             if (startPos <= 0) {
+@@ -897,12 +925,24 @@ public class PduParser {
+ 
+             /* get part's data */
+             if (dataLength > 0) {
++                // Ensure the declared data length does not exceed actual available stream bytes.
++                // Prevents OutOfMemoryError allocations or ArrayIndexOutOfBoundsException.
++                if (dataLength > pduDataStream.available()) {
++                    Log.e(LOG_TAG, "parseParts: dataLength " + dataLength
++                            + " exceeds available stream bytes: " + pduDataStream.available());
++                    return null;
++                }
+                 byte[] partData = new byte[dataLength];
+                 String partContentType = new String(part.getContentType());
+                 pduDataStream.read(partData, 0, dataLength);
+                 if (partContentType.equalsIgnoreCase(ContentType.MULTIPART_ALTERNATIVE)) {
+                     // parse "multipart/vnd.wap.multipart.alternative".
+-                    PduBody childBody = parseParts(new ByteArrayInputStream(partData));
++                    PduBody childBody = parseParts(new ByteArrayInputStream(partData), depth + 1);
++                    if (childBody == null || childBody.getPartsNum() == 0) {
++                        Log.e(LOG_TAG, "parseParts: nested multipart alternative "
++                                + "parsing failed or empty");
++                        return null;
++                    }
+                     // take the first part of children.
+                     part = childBody.getPart(0);
+                 } else {
+@@ -952,6 +992,19 @@ public class PduParser {
+         }
+     }
+ 
++    /**
++     * Checks if the given length is invalid for the current input stream.
++     * A length is considered invalid if it is negative or if it exceeds the number of
++     * bytes available in the stream.
++     *
++     * @param length the length to validate
++     * @param pduDataStream the input stream to check availability against
++     * @return {@code true} if the length is invalid, {@code false} otherwise
++     */
++    private static boolean isInvalidLength(int length, ByteArrayInputStream pduDataStream) {
++        return length < 0 || length > pduDataStream.available();
++    }
++
+     /**
+      * Parse unsigned integer.
+      *
+@@ -1320,13 +1373,16 @@ public class PduParser {
+      */
+     protected static int skipWapValue(ByteArrayInputStream pduDataStream, int length) {
+         assert(null != pduDataStream);
+-        byte[] area = new byte[length];
+-        int readLen = pduDataStream.read(area, 0, length);
+-        if (readLen < length) { //The actually read length is lower than the length
++        if (isInvalidLength(length, pduDataStream)) {
++            Log.e(LOG_TAG, "skipWapValue: Invalid length: " + length
++                    + " (available: " + pduDataStream.available() + ")");
+             return -1;
+-        } else {
+-            return readLen;
+         }
++        // Hardening: Use skip() instead of allocating a byte array to avoid unnecessary
++        // memory allocation, preventing potential OutOfMemoryErrors (OOME).
++        // ByteArrayInputStream.skip() is safe and does not allocate.
++        long skipped = pduDataStream.skip(length);
++        return (skipped < length) ? -1 : (int) skipped;
+     }
+ 
+     /**
+@@ -1393,7 +1449,9 @@ public class PduParser {
+ 
+                         if (index < PduContentTypes.contentTypes.length) {
+                             byte[] type = (PduContentTypes.contentTypes[index]).getBytes();
+-                            map.put(PduPart.P_TYPE, type);
++                            if (map != null) {
++                                map.put(PduPart.P_TYPE, type);
++                            }
+                         } else {
+                             //not support this type, ignore it.
+                         }
+@@ -1456,14 +1514,16 @@ public class PduParser {
+                             (END_STRING_FLAG == firstValue)) {
+                         //Text-String (extension-charset)
+                         byte[] charsetStr = parseWapString(pduDataStream, TYPE_TEXT_STRING);
+-                        try {
+-                            int charsetInt = CharacterSets.getMibEnumValue(
+-                                    new String(charsetStr));
+-                            map.put(PduPart.P_CHARSET, charsetInt);
+-                        } catch (UnsupportedEncodingException e) {
+-                            // Not a well-known charset, use "*".
+-                            Log.e(LOG_TAG, Arrays.toString(charsetStr), e);
+-                            map.put(PduPart.P_CHARSET, CharacterSets.ANY_CHARSET);
++                        if (charsetStr != null && map != null) {
++                            try {
++                                int charsetInt = CharacterSets.getMibEnumValue(
++                                        new String(charsetStr));
++                                map.put(PduPart.P_CHARSET, charsetInt);
++                            } catch (UnsupportedEncodingException e) {
++                                // Not a well-known charset, use "*".
++                                Log.e(LOG_TAG, Arrays.toString(charsetStr), e);
++                                map.put(PduPart.P_CHARSET, CharacterSets.ANY_CHARSET);
++                            }
+                         }
+                     } else {
+                         //Well-known-charset
+@@ -1541,6 +1601,11 @@ public class PduParser {
+         if (cur < TEXT_MIN) {
+             int length = parseValueLength(pduDataStream);
+             int startPos = pduDataStream.available();
++            if (length < 0 || length > startPos) {
++                Log.e(LOG_TAG, "parseContentType: Invalid length " + length
++                        + " when available bytes are " + startPos);
++                return (PduContentTypes.contentTypes[0]).getBytes(); //"*/*"
++            }
+             pduDataStream.mark(1);
+             temp = pduDataStream.read();
+             assert(-1 != temp);
+@@ -1576,8 +1641,15 @@ public class PduParser {
+         } else if (cur <= TEXT_MAX) {
+             contentType = parseWapString(pduDataStream, TYPE_TEXT_STRING);
+         } else {
+-            contentType =
+-                (PduContentTypes.contentTypes[parseShortInteger(pduDataStream)]).getBytes();
++            // Parse the content type index from the stream (returns a value 0-127).
++            int index = parseShortInteger(pduDataStream);
++            // Ensure the index is within the bounds of the well-known content types table (0-82).
++            if (index < PduContentTypes.contentTypes.length) {
++                contentType = (PduContentTypes.contentTypes[index]).getBytes();
++            } else {
++                // Fallback to default "*/*" if the index is out of bounds to prevent AIOOBE crash.
++                contentType = (PduContentTypes.contentTypes[0]).getBytes();
++            }
+         }
+ 
+         return contentType;
+@@ -1681,8 +1753,11 @@ public class PduParser {
+                             } else {
+                                 pduDataStream.reset();
+                                 /* Token-text */
+-                                part.setContentDisposition(parseWapString(pduDataStream
+-                                        , TYPE_TEXT_STRING));
++                                byte[] contentDisposition = parseWapString(pduDataStream
++                                        , TYPE_TEXT_STRING);
++                                if (null != contentDisposition) {
++                                    part.setContentDisposition(contentDisposition);
++                                }
+                             }
+ 
+                             /* get filename parameter and skip other parameters */
+@@ -1690,14 +1765,25 @@ public class PduParser {
+                             if (thisStartPos - thisEndPos < len) {
+                                 value = pduDataStream.read();
+                                 if (value == PduPart.P_FILENAME) { //filename is text-string
+-                                    part.setFilename(parseWapString(pduDataStream
+-                                            , TYPE_TEXT_STRING));
++                                    byte[] filename = parseWapString(pduDataStream
++                                            , TYPE_TEXT_STRING);
++                                    if (null != filename) {
++                                        part.setFilename(filename);
++                                    }
+                                 }
+ 
+                                 /* skip other parameters */
+                                 thisEndPos = pduDataStream.available();
+                                 if (thisStartPos - thisEndPos < len) {
+                                     int last = len - (thisStartPos - thisEndPos);
++                                    if (isInvalidLength(last, pduDataStream)) {
++                                        Log.e(LOG_TAG, "parsePartHeaders: Invalid temp length: "
++                                                + last
++                                                + " (available: "
++                                                + pduDataStream.available()
++                                                + ")");
++                                        return false;
++                                    }
+                                     byte[] temp = new byte[last];
+                                     pduDataStream.read(temp, 0, last);
+                                 }
+@@ -1724,7 +1810,7 @@ public class PduParser {
+                 byte[] tempValue = parseWapString(pduDataStream, TYPE_TEXT_STRING);
+ 
+                 // Check the header whether it is "Content-Transfer-Encoding".
+-                if (true ==
++                if (null != tempHeader && null != tempValue &&
+                     PduPart.CONTENT_TRANSFER_ENCODING.equalsIgnoreCase(new String(tempHeader))) {
+                     part.setContentTransferEncoding(tempValue);
+                 }

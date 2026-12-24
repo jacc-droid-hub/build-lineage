@@ -1,0 +1,139 @@
+# PWD: packages/apps/Settings
+#
+# The same switches in the app info page. Needs the other hardening-review-new-apps-* patches.
+
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index 27d5465014..e7987736d1 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -8994,6 +8994,17 @@
+     <!-- Label for showing categories with notifications that override dnd in list [CHAR LIMIT=30] -->
+     <string name="filter_notif_dnd_channels">Categories: Overrides Do Not Disturb</string>
+ 
++    <!-- App info: access that Android has no permission dialog for [CHAR LIMIT=30] -->
++    <string name="app_access_category">Other access</string>
++    <string name="app_access_sensors">Sensors</string>
++    <string name="app_access_sensors_summary">Motion, proximity, light and other sensors. Changing this closes the app.</string>
++    <string name="app_access_boot">Start at boot</string>
++    <string name="app_access_boot_summary">Start by itself when the phone starts</string>
++    <string name="app_access_clipboard">Read clipboard</string>
++    <string name="app_access_clipboard_summary">See text you copied in other apps</string>
++    <string name="app_access_wake_lock">Run with screen off</string>
++    <string name="app_access_wake_lock_summary">Keep working while the phone sleeps, such as for music or downloads</string>
++
+     <!-- Title for advanced application management settings [CHAR LIMIT=30] -->
+     <string name="advanced_apps">Advanced</string>
+ 
+diff --git a/res/xml/app_info_settings.xml b/res/xml/app_info_settings.xml
+index 1d9e236f42..244905a7f2 100644
+--- a/res/xml/app_info_settings.xml
++++ b/res/xml/app_info_settings.xml
+@@ -120,6 +120,12 @@
+         android:title="@string/sms_application_title"
+         android:summary="@string/summary_placeholder" />
+ 
++    <!-- Access that Android has no permission dialog for -->
++    <PreferenceCategory
++        android:key="app_other_access"
++        android:title="@string/app_access_category"
++        settings:controller="com.android.settings.applications.appinfo.AppOtherAccessPreferenceController" />
++
+     <!-- Advanced apps settings -->
+     <PreferenceCategory
+         android:key="advanced_app_info"
+diff --git a/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java b/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java
+index bbbb7113d5..34c102abc0 100644
+--- a/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java
++++ b/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java
+@@ -146,6 +146,7 @@ public class AppInfoDashboardFragment extends DashboardFragment
+         installer.setParentFragment(this);
+         use(AppInstallerPreferenceCategoryController.class).setChildren(Arrays.asList(installer));
+         use(AppNotificationPreferenceController.class).setParentFragment(this);
++        use(AppOtherAccessPreferenceController.class).setParentFragment(this);
+         use(AppOpenByDefaultPreferenceController.class).setParentFragment(this);
+         use(AppPermissionPreferenceController.class).setParentFragment(this);
+         use(AppPermissionPreferenceController.class).setPackageName(packageName);
+diff --git a/src/com/android/settings/applications/appinfo/AppOtherAccessPreferenceController.java b/src/com/android/settings/applications/appinfo/AppOtherAccessPreferenceController.java
+new file mode 100644
+index 0000000000..62fc100c30
+--- /dev/null
++++ b/src/com/android/settings/applications/appinfo/AppOtherAccessPreferenceController.java
+@@ -0,0 +1,78 @@
++package com.android.settings.applications.appinfo;
++
++import android.Manifest;
++import android.app.ActivityManager;
++import android.app.AppOpsManager;
++import android.content.Context;
++import android.content.pm.PackageInfo;
++
++import androidx.preference.Preference;
++import androidx.preference.PreferenceGroup;
++import androidx.preference.SwitchPreference;
++
++import com.android.internal.util.ArrayUtils;
++import com.android.settings.R;
++
++/**
++ * What an installed app can use without Android ever asking the user. New apps start without most
++ * of it, see the review screen in PermissionController.
++ */
++public class AppOtherAccessPreferenceController extends AppInfoPreferenceControllerBase {
++
++    public AppOtherAccessPreferenceController(Context context, String key) {
++        super(context, key);
++    }
++
++    @Override
++    public void updateState(Preference preference) {
++        final PackageInfo pkg = mParent.getPackageInfo();
++        final boolean visible = pkg != null && !pkg.applicationInfo.isSystemApp();
++        preference.setVisible(visible);
++        if (!visible) {
++            return;
++        }
++
++        final PreferenceGroup group = (PreferenceGroup) preference;
++        updateSwitch(group, pkg, AppOpsManager.OP_OTHER_SENSORS, null,
++                R.string.app_access_sensors, R.string.app_access_sensors_summary);
++        updateSwitch(group, pkg, AppOpsManager.OP_BOOT_COMPLETED,
++                Manifest.permission.RECEIVE_BOOT_COMPLETED,
++                R.string.app_access_boot, R.string.app_access_boot_summary);
++        updateSwitch(group, pkg, AppOpsManager.OP_READ_CLIPBOARD, null,
++                R.string.app_access_clipboard, R.string.app_access_clipboard_summary);
++        updateSwitch(group, pkg, AppOpsManager.OP_WAKE_LOCK, Manifest.permission.WAKE_LOCK,
++                R.string.app_access_wake_lock, R.string.app_access_wake_lock_summary);
++    }
++
++    private void updateSwitch(PreferenceGroup group, PackageInfo pkg, int op, String permission,
++            int title, int summary) {
++        if (permission != null && !ArrayUtils.contains(pkg.requestedPermissions, permission)) {
++            return;
++        }
++        final AppOpsManager appOps = mContext.getSystemService(AppOpsManager.class);
++        final int uid = pkg.applicationInfo.uid;
++        final String key = "app_access_" + AppOpsManager.opToName(op);
++
++        SwitchPreference pref = group.findPreference(key);
++        if (pref == null) {
++            pref = new SwitchPreference(group.getContext());
++            pref.setKey(key);
++            pref.setPersistent(false);
++            pref.setTitle(title);
++            pref.setSummary(summary);
++            pref.setOnPreferenceChangeListener((p, newValue) -> {
++                appOps.setUidMode(op, uid, (Boolean) newValue
++                        ? AppOpsManager.MODE_ALLOWED : AppOpsManager.MODE_IGNORED);
++                if (op == AppOpsManager.OP_OTHER_SENSORS) {
++                    // Only checked when an app starts using a sensor
++                    mContext.getSystemService(ActivityManager.class).killUid(uid,
++                            "sensor access changed");
++                }
++                return true;
++            });
++            group.addPreference(pref);
++        }
++        pref.setChecked(appOps.checkOpNoThrow(op, uid, pkg.packageName)
++                == AppOpsManager.MODE_ALLOWED);
++    }
++}

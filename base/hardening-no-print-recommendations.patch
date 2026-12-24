@@ -1,0 +1,17 @@
+# PWD: build/make
+#
+# Don't build PrintRecommendationService, which pops up offers to install proprietary print
+# apps. Printing itself stays. From lin18-microG.
+
+diff --git a/target/product/handheld_system.mk b/target/product/handheld_system.mk
+index e5771cc94..2c58b4a5e 100644
+--- a/target/product/handheld_system.mk
++++ b/target/product/handheld_system.mk
+@@ -58,7 +58,6 @@ PRODUCT_PACKAGES += \
+     MusicFX \
+     OsuLogin \
+     PacProcessor \
+-    PrintRecommendationService \
+     PrintSpooler \
+     ProxyHandler \
+     screenrecord \
