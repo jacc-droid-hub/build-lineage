@@ -1,0 +1,85 @@
+# PWD: frameworks/opt/net/wifi
+#
+# Per-network Wi-Fi option to use a new random MAC address for every connection, as in LineageOS. RR Q made it
+# the default; now the default is one random address per network. Networks saved before keep their setting.
+
+diff --git a/service/java/com/android/server/wifi/ClientModeImpl.java b/service/java/com/android/server/wifi/ClientModeImpl.java
+index befc92fb4..e05e872c8 100644
+--- a/service/java/com/android/server/wifi/ClientModeImpl.java
++++ b/service/java/com/android/server/wifi/ClientModeImpl.java
+@@ -3407,12 +3407,10 @@ public class ClientModeImpl extends StateMachine {
+         String currentMacString = mWifiNative.getMacAddress(mInterfaceName);
+         MacAddress currentMac = currentMacString == null ? null :
+                 MacAddress.fromString(currentMacString);
+-        MacAddress newMac;
+-        if (config.macRandomizationSetting == WifiConfiguration.RANDOMIZATION_PERSISTENT) {
+-            newMac = config.getOrCreateRandomizedMacAddress();
+-        } else {
+-            newMac = MacAddress.createRandomUnicastAddress();
+-        }
++        MacAddress newMac =
++                config.macRandomizationSetting == WifiConfiguration.RANDOMIZATION_ALWAYS
++                ? MacAddress.createRandomUnicastAddress()
++                : config.getOrCreateRandomizedMacAddress();
+         mWifiConfigManager.setNetworkRandomizedMacAddress(config.networkId, newMac);
+         if (!WifiConfiguration.isValidMacAddressForRandomization(newMac)) {
+             Log.wtf(TAG, "Config generated an invalid MAC address");
+@@ -5371,7 +5369,7 @@ public class ClientModeImpl extends StateMachine {
+                     (currentConfig.getIpAssignment() == IpConfiguration.IpAssignment.STATIC);
+             final boolean isUsingMacRandomization =
+                     currentConfig.macRandomizationSetting
+-                            == WifiConfiguration.RANDOMIZATION_PERSISTENT
++                            != WifiConfiguration.RANDOMIZATION_NONE
+                             && isConnectedMacRandomizationEnabled();
+             if (mVerboseLoggingEnabled) {
+                 final String key = currentConfig.configKey();
+diff --git a/service/java/com/android/server/wifi/WifiConfigManager.java b/service/java/com/android/server/wifi/WifiConfigManager.java
+index 829b9b99a..b2974097a 100644
+--- a/service/java/com/android/server/wifi/WifiConfigManager.java
++++ b/service/java/com/android/server/wifi/WifiConfigManager.java
+@@ -1113,13 +1113,7 @@ public class WifiConfigManager {
+                 packageName != null ? packageName : mContext.getPackageManager().getNameForUid(uid);
+         newInternalConfig.creationTime = newInternalConfig.updateTime =
+                 createDebugTimeStampString(mClock.getWallClockMillis());
+-
+-        MacAddress randomizedMac;
+-        if (externalConfig.macRandomizationSetting == WifiConfiguration.RANDOMIZATION_PERSISTENT) {
+-            randomizedMac = getPersistentMacAddress(newInternalConfig);
+-        } else {
+-            randomizedMac = MacAddress.createRandomUnicastAddress();
+-        }
++        MacAddress randomizedMac = getPersistentMacAddress(newInternalConfig);
+         if (randomizedMac != null) {
+             newInternalConfig.setRandomizedMacAddress(randomizedMac);
+         }
+@@ -1219,6 +1213,17 @@ public class WifiConfigManager {
+                     + "NETWORK_SETTINGS or NETWORK_SETUP_WIZARD.");
+             return new NetworkUpdateResult(WifiConfiguration.INVALID_NETWORK_ID);
+         }
++        // Back to one address per network: drop the last throwaway address
++        if (existingInternalConfig != null
++                && existingInternalConfig.macRandomizationSetting
++                == WifiConfiguration.RANDOMIZATION_ALWAYS
++                && newInternalConfig.macRandomizationSetting
++                == WifiConfiguration.RANDOMIZATION_PERSISTENT) {
++            MacAddress persistentMac = getPersistentMacAddress(newInternalConfig);
++            if (persistentMac != null) {
++                newInternalConfig.setRandomizedMacAddress(persistentMac);
++            }
++        }
+ 
+         // Update the keys for saved enterprise networks. For Passpoint, the certificates
+         // and keys are installed at the time the provider is installed. For suggestion enterprise
+diff --git a/service/java/com/android/server/wifi/WifiConfigurationUtil.java b/service/java/com/android/server/wifi/WifiConfigurationUtil.java
+index 466e84011..e616a5ba3 100644
+--- a/service/java/com/android/server/wifi/WifiConfigurationUtil.java
++++ b/service/java/com/android/server/wifi/WifiConfigurationUtil.java
+@@ -248,7 +248,7 @@ public class WifiConfigurationUtil {
+     public static boolean hasMacRandomizationSettingsChanged(WifiConfiguration existingConfig,
+             WifiConfiguration newConfig) {
+         if (existingConfig == null) {
+-            return newConfig.macRandomizationSetting != WifiConfiguration.RANDOMIZATION_ALWAYS;
++            return newConfig.macRandomizationSetting != WifiConfiguration.RANDOMIZATION_PERSISTENT;
+         }
+         return newConfig.macRandomizationSetting != existingConfig.macRandomizationSetting;
+     }

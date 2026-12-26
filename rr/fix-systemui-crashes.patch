@@ -1,9 +1,11 @@
 # PWD: frameworks/base
 #
-# Three SystemUI crashes seen on RR-Q:
+# Four SystemUI crashes seen on RR-Q:
 # - status bar weather: QS_TILES is null until the tiles are first edited (after a data wipe)
 # - tuner upgrade reset RR's own "system:" settings to null; ones with validators reject it
 # - dumpsys: dumpBarTransitions on a navigation bar that is not there (yet)
+# - tuner settings: added from the mobile signal thread while the main thread reads them, which
+#   crashed SystemUI now and then at startup; use collections that are safe for that
 
 diff --git a/packages/SystemUI/src/com/android/systemui/rr/statusbarweather/StatusBarWeather.java b/packages/SystemUI/src/com/android/systemui/rr/statusbarweather/StatusBarWeather.java
 index f6dc2da6901..7268bb742e4 100644
@@ -38,10 +40,82 @@ index 04d2c171b42..ebe02d32bb1 100644
      }
  
 diff --git a/packages/SystemUI/src/com/android/systemui/tuner/TunerServiceImpl.java b/packages/SystemUI/src/com/android/systemui/tuner/TunerServiceImpl.java
-index 5d2170c3f54..a46fecdbce4 100644
+index 5d2170c3f54..e0f0abf93aa 100644
 --- a/packages/SystemUI/src/com/android/systemui/tuner/TunerServiceImpl.java
 +++ b/packages/SystemUI/src/com/android/systemui/tuner/TunerServiceImpl.java
-@@ -400,10 +400,17 @@ public class TunerServiceImpl extends TunerService {
+@@ -31,7 +31,6 @@ import android.os.UserManager;
+ import android.provider.Settings;
+ import android.provider.Settings.Secure;
+ import android.text.TextUtils;
+-import android.util.ArrayMap;
+ import android.util.ArraySet;
+ 
+ import com.android.internal.util.ArrayUtils;
+@@ -51,9 +50,9 @@ import com.android.systemui.volume.VolumeDialogImpl;
+ 
+ import lineageos.providers.LineageSettings;
+ 
+-import java.util.HashMap;
+-import java.util.HashSet;
+ import java.util.Set;
++import java.util.concurrent.ConcurrentHashMap;
++import java.util.concurrent.CopyOnWriteArraySet;
+ 
+ import javax.inject.Inject;
+ import javax.inject.Named;
+@@ -91,12 +90,16 @@ public class TunerServiceImpl extends TunerService {
+     };
+ 
+     private final Observer mObserver = new Observer();
++    // MobileSignalController adds itself from the background thread, so these have to be safe to
++    // use from several threads.
+     // Map of Uris we listen on to their settings keys.
+-    private final ArrayMap<Uri, String> mListeningUris = new ArrayMap<>();
++    private final ConcurrentHashMap<Uri, String> mListeningUris = new ConcurrentHashMap<>();
+     // Map of settings keys to the listener.
+-    private final HashMap<String, Set<Tunable>> mTunableLookup = new HashMap<>();
++    private final ConcurrentHashMap<String, Set<Tunable>> mTunableLookup =
++            new ConcurrentHashMap<>();
+     // Set of all tunables, used for leak detection.
+-    private final HashSet<Tunable> mTunables = LeakDetector.ENABLED ? new HashSet<>() : null;
++    private final Set<Tunable> mTunables =
++            LeakDetector.ENABLED ? new CopyOnWriteArraySet<>() : null;
+     private final Context mContext;
+     private final LeakDetector mLeakDetector;
+ 
+@@ -308,10 +311,7 @@ public class TunerServiceImpl extends TunerService {
+     }
+ 
+     private void addTunable(Tunable tunable, String key) {
+-        if (!mTunableLookup.containsKey(key)) {
+-            mTunableLookup.put(key, new ArraySet<Tunable>());
+-        }
+-        mTunableLookup.get(key).add(tunable);
++        mTunableLookup.computeIfAbsent(key, k -> new CopyOnWriteArraySet<>()).add(tunable);
+         if (LeakDetector.ENABLED) {
+             mTunables.add(tunable);
+             mLeakDetector.trackCollection(mTunables, "TunerService.mTunables");
+@@ -330,8 +330,7 @@ public class TunerServiceImpl extends TunerService {
+         } else {
+             uri = Settings.Secure.getUriFor(key);
+         }
+-        if (!mListeningUris.containsKey(uri)) {
+-            mListeningUris.put(uri, key);
++        if (mListeningUris.putIfAbsent(uri, key) == null) {
+             mContentResolver.registerContentObserver(uri, false, mObserver,
+                     isLineageGlobal(key) ? UserHandle.USER_ALL : mCurrentUser);
+         }
+@@ -364,6 +363,9 @@ public class TunerServiceImpl extends TunerService {
+ 
+     private void reloadSetting(Uri uri) {
+         String key = mListeningUris.get(uri);
++        if (key == null) {
++            return;
++        }
+         Set<Tunable> tunables = mTunableLookup.get(key);
+         if (tunables == null) {
+             return;
+@@ -400,10 +402,17 @@ public class TunerServiceImpl extends TunerService {
          mContext.sendBroadcast(intent);
  
          for (String key : mTunableLookup.keySet()) {
@@ -61,3 +135,15 @@ index 5d2170c3f54..a46fecdbce4 100644
          }
      }
  
+@@ -414,7 +423,10 @@ public class TunerServiceImpl extends TunerService {
+ 
+         @Override
+         public void onChange(boolean selfChange, Uri uri, int userId) {
+-            String key = mListeningUris.get(uri);
++            String key = uri != null ? mListeningUris.get(uri) : null;
++            if (key == null) {
++                return;
++            }
+             if (userId == ActivityManager.getCurrentUser() || isLineageGlobal(key)) {
+                 reloadSetting(uri);
+             }

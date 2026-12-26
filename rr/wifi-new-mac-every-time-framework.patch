@@ -1,0 +1,27 @@
+# PWD: frameworks/base
+#
+# Per-network Wi-Fi option to use a new random MAC address for every connection, as in LineageOS. RR Q made it
+# the default; now the default is one random address per network. Networks saved before keep their setting.
+
+diff --git a/wifi/java/android/net/wifi/WifiConfiguration.java b/wifi/java/android/net/wifi/WifiConfiguration.java
+index 24a9b043b75..14b92dd3721 100644
+--- a/wifi/java/android/net/wifi/WifiConfiguration.java
++++ b/wifi/java/android/net/wifi/WifiConfiguration.java
+@@ -1017,7 +1017,7 @@ public class WifiConfiguration implements Parcelable {
+     public static final int RANDOMIZATION_PERSISTENT = 1;
+     /**
+      * @hide
+-     * Generate a randomize MAC always
++     * Generate a new randomized MAC for every connection to this network
+      */
+     public static final int RANDOMIZATION_ALWAYS = 100;
+ 
+@@ -1025,7 +1025,7 @@ public class WifiConfiguration implements Parcelable {
+      * @hide
+      * Level of MAC randomization for this network
+      */
+-    public int macRandomizationSetting = RANDOMIZATION_ALWAYS;
++    public int macRandomizationSetting = RANDOMIZATION_PERSISTENT;
+ 
+     /**
+      * @hide

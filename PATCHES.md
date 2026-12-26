@@ -104,6 +104,7 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `hardening-review-new-apps-settings` | `packages/apps/Settings` |
 | `iptables-wait-for-xtables-lock-by-default` | `external/iptables` |
 | `lineageparts-seekbar-step-buttons` | `packages/apps/LineageParts` |
+| `livedisplay-sdm-reconnect-until-ready` | `hardware/lineage/livedisplay` |
 | `livedisplay-sdm-saturation-threshold` | `hardware/lineage/livedisplay` |
 | `live-wallpaper-black-until-unlock` | `frameworks/base` |
 | `livedisplay-sdm-factory-calibration` | `hardware/lineage/livedisplay` |
@@ -151,6 +152,7 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `telephony-sony-somchook-apn-profile` | `frameworks/opt/telephony` |
 | `telephony-uicc-recheck-card-removed-before-prompt` | `frameworks/opt/telephony` |
 | `telephony-sony-sim-detect` | `frameworks/opt/telephony` |
+| `telephony-search-again-on-iwlan` | `frameworks/opt/telephony` |
 | `telephony-single-sim-no-preferred-data-modem` | `frameworks/opt/telephony` |
 | `settings-apn-radio-hitbox` | `packages/apps/Settings` |
 | `telephonyprovider-reload-changed-apn-list` | `packages/providers/TelephonyProvider` |
@@ -257,6 +259,9 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `text-style-everywhere-framework` | `frameworks/base` |
 | `text-style-everywhere-settings` | `packages/apps/Settings` |
 | `vendor-apn-list` | `vendor/rr` |
+| `wifi-new-mac-every-time-framework` | `frameworks/base` |
+| `wifi-new-mac-every-time-settings` | `packages/apps/Settings` |
+| `wifi-new-mac-every-time-wifi` | `frameworks/opt/net/wifi` |
 
 ## `hardware/`
 

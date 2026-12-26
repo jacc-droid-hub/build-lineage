@@ -1,0 +1,124 @@
+# PWD: hardware/lineage/livedisplay
+#
+# The Snapdragon LiveDisplay service stops with "PictureAdjustment backend not ready" when it
+# starts before the display daemon, and LiveDisplay then stays broken until the next restart. A
+# connection made too early never becomes ready, so waiting on it doesn't help: make a new one for
+# every try, for up to 5 seconds, before giving up. Seen on the XZ1 Compact on 3 of 5 restarts;
+# 8 of 8 are fine with this.
+
+diff --git a/sdm/PictureAdjustment.cpp b/sdm/PictureAdjustment.cpp
+index 96587529f8eb42eca89b9e996395ee0621b33888..98cb98973bd90affe7b71925d6ece4578fc610d7 100644
+--- a/sdm/PictureAdjustment.cpp
++++ b/sdm/PictureAdjustment.cpp
+@@ -24,6 +24,9 @@
+ 
+ #include <android-base/logging.h>
+ 
++#include <chrono>
++#include <thread>
++
+ #include "livedisplay/sdm/Utils.h"
+ 
+ namespace vendor {
+@@ -35,36 +38,49 @@ namespace sdm {
+ using ::android::OK;
+ using ::android::hardware::Void;
+ 
++namespace {
++constexpr int kReadyRetries = 100;
++constexpr std::chrono::milliseconds kReadyInterval(50);
++}  // anonymous namespace
++
+ PictureAdjustment::PictureAdjustment(std::shared_ptr<SDMController> controller)
+     : controller_(std::move(controller)) {
+-    if (!isReady()) {
+-        LOG(FATAL) << "PictureAdjustment backend not ready, exiting.";
++    // The display daemon may still be starting at boot. A connection made too early never becomes
++    // ready, so make a new one for every try before giving up.
++    bool connected = true;
++    for (int i = 0; !connected || !isReady(); i++) {
++        if (i == kReadyRetries) {
++            LOG(FATAL) << "PictureAdjustment backend not ready, exiting.";
++        }
++        std::this_thread::sleep_for(kReadyInterval);
++        connected = controller_->reconnect() == OK;
++        if (i == 0) {
++            LOG(INFO) << "Display backend not ready yet, reconnecting.";
++        }
+     }
+ }
+ 
+ bool PictureAdjustment::isReady() {
+-    static int supported = -1;
++    static bool ready = false;
+ 
+-    if (supported >= 0) {
+-        return supported;
++    if (ready) {
++        return true;
+     }
+ 
+     if (utils::CheckFeatureVersion(controller_, utils::FEATURE_VER_SW_PA_API) != OK) {
+-        supported = 0;
+         return false;
+     }
+ 
+     HsicRanges r{};
+     if (controller_->getGlobalPaRange(&r) != OK) {
+-        supported = 0;
+         return false;
+     }
+ 
+-    supported = r.hue.max != 0 && r.hue.min != 0 && r.saturation.max != 0.f &&
+-                r.saturation.min != 0.f && r.intensity.max != 0.f && r.intensity.min != 0.f &&
+-                r.contrast.max != 0.f && r.contrast.min != 0.f;
++    ready = r.hue.max != 0 && r.hue.min != 0 && r.saturation.max != 0.f &&
++            r.saturation.min != 0.f && r.intensity.max != 0.f && r.intensity.min != 0.f &&
++            r.contrast.max != 0.f && r.contrast.min != 0.f;
+ 
+-    return supported;
++    return ready;
+ }
+ 
+ HSIC PictureAdjustment::getPictureAdjustmentInternal() {
+diff --git a/sdm/SDMController.cpp b/sdm/SDMController.cpp
+index e7c0d401588e1565c70248fdb79d5819cd944c72..7db32b6b68d14d5dec51ed280a0147527ee7b02e 100644
+--- a/sdm/SDMController.cpp
++++ b/sdm/SDMController.cpp
+@@ -139,6 +139,14 @@ SDMController::~SDMController() {
+     deinit();
+ }
+ 
++status_t SDMController::reconnect() {
++    if (hctx_ != 0) {
++        deinit();
++        hctx_ = 0;
++    }
++    return init();
++}
++
+ status_t SDMController::init() {
+     CONTROLLER_CHECK(init, &hctx_, 0);
+ }
+diff --git a/sdm/include/livedisplay/sdm/SDMController.h b/sdm/include/livedisplay/sdm/SDMController.h
+index f45a2d191056e99d6b7e5cd9ed11db2fee876432..a1fb7efa9a82fd74c77d400beb5f8d535c675f34 100644
+--- a/sdm/include/livedisplay/sdm/SDMController.h
++++ b/sdm/include/livedisplay/sdm/SDMController.h
+@@ -101,6 +101,8 @@ class SDMController {
+     SDMController();
+     ~SDMController();
+ 
++    status_t reconnect();
++
+     status_t getNumDisplayModes(int32_t* mode_cnt);
+     status_t getDisplayModes(SdmDispMode* modes, int32_t mode_cnt);
+     status_t getActiveDisplayMode(int32_t* mode_id);
+@@ -136,7 +138,7 @@ class SDMController {
+                                                     uint32_t*);
+ 
+     std::unique_ptr<void, std::function<void(void*)>> handle_;
+-    uint64_t hctx_;
++    uint64_t hctx_ = 0;
+ 
+     disp_api_init fn_init_;
+     disp_api_deinit fn_deinit_;

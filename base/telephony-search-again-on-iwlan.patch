@@ -1,0 +1,92 @@
+# PWD: frameworks/opt/telephony
+# When the first network search after power-on fails and Wi-Fi (IWLAN) is up, some modems stop
+# searching. With ro.telephony.search_again_on_iwlan=true (set in the device tree), switch the
+# network type away and back after 15 s, 30 s, 1, 2 and 4 min, which makes the modem search again.
+diff --git a/src/java/com/android/internal/telephony/ServiceStateTracker.java b/src/java/com/android/internal/telephony/ServiceStateTracker.java
+index 438e96641..385857c30 100755
+--- a/src/java/com/android/internal/telephony/ServiceStateTracker.java
++++ b/src/java/com/android/internal/telephony/ServiceStateTracker.java
+@@ -280,6 +280,7 @@ public class ServiceStateTracker extends Handler {
+     protected static final int EVENT_PHYSICAL_CHANNEL_CONFIG           = 55;
+     protected static final int EVENT_CELL_LOCATION_RESPONSE            = 56;
+     protected static final int EVENT_CARRIER_CONFIG_CHANGED            = 57;
++    protected static final int EVENT_SEARCH_AGAIN                      = 58;
+ 
+     @Retention(RetentionPolicy.SOURCE)
+     @IntDef(prefix = {"CARRIER_NAME_DISPLAY_BITMASK"},
+@@ -488,6 +489,15 @@ public class ServiceStateTracker extends Handler {
+     @UnsupportedAppUsage
+     private boolean mReportedGprsNoReg;
+ 
++    // Some modems stop looking for a mobile network when the first search after power-on fails and
++    // Wi-Fi (IWLAN) connects in the meantime. Devices that need it set this property to make the
++    // modem search again.
++    private static final boolean SEARCH_AGAIN_ON_IWLAN =
++            SystemProperties.getBoolean("ro.telephony.search_again_on_iwlan", false);
++    private static final int SEARCH_AGAIN_DELAY_MS = 15 * 1000;
++    private static final int SEARCH_AGAIN_MAX_TRIES = 5;
++    private int mSearchAgainTries;
++
+     private CarrierServiceStateTracker mCSST;
+     /**
+      * The Notification object given to the NotificationManager.
+@@ -1355,6 +1365,18 @@ public class ServiceStateTracker extends Handler {
+                 mCi.setPreferredNetworkType(toggledNetworkType, message);
+                 break;
+ 
++            case EVENT_SEARCH_AGAIN:
++                if (!isOnIwlanOnly()) {
++                    break;
++                }
++                mSearchAgainTries++;
++                if (mPhone.getState() == PhoneConstants.State.IDLE && !mPhone.isImsRegistered()) {
++                    log("no mobile network, only IWLAN: search again, try " + mSearchAgainTries);
++                    reRegisterNetwork(null);
++                }
++                scheduleSearchAgain();
++                break;
++
+             case EVENT_CHECK_REPORT_GPRS:
+                 if (mPhone.isPhoneTypeGsm() && mSS != null &&
+                         !isGprsConsistent(mSS.getDataRegState(), mSS.getVoiceRegState())) {
+@@ -3508,6 +3530,40 @@ public class ServiceStateTracker extends Handler {
+                 mReportedGprsNoReg = false;
+             }
+         }
++
++        updateSearchAgain();
++    }
++
++    private boolean isOnIwlanOnly() {
++        return mDesiredPowerState && mCi.getRadioState() == TelephonyManager.RADIO_POWER_ON
++                && mSS.getVoiceRegState() != ServiceState.STATE_IN_SERVICE
++                && mSS.getRilDataRadioTechnology() == ServiceState.RIL_RADIO_TECHNOLOGY_IWLAN;
++    }
++
++    private void updateSearchAgain() {
++        if (!SEARCH_AGAIN_ON_IWLAN) {
++            return;
++        }
++        if (isOnIwlanOnly()) {
++            if (!hasMessages(EVENT_SEARCH_AGAIN)) {
++                scheduleSearchAgain();
++            }
++        } else {
++            removeMessages(EVENT_SEARCH_AGAIN);
++            // Switching the network type can drop IWLAN for a moment, so only start counting from
++            // zero once there was a mobile network or the radio was off.
++            if (mSS.getVoiceRegState() != ServiceState.STATE_OUT_OF_SERVICE) {
++                mSearchAgainTries = 0;
++            }
++        }
++    }
++
++    // 15 s, 30 s, 1 min, 2 min and 4 min, so that a place without coverage costs little power
++    private void scheduleSearchAgain() {
++        if (mSearchAgainTries < SEARCH_AGAIN_MAX_TRIES) {
++            sendEmptyMessageDelayed(EVENT_SEARCH_AGAIN,
++                    (long) SEARCH_AGAIN_DELAY_MS << mSearchAgainTries);
++        }
+     }
+ 
+     private String getOperatorNameFromEri() {
