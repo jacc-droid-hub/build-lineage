@@ -1,0 +1,28 @@
+# PWD: frameworks/base
+#
+# SystemUI crashed when a pop-up notification came before its window was attached at startup:
+# the window has no insets yet then.
+
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/HeadsUpManagerPhone.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/HeadsUpManagerPhone.java
+index a7e7f085f..94b899fce 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/HeadsUpManagerPhone.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/HeadsUpManagerPhone.java
+@@ -29,6 +29,7 @@
+ import android.view.Gravity;
+ import android.view.View;
+ import android.view.ViewTreeObserver;
++import android.view.WindowInsets;
+ 
+ import androidx.collection.ArraySet;
+ 
+@@ -390,7 +391,9 @@
+     }
+ 
+     private void updateRegionForNotch(Region region) {
+-        DisplayCutout cutout = mStatusBarWindowView.getRootWindowInsets().getDisplayCutout();
++        // Null until the window is attached, which a notification can beat at startup
++        WindowInsets insets = mStatusBarWindowView.getRootWindowInsets();
++        DisplayCutout cutout = insets != null ? insets.getDisplayCutout() : null;
+         if (cutout == null) {
+             return;
+         }

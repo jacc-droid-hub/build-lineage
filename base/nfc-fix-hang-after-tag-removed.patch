@@ -1,0 +1,26 @@
+# PWD: packages/apps/Nfc
+#
+# When a tag leaves during a presence check, the "deactivated" event gets lost. The next screen off
+# then waited for it until the watchdog killed the NFC service 10 seconds later (applyRouting).
+# Forget the tag when RF discovery has stopped.
+
+diff --git a/nci/jni/NativeNfcManager.cpp b/nci/jni/NativeNfcManager.cpp
+index 0ac30607a..6892a964a 100644
+--- a/nci/jni/NativeNfcManager.cpp
++++ b/nci/jni/NativeNfcManager.cpp
+@@ -294,6 +294,15 @@
+           << StringPrintf("%s: NFA_RF_DISCOVERY_STOPPED_EVT: status = %u",
+                           __func__, eventData->status);
+ 
++      if (eventData->status == NFA_STATUS_OK) {
++        // Nothing can be connected any more. NFA_DEACTIVATED_EVT gets lost when
++        // a tag leaves during a presence check, and PowerSwitch::setLevel would
++        // then wait for it until the watchdog kills the process.
++        SyncEventGuard g(gDeactivatedEvent);
++        gActivated = false;
++        gDeactivatedEvent.notifyOne();
++      }
++
+       SyncEventGuard guard(sNfaEnableDisablePollingEvent);
+       sNfaEnableDisablePollingEvent.notifyOne();
+     } break;

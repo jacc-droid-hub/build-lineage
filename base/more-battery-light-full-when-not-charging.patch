@@ -1,0 +1,36 @@
+# PWD: lineage-sdk
+#
+# Show the "full" color at 100% when the driver says "not charging" instead of "full", which
+# happens when the battery is above a lowered charge voltage. It blinked as if too hot.
+
+diff --git a/sdk/src/java/org/lineageos/internal/notification/LineageBatteryLights.java b/sdk/src/java/org/lineageos/internal/notification/LineageBatteryLights.java
+index 4060190f5..85bce3f86 100644
+--- a/sdk/src/java/org/lineageos/internal/notification/LineageBatteryLights.java
++++ b/sdk/src/java/org/lineageos/internal/notification/LineageBatteryLights.java
+@@ -176,6 +176,15 @@
+     }
+ 
+     /**
++     * Not charging because the battery is full: some drivers then report "not charging", with the
++     * health "over voltage" when the battery is above a lowered charge voltage
++     */
++    private static boolean isDoneCharging(int level, int health) {
++        return level >= 100 && (health == BatteryManager.BATTERY_HEALTH_GOOD
++                || health == BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE);
++    }
++
++    /**
+      * Charging color for a charging current: dim when slow, towards the fast charging color when fast
+      */
+     private int getSpeedColor(int currentMa) {
+@@ -265,6 +274,10 @@
+                 // Plugged in and the charge limit is reached.
+                 ledValues.setColor(mBatteryChargeLimitARGB);
+                 ledValues.setSolid();
++            } else if (isDoneCharging(level, health)) {
++                // Plugged in and full, but the driver doesn't call it that.
++                ledValues.setColor(mBatteryFullARGB);
++                ledValues.setSolid();
+             } else {
+                 // Plugged in, but not charging (too hot...).
+                 ledValues.setColor(mBatteryNotChargingARGB);

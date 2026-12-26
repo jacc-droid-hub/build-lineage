@@ -116,9 +116,11 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `more-battery-light-colors-framework` | `frameworks/base` |
 | `more-battery-light-colors-lineage-sdk` | `lineage-sdk` |
 | `more-battery-light-colors-lineageparts` | `packages/apps/LineageParts` |
+| `more-battery-light-full-when-not-charging` | `lineage-sdk` |
 | `netd-fall-back-to-iptables-without-bpf` | `system/netd` |
 | `network-switch-timeout-30s` | `frameworks/base` |
 | `networkstack-non-google-connectivity-check` | `packages/modules/NetworkStack` |
+| `nfc-fix-hang-after-tag-removed` | `packages/apps/Nfc` |
 | `ntp-ask-router-first-then-pool` | `frameworks/base` |
 | `power-menu-emergency-and-lockdown-lineageparts` | `packages/apps/LineageParts` |
 | `recovery-always-adb-and-ask` | `bootable/recovery` |
@@ -158,6 +160,7 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `show-bars-in-fullscreen-apps-native` | `frameworks/native` |
 | `show-bars-in-fullscreen-apps-permissioncontroller` | `packages/apps/PermissionController` |
 | `show-bars-in-fullscreen-apps-settings` | `packages/apps/Settings` |
+| `systemui-fix-notification-crash-at-start` | `frameworks/base` |
 | `systemui-legacy-recents-builtin` | `frameworks/base` |
 | `systemui-skip-wallpaper-reveal-unless-display-sized` | `frameworks/base` |
 | `systemui-stock-size-unlock-pattern` | `frameworks/base` |
