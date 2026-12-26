@@ -1,0 +1,51 @@
+# PWD: system/core
+#
+# The encryption key is left out when a program reads the table of an encrypted volume.
+
+diff --git a/fs_mgr/libdm/dm.cpp b/fs_mgr/libdm/dm.cpp
+index a4614d02f..060301085 100644
+--- a/fs_mgr/libdm/dm.cpp
++++ b/fs_mgr/libdm/dm.cpp
+@@ -16,12 +16,14 @@
+ 
+ #include "libdm/dm.h"
+ 
++#include <string.h>
+ #include <sys/ioctl.h>
+ #include <sys/sysmacros.h>
+ #include <sys/types.h>
+ 
+ #include <android-base/logging.h>
+ #include <android-base/macros.h>
++#include <android-base/strings.h>
+ 
+ namespace android {
+ namespace dm {
+@@ -296,6 +298,17 @@ bool DeviceMapper::GetTableInfo(const std::string& name, std::vector<TargetInfo>
+     return GetTable(name, DM_STATUS_TABLE_FLAG, table);
+ }
+ 
++static void RedactTableInfo(const struct dm_target_spec& spec, std::string* data) {
++    if (strncmp(spec.target_type, "crypt", sizeof(spec.target_type)) == 0) {
++        auto parts = android::base::Split(*data, " ");
++        if (parts.size() < 2) {
++            return;
++        }
++        parts[1] = "redacted";
++        *data = android::base::Join(parts, " ");
++    }
++}
++
+ // private methods of DeviceMapper
+ bool DeviceMapper::GetTable(const std::string& name, uint32_t flags,
+                             std::vector<TargetInfo>* table) {
+@@ -334,6 +347,9 @@ bool DeviceMapper::GetTable(const std::string& name, uint32_t flags,
+             // Note: we use c_str() to eliminate any extra trailing 0s.
+             data = std::string(&buffer[data_offset], next_cursor - data_offset).c_str();
+         }
++        if (flags & DM_STATUS_TABLE_FLAG) {
++            RedactTableInfo(*spec, &data);
++        }
+         table->emplace_back(*spec, data);
+         cursor = next_cursor;
+     }

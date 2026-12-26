@@ -1,0 +1,50 @@
+# PWD: packages/apps/Nfc
+#
+# The NFC app lets go of a payment service that crashed or gave no binder, which could be used to start
+# activities from the background.
+
+diff --git a/src/com/android/nfc/cardemulation/HostEmulationManager.java b/src/com/android/nfc/cardemulation/HostEmulationManager.java
+index a45c5f50..76b491a7 100644
+--- a/src/com/android/nfc/cardemulation/HostEmulationManager.java
++++ b/src/com/android/nfc/cardemulation/HostEmulationManager.java
+@@ -454,6 +454,19 @@ public class HostEmulationManager {
+                 mPaymentServiceName = null;
+             }
+         }
++
++        @Override
++        public void onBindingDied(ComponentName name) {
++            synchronized (mLock) {
++                unbindPaymentServiceLocked();
++            }
++        }
++        @Override
++        public void onNullBinding(ComponentName name) {
++            synchronized (mLock) {
++                unbindPaymentServiceLocked();
++            }
++        }
+     };
+ 
+     private ServiceConnection mConnection = new ServiceConnection() {
+@@ -484,6 +497,20 @@ public class HostEmulationManager {
+                 mServiceBound = false;
+             }
+         }
++
++        @Override
++        public void onBindingDied(ComponentName name) {
++            synchronized (mLock) {
++                unbindServiceIfNeededLocked();
++            }
++        }
++
++        @Override
++        public void onNullBinding(ComponentName name) {
++            synchronized (mLock) {
++                unbindServiceIfNeededLocked();
++            }
++        }
+     };
+ 
+     class MessageHandler extends Handler {

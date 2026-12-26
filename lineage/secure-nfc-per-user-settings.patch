@@ -1,0 +1,38 @@
+# PWD: packages/apps/Settings
+#
+# Every user except the guest can change "Require device unlock for NFC". Needs secure-nfc-per-user-app.
+# RR Q already has this.
+
+diff --git a/src/com/android/settings/nfc/SecureNfcEnabler.java b/src/com/android/settings/nfc/SecureNfcEnabler.java
+index ad5c4ab7e8..d497766396 100644
+--- a/src/com/android/settings/nfc/SecureNfcEnabler.java
++++ b/src/com/android/settings/nfc/SecureNfcEnabler.java
+@@ -59,9 +59,8 @@ public class SecureNfcEnabler extends BaseNfcEnabler {
+                 break;
+         }
+     }
+-
+     private boolean isToggleable() {
+-        if (!mUserManager.isPrimaryUser()) {
++        if (mUserManager.isGuestUser()) {
+             return false;
+         }
+         return true;
+diff --git a/src/com/android/settings/nfc/SecureNfcPreferenceController.java b/src/com/android/settings/nfc/SecureNfcPreferenceController.java
+index ab87ddba34..d1e09ba92c 100644
+--- a/src/com/android/settings/nfc/SecureNfcPreferenceController.java
++++ b/src/com/android/settings/nfc/SecureNfcPreferenceController.java
+@@ -102,12 +102,10 @@ public class SecureNfcPreferenceController extends TogglePreferenceController
+             mSecureNfcEnabler.pause();
+         }
+     }
+-
+     private boolean isToggleable() {
+-        if (!mUserManager.isPrimaryUser()) {
++        if (mUserManager.isGuestUser()) {
+             return false;
+         }
+         return true;
+     }
+-
+ }

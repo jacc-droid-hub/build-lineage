@@ -1,0 +1,1515 @@
+# PWD: frameworks/base
+#
+# Newer Android security fixes for the framework that Resurrection Remix Q has and LineageOS 17.1 doesn't:
+# - A crafted app file or resource table can't make the system read past its data.
+# - Apps can't show overlays over windows that hide them, fake the caller of a slice permission dialog, or
+#   start an activity in the work profile through a selector.
+# - An app can't open another app's files through a proxy file descriptor.
+# - Too long texts and oversized values from apps can't crash or hang the system.
+# - ImageDecoder accepts a default listener for the whole process (used by the launcher).
+
+diff --git a/core/java/android/app/ActivityManager.java b/core/java/android/app/ActivityManager.java
+index eff49bc1fe9..6555b3925b8 100644
+--- a/core/java/android/app/ActivityManager.java
++++ b/core/java/android/app/ActivityManager.java
+@@ -2565,9 +2565,24 @@ public class ActivityManager {
+             Manifest.permission.ACCESS_INSTANT_APPS})
+     @UnsupportedAppUsage
+     public boolean clearApplicationUserData(String packageName, IPackageDataObserver observer) {
++        return clearApplicationUserData(packageName, observer, true);
++    }
++
++    /**
++     * @hide
++     */
++    @RequiresPermission(anyOf = {Manifest.permission.CLEAR_APP_USER_DATA,
++            Manifest.permission.ACCESS_INSTANT_APPS})
++    private boolean clearApplicationUserData(String packageName, IPackageDataObserver observer,
++            boolean restorePregrantedPermissions) {
+         try {
+-            return getService().clearApplicationUserData(packageName, false,
+-                    observer, mContext.getUserId());
++            if (restorePregrantedPermissions) {
++                return getService().clearApplicationUserData(packageName, false,
++                        observer, mContext.getUserId());
++            } else {
++                return getService().clearApplicationUserDataWithoutPermissionReset(packageName,
++                        false, observer, mContext.getUserId());
++            }
+         } catch (RemoteException e) {
+             throw e.rethrowFromSystemServer();
+         }
+@@ -2585,7 +2600,7 @@ public class ActivityManager {
+      *     data be erased; {@code false} otherwise.
+      */
+     public boolean clearApplicationUserData() {
+-        return clearApplicationUserData(mContext.getPackageName(), null);
++        return clearApplicationUserData(mContext.getPackageName(), null, false);
+     }
+ 
+     /**
+diff --git a/core/java/android/app/ApplicationPackageManager.java b/core/java/android/app/ApplicationPackageManager.java
+index dd7c1f5ae57..ef25a1fd244 100644
+--- a/core/java/android/app/ApplicationPackageManager.java
++++ b/core/java/android/app/ApplicationPackageManager.java
+@@ -2297,7 +2297,8 @@ public class ApplicationPackageManager extends PackageManager {
+     public void clearApplicationUserData(String packageName,
+                                          IPackageDataObserver observer) {
+         try {
+-            mPM.clearApplicationUserData(packageName, observer, getUserId());
++            mPM.clearApplicationUserData(packageName, observer, getUserId(),
++                    /* restorePregrantedPermissions */ true);
+         } catch (RemoteException e) {
+             throw e.rethrowFromSystemServer();
+         }
+diff --git a/core/java/android/app/IActivityManager.aidl b/core/java/android/app/IActivityManager.aidl
+index c0c63555b10..a4dab2d0ee3 100644
+--- a/core/java/android/app/IActivityManager.aidl
++++ b/core/java/android/app/IActivityManager.aidl
+@@ -239,6 +239,8 @@ interface IActivityManager {
+     List<ActivityManager.ProcessErrorStateInfo> getProcessesInErrorState();
+     boolean clearApplicationUserData(in String packageName, boolean keepState,
+             in IPackageDataObserver observer, int userId);
++    boolean clearApplicationUserDataWithoutPermissionReset(in String packageName, boolean keepState,
++            in IPackageDataObserver observer, int userId);
+     @UnsupportedAppUsage
+     void forceStopPackage(in String packageName, int userId);
+     boolean killPids(in int[] pids, in String reason, boolean secure);
+diff --git a/core/java/android/app/admin/DeviceAdminInfo.java b/core/java/android/app/admin/DeviceAdminInfo.java
+index b47b1851d5b..8d40cea4c80 100644
+--- a/core/java/android/app/admin/DeviceAdminInfo.java
++++ b/core/java/android/app/admin/DeviceAdminInfo.java
+@@ -423,8 +423,12 @@ public final class DeviceAdminInfo implements Parcelable {
+      */
+     public CharSequence loadDescription(PackageManager pm) throws NotFoundException {
+         if (mActivityInfo.descriptionRes != 0) {
+-            return pm.getText(mActivityInfo.packageName,
++            try {
++                return pm.getText(mActivityInfo.packageName,
+                     mActivityInfo.descriptionRes, mActivityInfo.applicationInfo);
++            } catch (OutOfMemoryError e) {
++                throw new NotFoundException();
++            }
+         }
+         throw new NotFoundException();
+     }
+diff --git a/core/java/android/app/admin/PolicySizeVerifier.java b/core/java/android/app/admin/PolicySizeVerifier.java
+new file mode 100644
+index 00000000000..e98fd1e3935
+--- /dev/null
++++ b/core/java/android/app/admin/PolicySizeVerifier.java
+@@ -0,0 +1,71 @@
++/*
++ * Copyright (C) 2024 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package android.app.admin;
++
++import android.content.ComponentName;
++import android.os.Bundle;
++import android.os.Parcelable;
++import android.os.PersistableBundle;
++
++import java.io.UTFDataFormatException;
++import java.util.ArrayDeque;
++import java.util.Queue;
++
++/**
++ * Utility class containing methods to verify the max allowed size of certain policy types.
++ *
++ * @hide
++ */
++public class PolicySizeVerifier {
++
++    /**
++     * Throw if string argument is too long to be serialized.
++     */
++    public static void enforceMaxStringLength(String str, String argName) {
++        try {
++            long len = countBytes(str, /* throw error if too long */ true);
++        } catch (UTFDataFormatException e) {
++            throw new IllegalArgumentException(argName + " too long");
++        }
++    }
++
++    /**
++     * Returns the number of bytes the modified UTF-8 representation of 's' would take. Note
++     * that this is just the space for the bytes representing the characters, not the length
++     * which precedes those bytes, because different callers represent the length differently,
++     * as two, four, or even eight bytes. If {@code shortLength} is true, we'll throw an
++     * exception if the string is too long for its length to be represented by a short.
++     */
++    private static long countBytes(String s, boolean shortLength) throws UTFDataFormatException {
++        long result = 0;
++        final int length = s.length();
++        for (int i = 0; i < length; ++i) {
++            char ch = s.charAt(i);
++            if (ch != 0 && ch <= 127) { // U+0000 uses two bytes.
++                ++result;
++            } else if (ch <= 2047) {
++                result += 2;
++            } else {
++                result += 3;
++            }
++            if (shortLength && result > 65535) {
++                throw new UTFDataFormatException("String more than 65535 UTF bytes long");
++            }
++        }
++        return result;
++    }
++}
+diff --git a/core/java/android/app/usage/UsageEvents.java b/core/java/android/app/usage/UsageEvents.java
+index b564c3121d2..5e461ecacdc 100644
+--- a/core/java/android/app/usage/UsageEvents.java
++++ b/core/java/android/app/usage/UsageEvents.java
+@@ -618,6 +618,11 @@ public final class UsageEvents implements Parcelable {
+             mParcel.setDataPosition(0);
+             mParcel.appendFrom(data, data.dataPosition(), listByteLength);
+             mParcel.setDataSize(mParcel.dataPosition());
++            if (positionInParcel > mParcel.dataSize()) {
++                throw new IllegalArgumentException(
++                        "Obtained an invalid position value(" + positionInParcel
++                        + ") from Parcel.");
++            }
+             mParcel.setDataPosition(positionInParcel);
+         }
+         mIncludeTaskRoots = true;
+diff --git a/core/java/android/content/pm/IPackageManager.aidl b/core/java/android/content/pm/IPackageManager.aidl
+index abcf77b64b8..66fe8fcd786 100644
+--- a/core/java/android/content/pm/IPackageManager.aidl
++++ b/core/java/android/content/pm/IPackageManager.aidl
+@@ -466,8 +466,11 @@ interface IPackageManager {
+      * @param packageName The package name of the application whose cache
+      * files need to be deleted
+      * @param observer a callback used to notify when the operation is completed.
++     * @param userId the user to delete application data for
++     * @param restorePregrantedPermissions whether to restore the pre-granted permissions, or leave
++     *        them untouched
+      */
+-    void clearApplicationUserData(in String packageName, IPackageDataObserver observer, int userId);
++    void clearApplicationUserData(in String packageName, IPackageDataObserver observer, int userId, boolean restorePregrantedPermissions);
+ 
+     /**
+      * Clear the profile data of an application.
+diff --git a/core/java/android/content/pm/PackageManager.java b/core/java/android/content/pm/PackageManager.java
+index 6ab43926af2..d8d1cc5bc63 100644
+--- a/core/java/android/content/pm/PackageManager.java
++++ b/core/java/android/content/pm/PackageManager.java
+@@ -5925,6 +5925,7 @@ public abstract class PackageManager {
+      * @hide
+      */
+     @UnsupportedAppUsage
++    @RequiresPermission(Manifest.permission.CLEAR_APP_USER_DATA)
+     public abstract void clearApplicationUserData(@NonNull String packageName,
+             @Nullable IPackageDataObserver observer);
+     /**
+diff --git a/core/java/android/database/sqlite/SQLiteTokenizer.java b/core/java/android/database/sqlite/SQLiteTokenizer.java
+index 7e7c3fb976c..3ebeb179a5b 100644
+--- a/core/java/android/database/sqlite/SQLiteTokenizer.java
++++ b/core/java/android/database/sqlite/SQLiteTokenizer.java
+@@ -69,6 +69,12 @@ public class SQLiteTokenizer {
+      */
+     public static final int OPTION_TOKEN_ONLY = 1 << 0;
+ 
++    /**
++     * Checks brackets; an unbalanced expression or one that attempts to close an
++     * earlier bracket will result in an exception.
++     */
++    public static final int OPTION_CHECK_BRACKETS = 1 << 1;
++
+     /**
+      * Tokenize the given SQL, returning the list of each encountered token.
+      *
+@@ -86,11 +92,13 @@ public class SQLiteTokenizer {
+      *
+      * @throws IllegalArgumentException if invalid SQL is encountered.
+      */
+-    public static void tokenize(@Nullable String sql, int options, Consumer<String> checker) {
++    public static void tokenize(@Nullable String sql, int options,
++            @Nullable Consumer<String> checker) {
+         if (sql == null) {
+             return;
+         }
+         int pos = 0;
++        int level = 0;
+         final int len = sql.length();
+         while (pos < len) {
+             final char ch = peek(sql, pos);
+@@ -105,7 +113,9 @@ public class SQLiteTokenizer {
+                 final int end = pos;
+ 
+                 final String token = sql.substring(start, end);
+-                checker.accept(token);
++                if (checker != null) {
++                    checker.accept(token);
++                }
+ 
+                 continue;
+             }
+@@ -142,9 +152,11 @@ public class SQLiteTokenizer {
+                     } else {
+                         token = tokenUnquoted;
+                     }
+-                    checker.accept(token);
++                    if (checker != null) {
++                        checker.accept(token);
++                    }
+                 } else {
+-                    if ((options &= OPTION_TOKEN_ONLY) != 0) {
++                    if ((options & OPTION_TOKEN_ONLY) != 0) {
+                         throw genException("Non-token detected", sql);
+                     }
+                 }
+@@ -164,10 +176,12 @@ public class SQLiteTokenizer {
+ 
+                 final String token = sql.substring(quoteStart + 1, quoteEnd);
+ 
+-                checker.accept(token);
++                if (checker != null) {
++                    checker.accept(token);
++                }
+                 continue;
+             }
+-            if ((options &= OPTION_TOKEN_ONLY) != 0) {
++            if ((options & OPTION_TOKEN_ONLY) != 0) {
+                 throw genException("Non-token detected", sql);
+             }
+ 
+@@ -199,11 +213,32 @@ public class SQLiteTokenizer {
+                 throw genException("Semicolon is not allowed", sql);
+             }
+ 
++            if (ch == '(') {
++                pos++;
++                level++;
++
++                continue;
++            }
++
++            if (ch == ')') {
++                pos++;
++                level--;
++                if (level < 0 && (options & OPTION_CHECK_BRACKETS) != 0) {
++                    throw genException("Unbalanced brackets", sql);
++                }
++
++                continue;
++            }
++
+             // For this purpose, we can simply ignore other characters.
+             // (Note it doesn't handle the X'' literal properly and reports this X as a token,
+             // but that should be fine...)
+             pos++;
+         }
++
++        if (level != 0 && (options & OPTION_CHECK_BRACKETS) != 0) {
++            throw genException("Unbalanced brackets", sql);
++        }
+     }
+ 
+     /**
+diff --git a/core/java/com/android/internal/app/IntentForwarderActivity.java b/core/java/com/android/internal/app/IntentForwarderActivity.java
+index 4bc57e0ea1a..01db8bc5cd7 100644
+--- a/core/java/com/android/internal/app/IntentForwarderActivity.java
++++ b/core/java/com/android/internal/app/IntentForwarderActivity.java
+@@ -206,7 +206,6 @@ public class IntentForwarderActivity extends Activity  {
+             return null;
+         }
+         if (forwardIntent.getSelector() != null) {
+-            sanitizeIntent(forwardIntent.getSelector());
+             if (!canForwardInner(forwardIntent.getSelector(), sourceUserId, targetUserId,
+                     packageManager, contentResolver)) {
+                 return null;
+@@ -264,12 +263,19 @@ public class IntentForwarderActivity extends Activity  {
+     }
+ 
+     /**
+-     * Sanitize the intent in place.
++     * Sanitize the intent and sanitize its selector in place.
+      */
+     private void sanitizeIntent(Intent intent) {
+         // Apps should not be allowed to target a specific package/ component in the target user.
+         intent.setPackage(null);
+         intent.setComponent(null);
++
++        Intent selector = intent.getSelector();
++        if (selector != null) {
++            selector.setPackage(null);
++            selector.setComponent(null);
++            selector.setSelector(null);
++        }
+     }
+ 
+     protected MetricsLogger getMetricsLogger() {
+diff --git a/core/tests/coretests/src/android/database/sqlite/SQLiteTokenizerTest.java b/core/tests/coretests/src/android/database/sqlite/SQLiteTokenizerTest.java
+index a9d14828926..2a40a9f88eb 100644
+--- a/core/tests/coretests/src/android/database/sqlite/SQLiteTokenizerTest.java
++++ b/core/tests/coretests/src/android/database/sqlite/SQLiteTokenizerTest.java
+@@ -164,10 +164,41 @@ public class SQLiteTokenizerTest {
+         checkTokens("`;`", ";");
+     }
+ 
++    @Test
++    public void testCheckBrackets() {
++        SQLiteTokenizer.tokenize("((a) b)", SQLiteTokenizer.OPTION_CHECK_BRACKETS);
++        try {
++            SQLiteTokenizer.tokenize("((a) b", SQLiteTokenizer.OPTION_CHECK_BRACKETS);
++            fail("Should have thrown");
++        } catch (IllegalArgumentException expected) {
++            assertEquals("Unbalanced brackets in '((a) b'", expected.getMessage());
++        }
++        try {
++            SQLiteTokenizer.tokenize("(a) b)", SQLiteTokenizer.OPTION_CHECK_BRACKETS);
++            fail("Should have thrown");
++        } catch (IllegalArgumentException expected) {
++            assertEquals("Unbalanced brackets in '(a) b)'", expected.getMessage());
++        }
++        try {
++            SQLiteTokenizer.tokenize("1=1)) OR ((1=1", SQLiteTokenizer.OPTION_CHECK_BRACKETS);
++            fail("Should have thrown");
++        } catch (IllegalArgumentException expected) {
++            assertEquals("Unbalanced brackets in '1=1)) OR ((1=1'", expected.getMessage());
++        }
++    }
++
+     @Test
+     public void testTokens() {
+         checkTokens("a,abc,a00b,_1,_123,abcdef", "a abc a00b _1 _123 abcdef");
+         checkTokens("a--\nabc/**/a00b''_1'''ABC'''`_123`abc[d]\"e\"f",
+                 "a abc a00b _1 _123 abc d e f");
+     }
++
++    @Test
++    public void testCheckBracketsInComments() {
++        SQLiteTokenizer.tokenize("((a) -- comment with unmatched bracket )\n b)",
++                SQLiteTokenizer.OPTION_CHECK_BRACKETS);
++        SQLiteTokenizer.tokenize("((a) /* comment with unmatched bracket ) */ b)",
++                SQLiteTokenizer.OPTION_CHECK_BRACKETS);
++    }
+ }
+diff --git a/graphics/java/android/graphics/ImageDecoder.java b/graphics/java/android/graphics/ImageDecoder.java
+index 2d5babc5ebd..a2fda4fa7ca 100644
+--- a/graphics/java/android/graphics/ImageDecoder.java
++++ b/graphics/java/android/graphics/ImageDecoder.java
+@@ -1701,12 +1701,96 @@ public final class ImageDecoder implements AutoCloseable {
+                 checkForExtended());
+     }
+ 
++    private static OnHeaderDecodedListener sDefaultProcessListener = null;
++    private static ThreadLocal<OnHeaderDecodedListener> sDefaultThreadListener =
++            new ThreadLocal<>();
++
++    // Listeners are nullable so must use separate object to lock.
++    private static final Object sListenerLock = new Object();
++
++    /**
++     * Set the thread-level default {@link OnHeaderDecodedListener}. A subsequent call
++     * will overwrite any previous calls.
++     *
++     * <p>If set, this is the first {@link OnHeaderDecodedListener} to run during image decoding.
++     * At the time of decoding, a listener can also be provided to
++     * {@link #decodeDrawable(Source, OnHeaderDecodedListener)} which is run after the
++     * thread-level default.
++     *
++     * <p>Note: setting a thread-level default will cause the process-level default set by
++     * {@link #setDefaultProcessListener(OnHeaderDecodedListener)} to be skipped on that thread.
++     * The listener passed to {@link #decodeDrawable} will always run.
++     *
++     * @hide
++     */
++    public static void setDefaultThreadListener(@Nullable OnHeaderDecodedListener listener) {
++        sDefaultThreadListener.set(listener);
++    }
++
++    /**
++     * Return the thread-level default {@link OnHeaderDecodedListener}.
++     *
++     * @hide
++     */
++    @Nullable
++    public static OnHeaderDecodedListener getDefaultThreadListener() {
++        return sDefaultThreadListener.get();
++    }
++
++    /**
++     * Set the process-level default {@link OnHeaderDecodedListener}. A subsequent call
++     * will overwrite any previous calls.
++     *
++     * <p>If there is no thread-level default set on the current thread, this is the first
++     * {@link OnHeaderDecodedListener} to run during image decoding. At the time of decoding, a
++     * listener can also be provided to {@link #decodeDrawable(Source, OnHeaderDecodedListener)}
++     * which is run after the process-level default.
++     *
++     * <p>Note: setting a thread-level default via
++     * {@link #setDefaultThreadListener(OnHeaderDecodedListener)} will cause the process-level
++     * default to be skipped on that thread. The listener passed to {@link #decodeDrawable} will
++     * always run.
++     *
++     * @hide
++     */
++    public static void setDefaultProcessListener(@Nullable OnHeaderDecodedListener listener) {
++        synchronized (sListenerLock) {
++            sDefaultProcessListener = listener;
++        }
++    }
++
++    /**
++     * Return the process-level default {@link OnHeaderDecodedListener}.
++     *
++     * @hide
++     */
++    @Nullable
++    public static OnHeaderDecodedListener getDefaultProcessListener() {
++        synchronized (sListenerLock) {
++            return sDefaultProcessListener;
++        }
++    }
++
+     private void callHeaderDecoded(@Nullable OnHeaderDecodedListener listener,
+             @NonNull Source src) {
+-        if (listener != null) {
++
++        OnHeaderDecodedListener threadListener = getDefaultThreadListener();
++        OnHeaderDecodedListener processListener = getDefaultProcessListener();
++
++        if (listener != null || threadListener != null || processListener != null) {
+             ImageInfo info = new ImageInfo(this);
+             try {
+-                listener.onHeaderDecoded(this, info, src);
++                // Thread listener preferred over process listener to set defaults.
++                if (threadListener != null) {
++                    threadListener.onHeaderDecoded(this, info, src);
++                } else if (processListener != null) {
++                    processListener.onHeaderDecoded(this, info, src);
++                }
++
++                // Always invoke a provided listener.
++                if (listener != null) {
++                    listener.onHeaderDecoded(this, info, src);
++                }
+             } finally {
+                 info.mDecoder = null;
+             }
+diff --git a/libs/androidfw/Android.bp b/libs/androidfw/Android.bp
+index eeaefc5b157..53a347143e8 100644
+--- a/libs/androidfw/Android.bp
++++ b/libs/androidfw/Android.bp
+@@ -144,6 +144,7 @@ cc_test {
+         "tests/Idmap_test.cpp",
+         "tests/LoadedArsc_test.cpp",
+         "tests/Locale_test.cpp",
++        "tests/ResourceTypes_test.cpp",
+         "tests/ResourceUtils_test.cpp",
+         "tests/ResTable_test.cpp",
+         "tests/Split_test.cpp",
+diff --git a/libs/androidfw/LoadedArsc.cpp b/libs/androidfw/LoadedArsc.cpp
+index 72873abc6a4..b5825982fe8 100644
+--- a/libs/androidfw/LoadedArsc.cpp
++++ b/libs/androidfw/LoadedArsc.cpp
+@@ -417,7 +417,13 @@ std::unique_ptr<const LoadedPackage> LoadedPackage::Load(const Chunk& chunk,
+ 
+   loaded_package->system_ = system;
+ 
+-  loaded_package->package_id_ = dtohl(header->id);
++  const uint32_t package_id = dtohl(header->id);
++  if (package_id > std::numeric_limits<uint8_t>::max()) {
++    LOG(ERROR) << "RES_TABLE_PACKAGE_TYPE package id is out of valid range";
++    return {};
++  }
++
++  loaded_package->package_id_ = static_cast<int>(package_id);
+   if (loaded_package->package_id_ == 0 ||
+       (loaded_package->package_id_ == kAppPackageId && load_as_shared_library)) {
+     // Package ID of 0 means this is a shared library.
+diff --git a/libs/androidfw/ResourceTypes.cpp b/libs/androidfw/ResourceTypes.cpp
+index d794227ba00..dc5190bdcde 100644
+--- a/libs/androidfw/ResourceTypes.cpp
++++ b/libs/androidfw/ResourceTypes.cpp
+@@ -510,6 +510,18 @@ status_t ResStringPool::setTo(const void* data, size_t size, bool copyData)
+         return (mError=BAD_TYPE);
+     }
+     mSize = mHeader->header.size;
++
++    if (mHeader->stringsStart > mSize) {
++        ALOGW("Bad string block: string pool starts at %u, after total size %u\n",
++                (unsigned int)mHeader->stringsStart, (unsigned int)mSize);
++        return (mError=BAD_TYPE);
++    }
++    if (mHeader->stylesStart > mSize) {
++        ALOGW("Bad string block: style pool starts at %u, after total size %u\n",
++                (unsigned int)mHeader->stylesStart, (unsigned int)mSize);
++        return (mError=BAD_TYPE);
++    }
++
+     mEntries = (const uint32_t*)
+         (((const uint8_t*)data)+mHeader->header.headerSize);
+ 
+@@ -601,19 +613,35 @@ status_t ResStringPool::setTo(const void* data, size_t size, bool copyData)
+             return (mError=BAD_TYPE);
+         }
+ 
+-        if (((const uint8_t*)mEntryStyles-(const uint8_t*)mHeader) > (int)size) {
+-            ALOGW("Bad string block: entry of %d styles extends past data size %d\n",
+-                    (int)((const uint8_t*)mEntryStyles-(const uint8_t*)mHeader),
+-                    (int)size);
++        const size_t styleOffsetsStart =
++            ((const uint8_t*)mEntryStyles - (const uint8_t*)mHeader);
++        // Check for integer overflow before calculating styleOffsetsSize.
++        if (mHeader->styleCount > SIZE_MAX / sizeof(uint32_t)) {
++            ALOGW("Bad string block: integer overflow calculating style offsets size\n");
++            return (mError = BAD_TYPE);
++        }
++        const size_t styleOffsetsSize = mHeader->styleCount * sizeof(uint32_t);
++        if (styleOffsetsSize > size || styleOffsetsStart > (size - styleOffsetsSize)) {
++            ALOGW("Bad string block: entry of %d styles extends past data size %zu\n",
++                    (int)mHeader->styleCount, size);
+             return (mError=BAD_TYPE);
+         }
++
++        if (styleOffsetsStart > mHeader->stringsStart ||
++            styleOffsetsSize > (mHeader->stringsStart - styleOffsetsStart)) {
++          ALOGW("Bad string block: style offsets extend past style data start\n");
++          return (mError = BAD_TYPE);
++        }
++
+         mStyles = (const uint32_t*)
+             (((const uint8_t*)data)+mHeader->stylesStart);
++
+         if (mHeader->stylesStart >= mHeader->header.size) {
+             ALOGW("Bad string block: style pool starts %d, after total size %d\n",
+                     (int)mHeader->stylesStart, (int)mHeader->header.size);
+             return (mError=BAD_TYPE);
+         }
++
+         mStylePoolSize =
+             (mHeader->header.size-mHeader->stylesStart)/sizeof(uint32_t);
+ 
+@@ -1774,6 +1802,11 @@ status_t ResXMLTree::validateNode(const ResXMLTree_node* node) const
+         // check for sensical values pulled out of the stream so far...
+         if ((size >= headerSize + sizeof(ResXMLTree_attrExt))
+                 && ((void*)attrExt > (void*)node)) {
++            if (dtohs(attrExt->attributeSize) < sizeof(ResXMLTree_attribute)) {
++                ALOGW("Bad XML block: attribute size %d is smaller than min expected %d\n",
++                      int(dtohs(attrExt->attributeSize)), int(sizeof(ResXMLTree_attribute)));
++                return BAD_TYPE;
++            }
+             const size_t attrSize = ((size_t)dtohs(attrExt->attributeSize))
+                 * dtohs(attrExt->attributeCount);
+             if ((dtohs(attrExt->attributeStart)+attrSize) <= (size-headerSize)) {
+diff --git a/libs/androidfw/tests/LoadedArsc_test.cpp b/libs/androidfw/tests/LoadedArsc_test.cpp
+index d58e8d20c8a..2261e535df3 100644
+--- a/libs/androidfw/tests/LoadedArsc_test.cpp
++++ b/libs/androidfw/tests/LoadedArsc_test.cpp
+@@ -387,6 +387,30 @@ TEST(LoadedArscTest, GetOverlayableMap) {
+   ASSERT_EQ(map.at("OverlayableResources2"), "overlay://com.android.overlayable");
+ }
+ 
++TEST(LoadedArscTest, LoadArscWithInvalidPackageId) {
++  struct {
++    ResTable_header table_header;
++    ResTable_package package_header;
++  } __attribute__((packed)) data = {};
++
++  data.table_header.header.type = htods(RES_TABLE_TYPE);
++  data.table_header.header.headerSize = htods(sizeof(data.table_header));
++  data.table_header.header.size = htodl(sizeof(data));
++  data.table_header.packageCount = htodl(1);
++
++  data.package_header.header.type = htods(RES_TABLE_PACKAGE_TYPE);
++  data.package_header.header.headerSize = htods(sizeof(data.package_header));
++  data.package_header.header.size = htodl(sizeof(data.package_header));
++  data.package_header.id = htodl(256); // Invalid ID (> 255)
++  data.package_header.typeStrings = htodl(sizeof(data.package_header));
++  data.package_header.keyStrings = htodl(sizeof(data.package_header));
++
++  auto loaded_arsc = LoadedArsc::Load(&data, sizeof(data));
++  ASSERT_THAT(loaded_arsc, IsNull())
++      << "Expected to fail loading but got " << loaded_arsc->GetPackages().size()
++      << " packages, first ID " << loaded_arsc->GetPackages().at(0)->GetPackageId();
++}
++
+ // structs with size fields (like Res_value, ResTable_entry) should be
+ // backwards and forwards compatible (aka checking the size field against
+ // sizeof(Res_value) might not be backwards compatible.
+diff --git a/libs/androidfw/tests/ResourceTypes_test.cpp b/libs/androidfw/tests/ResourceTypes_test.cpp
+new file mode 100644
+index 00000000000..0fe6b225e4f
+--- /dev/null
++++ b/libs/androidfw/tests/ResourceTypes_test.cpp
+@@ -0,0 +1,166 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#include "androidfw/ResourceTypes.h"
++
++#include "androidfw/StringPool.h"
++#include "androidfw/Util.h"
++#include "gmock/gmock.h"
++#include "gtest/gtest.h"
++
++using ::testing::Eq;
++
++namespace android {
++
++TEST(ResourceTypesTest, ResStringPool_PotentialOverflowFindingStyles) {
++  using namespace android;  // For NO_ERROR on Windows.
++
++  // Create proper ResStringPool with 1 style
++  StringPool pool;
++  pool.MakeRef(StyleString{{"foo"}, {Span{{"b"}, 0, 1}}});
++
++  NoOpDiagnostics diag;
++  BigBuffer buffer(1024);
++  StringPool::FlattenUtf8(&buffer, pool, &diag);
++
++  ResStringPool test;
++  std::unique_ptr<uint8_t[]> data = android::util::Copy(buffer);
++  ASSERT_THAT(test.setTo(data.get(), buffer.size()), Eq(NO_ERROR));
++
++  // Change style count to cause potential overflow when finding styles
++  ResStringPool_header* header =
++      const_cast<ResStringPool_header*>(test.data().convert<ResStringPool_header>().unsafe_ptr());
++  header->styleCount = util::HostToDevice32(UINT32_MAX);
++
++  ResStringPool modified;
++  ASSERT_THAT(modified.setTo(test.data(), test.bytes()), Eq(BAD_TYPE));
++}
++
++TEST(ResourceTypesTest, ResStringPool_HeaderStyleCountExceedsStyleOffsetCount) {
++  using namespace android;  // For NO_ERROR on Windows.
++
++  // Create proper ResStringPool with 1 style
++  StringPool pool;
++  pool.MakeRef(StyleString{{"foo"}, {Span{{"b"}, 0, 1}}});
++
++  NoOpDiagnostics diag;
++  BigBuffer buffer(1024);
++  StringPool::FlattenUtf8(&buffer, pool, &diag);
++
++  ResStringPool test;
++  std::unique_ptr<uint8_t[]> data = android::util::Copy(buffer);
++  ASSERT_THAT(test.setTo(data.get(), buffer.size()), Eq(NO_ERROR));
++
++  // Change style count to exceed the actual style count (which should be 1)
++  ResStringPool_header* header =
++      const_cast<ResStringPool_header*>(test.data().convert<ResStringPool_header>().unsafe_ptr());
++  header->styleCount = 2;
++
++  ResStringPool modified;
++  ASSERT_THAT(modified.setTo(test.data(), test.bytes()), Eq(BAD_TYPE));
++}
++
++TEST(ResourceTypesTest, ResStringPool_StyleCountUnboundedWhenStringCountIsZero) {
++  const ResStringPool_span endSpan = {
++      { htodl(ResStringPool_span::END) },
++      htodl(ResStringPool_span::END), htodl(ResStringPool_span::END)
++  };
++
++  struct MockResStringPool {
++    ResStringPool_header header;
++    uint32_t styleOffset;
++    ResStringPool_span terminator;
++  };
++
++  MockResStringPool mock;
++  memset(&mock, 0, sizeof(mock));
++
++  mock.header.header.type = util::HostToDevice16(RES_STRING_POOL_TYPE);
++  mock.header.header.headerSize = util::HostToDevice16(sizeof(ResStringPool_header));
++  mock.header.header.size = util::HostToDevice32(sizeof(mock));
++  mock.header.stringCount = util::HostToDevice32(0);
++  mock.header.styleCount = util::HostToDevice32(100);
++  mock.header.stringsStart = util::HostToDevice32(0xFFFFFFFF);
++  mock.header.stylesStart = util::HostToDevice32(offsetof(MockResStringPool, terminator));
++  mock.terminator = endSpan;
++
++  ResStringPool test;
++  ASSERT_THAT(test.setTo(&mock, sizeof(mock)), Eq(BAD_TYPE));
++}
++
++TEST(ResourceTypesTest, ResStringPool_StyleCountCalculationOverflow) {
++  using namespace android;
++
++  struct MockResStringPool {
++    ResStringPool_header header;
++    uint32_t styleOffset;
++  };
++
++  MockResStringPool mock;
++  memset(&mock, 0, sizeof(mock));
++
++  mock.header.header.type = util::HostToDevice16(RES_STRING_POOL_TYPE);
++  mock.header.header.headerSize = util::HostToDevice16(sizeof(ResStringPool_header));
++  mock.header.header.size = util::HostToDevice32(sizeof(mock));
++  mock.header.stringCount = util::HostToDevice32(0);
++  mock.header.styleCount = util::HostToDevice32(0x40000000u);
++  mock.header.stringsStart = util::HostToDevice32(sizeof(ResStringPool_header));
++  mock.header.stylesStart = util::HostToDevice32(sizeof(ResStringPool_header));
++
++  ResStringPool test;
++  ASSERT_THAT(test.setTo(&mock, sizeof(mock)), Eq(BAD_TYPE));
++}
++
++TEST(ResourceTypesTest, ResXMLTree_ValidateNode_SmallAttributeSize) {
++  struct MockResXMLTree {
++    ResXMLTree_header header;
++    ResStringPool_header pool_header;
++    ResXMLTree_node node;
++    ResXMLTree_attrExt attr_ext;
++    char padding[32];
++  };
++
++  MockResXMLTree mock;
++  memset(&mock, 0, sizeof(mock));
++
++  // XML Tree Header
++  mock.header.header.type = util::HostToDevice16(RES_XML_TYPE);
++  mock.header.header.headerSize = util::HostToDevice16(sizeof(ResXMLTree_header));
++  mock.header.header.size = util::HostToDevice32(sizeof(mock));
++
++  // String Pool Header (empty)
++  mock.pool_header.header.type = util::HostToDevice16(RES_STRING_POOL_TYPE);
++  mock.pool_header.header.headerSize = util::HostToDevice16(sizeof(ResStringPool_header));
++  mock.pool_header.header.size = util::HostToDevice32(sizeof(ResStringPool_header));
++
++  // XML Node
++  mock.node.header.type = util::HostToDevice16(RES_XML_START_ELEMENT_TYPE);
++  mock.node.header.headerSize = util::HostToDevice16(sizeof(ResXMLTree_node));
++  // Set size large enough to pass the existing bounds check even with an invalid attribute size.
++  mock.node.header.size = util::HostToDevice32(
++      sizeof(ResXMLTree_node) + sizeof(ResXMLTree_attrExt) + 20);
++
++  // Attr Ext
++  mock.attr_ext.attributeStart = util::HostToDevice16(sizeof(ResXMLTree_attrExt));
++  mock.attr_ext.attributeSize =
++      util::HostToDevice16(sizeof(ResXMLTree_attribute) - 1); // Too small
++  mock.attr_ext.attributeCount = util::HostToDevice16(1);
++
++  ResXMLTree tree;
++  ASSERT_THAT(tree.setTo(&mock, sizeof(mock)), Eq(BAD_TYPE));
++}
++
++}  // namespace android
+diff --git a/packages/SystemUI/src/com/android/systemui/SlicePermissionActivity.java b/packages/SystemUI/src/com/android/systemui/SlicePermissionActivity.java
+index 47adffc216a..b0aa051b15f 100644
+--- a/packages/SystemUI/src/com/android/systemui/SlicePermissionActivity.java
++++ b/packages/SystemUI/src/com/android/systemui/SlicePermissionActivity.java
+@@ -18,6 +18,7 @@ import static android.view.WindowManager.LayoutParams.SYSTEM_FLAG_HIDE_NON_SYSTE
+ 
+ import android.annotation.Nullable;
+ import android.app.Activity;
++import android.app.ActivityTaskManager;
+ import android.app.AlertDialog;
+ import android.app.slice.SliceManager;
+ import android.app.slice.SliceProvider;
+@@ -29,6 +30,7 @@ import android.content.pm.PackageManager;
+ import android.content.pm.PackageManager.NameNotFoundException;
+ import android.net.Uri;
+ import android.os.Bundle;
++import android.os.RemoteException;
+ import android.text.BidiFormatter;
+ import android.util.EventLog;
+ import android.util.Log;
+@@ -63,6 +65,12 @@ public class SlicePermissionActivity extends Activity implements OnClickListener
+             mProviderPkg = pm.resolveContentProvider(mUri.getAuthority(),
+                     PackageManager.GET_META_DATA).applicationInfo.packageName;
+             verifyCallingPkg();
++
++            if (!isCallerValid()) {
++                finish();
++                return;
++            }
++
+             CharSequence app1 = BidiFormatter.getInstance().unicodeWrap(pm.getApplicationInfo(
+                     mCallingPkg, 0).loadSafeLabel(pm, PackageItemInfo.DEFAULT_MAX_LABEL_SIZE_PX,
+                     PackageItemInfo.SAFE_LABEL_FLAG_TRIM
+@@ -107,6 +115,33 @@ public class SlicePermissionActivity extends Activity implements OnClickListener
+         finish();
+     }
+ 
++    private boolean isCallerValid() {
++        // Validate the true caller to prevent Confused Deputy attacks via spoofed EXTRA_PKG.
++        String actualCaller = null;
++        try {
++             actualCaller = ActivityTaskManager.getService().getLaunchedFromPackage(
++                        getActivityToken());
++        } catch (RemoteException e) {
++            Log.e(TAG, "getLaunchedFromPackage()", e);
++        }
++        if (actualCaller == null) {
++            // Fallback for different Binder contexts
++            actualCaller = getCallingPackage();
++        }
++
++        // This prevents an app from gaining access to slices owned by other apps.
++        if (actualCaller != null
++                && (actualCaller.equals(mProviderPkg)
++                        || actualCaller.equals(getPackageName())
++                        || "android".equals(actualCaller))) {
++            return true;
++        }
++
++        Log.e(TAG, "Direct launch blocked. Expected provider " + mProviderPkg
++                + " or system, but got " + actualCaller);
++        return false;
++    }
++
+     private void verifyCallingPkg() {
+         final String providerPkg = getIntent().getStringExtra("provider_pkg");
+         if (providerPkg == null || mProviderPkg.equals(providerPkg)) return;
+diff --git a/packages/SystemUI/tests/src/com/android/systemui/SlicePermissionActivityTest.kt b/packages/SystemUI/tests/src/com/android/systemui/SlicePermissionActivityTest.kt
+new file mode 100644
+index 00000000000..cdf46cc6ebf
+--- /dev/null
++++ b/packages/SystemUI/tests/src/com/android/systemui/SlicePermissionActivityTest.kt
+@@ -0,0 +1,284 @@
++/*
++ * Copyright (C) 2018 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file
++ * except in compliance with the License. You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software distributed under the
++ * License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied. See the License for the specific language governing
++ * permissions and limitations under the License.
++ */
++
++package com.android.systemui
++
++import android.app.Activity
++import android.app.Application
++import android.app.FragmentController
++import android.app.slice.SliceManager
++import android.app.slice.SliceProvider
++import android.content.ContentResolver
++import android.content.Context
++import android.content.ContextWrapper
++import android.content.Intent
++import android.content.pm.ActivityInfo
++import android.content.pm.ApplicationInfo
++import android.content.pm.PackageManager
++import android.content.pm.ProviderInfo
++import android.net.Uri
++import android.os.Bundle
++import android.testing.TestableLooper.RunWithLooper
++import android.view.Window
++import android.window.OnBackInvokedDispatcher
++import androidx.test.ext.junit.runners.AndroidJUnit4
++import androidx.test.filters.SmallTest
++import com.google.common.truth.Truth.assertThat
++import org.junit.Before
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.mockito.ArgumentMatchers.any
++import org.mockito.ArgumentMatchers.anyFloat
++import org.mockito.ArgumentMatchers.anyInt
++import org.mockito.Mockito.mock
++import org.mockito.Mockito.`when` as whenever
++
++@SmallTest
++@RunWith(AndroidJUnit4::class)
++@RunWithLooper
++class SlicePermissionActivityTest : SysuiTestCase() {
++
++    companion object {
++        private const val TEST_PKG = "com.example.test"
++        private const val SPOOF_PKG = "com.example.spoof"
++        private const val PROVIDER_PKG = "com.example.provider"
++    }
++
++    private lateinit var mActivity: TestSlicePermissionActivity
++    private lateinit var mIntent: Intent
++    private lateinit var mMockContentResolver: ContentResolver
++    private lateinit var mMockPackageManager: PackageManager
++    private lateinit var mMockSliceManager: SliceManager
++
++    @Before
++    fun setUp() {
++        mActivity = TestSlicePermissionActivity()
++
++        try {
++            val activityInfoField = Activity::class.java.getDeclaredField("mActivityInfo")
++            activityInfoField.isAccessible = true
++            activityInfoField.set(mActivity, ActivityInfo())
++
++            val fragmentsField = Activity::class.java.getDeclaredField("mFragments")
++            fragmentsField.isAccessible = true
++            fragmentsField.set(mActivity, mock(FragmentController::class.java))
++
++            val applicationField = Activity::class.java.getDeclaredField("mApplication")
++            applicationField.isAccessible = true
++            applicationField.set(mActivity, mock(Application::class.java))
++
++            val windowField = Activity::class.java.getDeclaredField("mWindow")
++            windowField.isAccessible = true
++            val mockWindow = mock(Window::class.java)
++            val mockDispatcher = mock(OnBackInvokedDispatcher::class.java)
++            whenever(mockWindow.onBackInvokedDispatcher).thenReturn(mockDispatcher)
++            windowField.set(mActivity, mockWindow)
++
++            val baseField = ContextWrapper::class.java.getDeclaredField("mBase")
++            baseField.isAccessible = true
++            val mockBase = mock(Context::class.java)
++            whenever(mockBase.applicationInfo).thenReturn(ApplicationInfo())
++            baseField.set(mActivity, mockBase)
++        } catch (e: Exception) {
++            e.printStackTrace()
++        }
++
++        mIntent = Intent(SliceManager.ACTION_REQUEST_SLICE_PERMISSION)
++        val uri = Uri.parse("content://com.example.provider/slice")
++        mIntent.putExtra(SliceProvider.EXTRA_BIND_URI, uri)
++        mIntent.putExtra(SliceProvider.EXTRA_PKG, TEST_PKG)
++        mActivity.intent = mIntent
++
++        mMockContentResolver = mock(ContentResolver::class.java)
++        mMockSliceManager = mock(SliceManager::class.java)
++
++        mActivity.setContentResolver(mMockContentResolver)
++        mActivity.setSliceManager(mMockSliceManager)
++
++        whenever(mMockContentResolver.getType(uri)).thenReturn(SliceProvider.SLICE_TYPE)
++
++        val providerInfo = ProviderInfo()
++        providerInfo.applicationInfo = ApplicationInfo()
++        providerInfo.applicationInfo.packageName = PROVIDER_PKG
++
++        val appInfo = mock(ApplicationInfo::class.java)
++        appInfo.packageName = TEST_PKG
++        appInfo.uid = 10001
++        whenever(appInfo.loadSafeLabel(any(), anyFloat(), anyInt())).thenReturn("Test App 1")
++
++        val providerAppInfo = mock(ApplicationInfo::class.java)
++        providerAppInfo.packageName = PROVIDER_PKG
++        providerAppInfo.uid = 10002
++        whenever(providerAppInfo.loadSafeLabel(any(), anyFloat(), anyInt())).thenReturn("Test App 2")
++
++        // Bypass strict signature matching to survive internal AOSP PackageManager changes
++        mMockPackageManager = mock(PackageManager::class.java) { invocation ->
++            val methodName = invocation.method.name
++
++            if ("resolveContentProvider" == methodName) {
++                return@mock providerInfo
++            } else if ("getApplicationInfo" == methodName) {
++                val pkg = invocation.getArgument<String>(0)
++                if (TEST_PKG == pkg) return@mock appInfo
++                if (PROVIDER_PKG == pkg) return@mock providerAppInfo
++
++                val dummy = ApplicationInfo()
++                dummy.packageName = pkg
++                return@mock dummy
++            }
++
++            org.mockito.Mockito.RETURNS_DEFAULTS.answer(invocation)
++        }
++
++        mActivity.setPackageManager(mMockPackageManager)
++    }
++
++    @Test
++    fun testValidCaller_providerPkg() {
++        mActivity.setLaunchedFromPackage(PROVIDER_PKG)
++        try {
++            mActivity.onCreate(Bundle())
++        } catch (e: Exception) {
++            // Naked activity will crash during AlertDialog layout, which means it bypassed finish()
++        }
++        assertThat(mActivity.isTestFinishing).isFalse()
++    }
++
++    @Test
++    fun testValidCaller_systemuiPkg() {
++        mActivity.setLaunchedFromPackage("com.android.systemui")
++        try {
++            mActivity.onCreate(Bundle())
++        } catch (e: Exception) {
++        }
++        assertThat(mActivity.isTestFinishing).isFalse()
++    }
++
++    @Test
++    fun testValidCaller_androidPkg() {
++        mActivity.setLaunchedFromPackage("android")
++        try {
++            mActivity.onCreate(Bundle())
++        } catch (e: Exception) {
++        }
++        assertThat(mActivity.isTestFinishing).isFalse()
++    }
++
++    @Test
++    fun testValidCaller_fallbackToCallingPkg() {
++        mActivity.setLaunchedFromPackage(null)
++        mActivity.setCallingPackage(PROVIDER_PKG)
++        try {
++            mActivity.onCreate(Bundle())
++        } catch (e: Exception) {
++        }
++        assertThat(mActivity.isTestFinishing).isFalse()
++    }
++
++    @Test
++    fun testInvalidCaller_untrustedPkg() {
++        // Set the caller to an arbitrary package not allowed
++        mActivity.setLaunchedFromPackage(SPOOF_PKG)
++
++        // No exception should be thrown by finish() in the test
++        mActivity.onCreate(Bundle())
++
++        // Assert that finish() was called
++        assertThat(mActivity.isTestFinishing).isTrue()
++    }
++
++    private inner class TestSlicePermissionActivity : SlicePermissionActivity() {
++        private var mTestCallingPackage: String? = null
++        private var mTestLaunchedFromPackage: String? = null
++        private var mTestReferrer: Uri? = null
++        private var mTestContentResolver: ContentResolver? = null
++        private var mTestPackageManager: PackageManager? = null
++        private var mTestSliceManager: SliceManager? = null
++
++        // Custom tracking to bypass Robolectric's broken naked activity lifecycle
++        var isTestFinishing = false
++            private set
++
++        fun setCallingPackage(pkg: String?) {
++            mTestCallingPackage = pkg
++        }
++
++        fun setLaunchedFromPackage(pkg: String?) {
++            mTestLaunchedFromPackage = pkg
++        }
++
++        fun setReferrer(referrer: Uri?) {
++            mTestReferrer = referrer
++        }
++
++        fun setContentResolver(cr: ContentResolver?) {
++            mTestContentResolver = cr
++        }
++
++        fun setPackageManager(pm: PackageManager?) {
++            mTestPackageManager = pm
++        }
++
++        fun setSliceManager(sm: SliceManager?) {
++            mTestSliceManager = sm
++        }
++
++        override fun getCallingPackage(): String? {
++            return mTestCallingPackage
++        }
++
++        override fun getLaunchedFromPackage(): String? {
++            return mTestLaunchedFromPackage
++        }
++
++        override fun getPackageName(): String {
++            return "com.android.systemui"
++        }
++
++        override fun getApplicationInfo(): ApplicationInfo {
++            val appInfo = ApplicationInfo()
++            appInfo.packageName = "com.android.systemui"
++            appInfo.targetSdkVersion = 32
++            return appInfo
++        }
++
++        override fun getReferrer(): Uri? {
++            return mTestReferrer
++        }
++
++        override fun getContentResolver(): ContentResolver {
++            return mTestContentResolver ?: super.getContentResolver()
++        }
++
++        override fun getPackageManager(): PackageManager {
++            return mTestPackageManager ?: super.getPackageManager()
++        }
++
++        override fun getSystemService(name: String): Any? {
++            if (Context.SLICE_SERVICE == name && mTestSliceManager != null) {
++                return mTestSliceManager
++            }
++            return super.getSystemService(name)
++        }
++
++        override fun finish() {
++            isTestFinishing = true
++        }
++
++        // To make onCreate visible in tests since protected members are scoped differently in kotlin sometimes
++        public override fun onCreate(savedInstanceState: Bundle?) {
++            super.onCreate(savedInstanceState)
++        }
++    }
++}
+diff --git a/services/core/java/com/android/server/StorageManagerService.java b/services/core/java/com/android/server/StorageManagerService.java
+index 99c59fdb550..7cd5c675b3d 100644
+--- a/services/core/java/com/android/server/StorageManagerService.java
++++ b/services/core/java/com/android/server/StorageManagerService.java
+@@ -3001,6 +3001,7 @@ class StorageManagerService extends IStorageManager.Stub
+     public @Nullable ParcelFileDescriptor openProxyFileDescriptor(
+             int mountId, int fileId, int mode) {
+         Slog.v(TAG, "mountProxyFileDescriptor");
++        final int uid = Binder.getCallingUid();
+ 
+         // We only support a narrow set of incoming mode flags
+         mode &= MODE_READ_WRITE;
+@@ -3011,7 +3012,7 @@ class StorageManagerService extends IStorageManager.Stub
+                     Slog.e(TAG, "FuseBridge has not been created");
+                     return null;
+                 }
+-                return mAppFuseBridge.openFile(mountId, fileId, mode);
++                return mAppFuseBridge.openFile(uid, mountId, fileId, mode);
+             }
+         } catch (FuseUnavailableMountException | InterruptedException error) {
+             Slog.v(TAG, "The mount point has already been invalid", error);
+diff --git a/services/core/java/com/android/server/accounts/AccountsDb.java b/services/core/java/com/android/server/accounts/AccountsDb.java
+index da665906a70..c9c09c26858 100644
+--- a/services/core/java/com/android/server/accounts/AccountsDb.java
++++ b/services/core/java/com/android/server/accounts/AccountsDb.java
+@@ -177,7 +177,8 @@ class AccountsDb implements AutoCloseable {
+ 
+     private static final String META_KEY_FOR_AUTHENTICATOR_UID_FOR_TYPE_PREFIX =
+             "auth_uid_for_type:";
+-    private static final String META_KEY_DELIMITER = ":";
++    private static final int META_KEY_PREFIX_LEN =
++            META_KEY_FOR_AUTHENTICATOR_UID_FOR_TYPE_PREFIX.length();
+     private static final String SELECTION_META_BY_AUTHENTICATOR_TYPE = META_KEY + " LIKE ?";
+ 
+     private final DeDatabaseHelper mDeDatabase;
+@@ -1055,8 +1056,8 @@ class AccountsDb implements AutoCloseable {
+         Map<String, Integer> map = new LinkedHashMap<>();
+         try {
+             while (metaCursor.moveToNext()) {
+-                String type = TextUtils
+-                        .split(metaCursor.getString(0), META_KEY_DELIMITER)[1];
++                String typeWithPrefix = metaCursor.getString(0);
++                String type = typeWithPrefix.substring(META_KEY_PREFIX_LEN);
+                 String uidStr = metaCursor.getString(1);
+                 if (TextUtils.isEmpty(type) || TextUtils.isEmpty(uidStr)) {
+                     // Should never happen.
+diff --git a/services/core/java/com/android/server/am/ActivityManagerService.java b/services/core/java/com/android/server/am/ActivityManagerService.java
+index e05b0cbd71f..5515ac4f6be 100644
+--- a/services/core/java/com/android/server/am/ActivityManagerService.java
++++ b/services/core/java/com/android/server/am/ActivityManagerService.java
+@@ -4016,6 +4016,18 @@ public class ActivityManagerService extends IActivityManager.Stub
+     @Override
+     public boolean clearApplicationUserData(final String packageName, boolean keepState,
+             final IPackageDataObserver observer, int userId) {
++        return clearApplicationUserData(packageName, keepState, observer, userId, true);
++    }
++
++    @Override
++    public boolean clearApplicationUserDataWithoutPermissionReset(final String packageName,
++            boolean keepState, final IPackageDataObserver observer, int userId) {
++        return clearApplicationUserData(packageName, keepState, observer, userId, false);
++    }
++
++    private boolean clearApplicationUserData(final String packageName, boolean keepState,
++            final IPackageDataObserver observer, int userId,
++            boolean restorePregrantedPermissions) {
+         enforceNotIsolatedCaller("clearApplicationUserData");
+         int uid = Binder.getCallingUid();
+         int pid = Binder.getCallingPid();
+@@ -4028,31 +4040,40 @@ public class ActivityManagerService extends IActivityManager.Stub
+         long callingId = Binder.clearCallingIdentity();
+         try {
+             IPackageManager pm = AppGlobals.getPackageManager();
++            boolean permitted = true;
+             synchronized(this) {
+                 // Instant packages are not protected
+                 if (getPackageManagerInternalLocked().isPackageDataProtected(
+                         resolvedUserId, packageName)) {
+-                    throw new SecurityException(
+-                            "Cannot clear data for a protected package: " + packageName);
++                    if (ActivityManager.checkUidPermission(android.Manifest.permission.MANAGE_USERS,
++                            uid) == PERMISSION_GRANTED) {
++                        // The caller has the MANAGE_USERS permission, tell them what's going on.
++                        throw new SecurityException(
++                                "Cannot clear data for a protected package: " + packageName);
++                    } else {
++                        permitted = false; // fall through and throw the SecurityException below.
++                    }
+                 }
+ 
+                 ApplicationInfo applicationInfo = null;
+-                try {
+-                    applicationInfo = pm.getApplicationInfo(packageName,
+-                            MATCH_UNINSTALLED_PACKAGES, resolvedUserId);
+-                } catch (RemoteException e) {
+-                    /* ignore */
++                if (permitted) {
++                    try {
++                        applicationInfo = pm.getApplicationInfo(packageName,
++                                MATCH_UNINSTALLED_PACKAGES, resolvedUserId);
++                    } catch (RemoteException e) {
++                        /* ignore */
++                    }
++                    permitted = (applicationInfo != null && applicationInfo.uid == uid
++                        && !restorePregrantedPermissions) // own uid data, not changing pregrants
++                            || (checkComponentPermission(permission.CLEAR_APP_USER_DATA,
++                                    pid, uid, -1, true) == PackageManager.PERMISSION_GRANTED);
+                 }
+-                appInfo = applicationInfo;
+-
+-                final boolean clearingOwnUidData = appInfo != null && appInfo.uid == uid;
+-
+-                if (!clearingOwnUidData && checkComponentPermission(permission.CLEAR_APP_USER_DATA,
+-                        pid, uid, -1, true) != PackageManager.PERMISSION_GRANTED) {
++                if (!permitted) {
+                     throw new SecurityException("PID " + pid + " does not have permission "
+                             + android.Manifest.permission.CLEAR_APP_USER_DATA + " to clear data"
+                             + " of package " + packageName);
+                 }
++                appInfo = applicationInfo;
+ 
+                 final boolean hasInstantMetadata = getPackageManagerInternalLocked()
+                         .hasInstantApplicationMetadata(packageName, resolvedUserId);
+@@ -4119,7 +4140,8 @@ public class ActivityManagerService extends IActivityManager.Stub
+ 
+             try {
+                 // Clear application user data
+-                pm.clearApplicationUserData(packageName, localObserver, resolvedUserId);
++                pm.clearApplicationUserData(packageName, localObserver, resolvedUserId,
++                        restorePregrantedPermissions);
+ 
+                 if (appInfo != null) {
+                     // Restore already established notification state and permission grants,
+diff --git a/services/core/java/com/android/server/pm/PackageInstallerService.java b/services/core/java/com/android/server/pm/PackageInstallerService.java
+index 6c77a9575dc..71000a98aab 100644
+--- a/services/core/java/com/android/server/pm/PackageInstallerService.java
++++ b/services/core/java/com/android/server/pm/PackageInstallerService.java
+@@ -653,6 +653,14 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
+                 // For now, installs to adopted media are treated as internal from
+                 // an install flag point-of-view.
+                 params.installFlags |= PackageManager.INSTALL_INTERNAL;
++                // Check if volumeUuid value is valid, else fail.
++                try {
++                    StorageManager.convert(params.volumeUuid);
++                } catch (IllegalArgumentException e) {
++                    throw new IllegalArgumentException("Invalid volumeUuid value in session "
++                            + "params: "
++                            + params.volumeUuid);
++                }
+             } else {
+                 params.installFlags |= PackageManager.INSTALL_INTERNAL;
+ 
+diff --git a/services/core/java/com/android/server/pm/PackageManagerService.java b/services/core/java/com/android/server/pm/PackageManagerService.java
+index db2f2f43b7f..8106275da27 100644
+--- a/services/core/java/com/android/server/pm/PackageManagerService.java
++++ b/services/core/java/com/android/server/pm/PackageManagerService.java
+@@ -20034,7 +20034,8 @@ public class PackageManagerService extends IPackageManager.Stub
+ 
+     @Override
+     public void clearApplicationUserData(final String packageName,
+-            final IPackageDataObserver observer, final int userId) {
++            final IPackageDataObserver observer, final int userId,
++            boolean restorePregrantedPermissions) {
+         mContext.enforceCallingOrSelfPermission(
+                 android.Manifest.permission.CLEAR_APP_USER_DATA, null);
+ 
+@@ -20057,7 +20058,8 @@ public class PackageManagerService extends IPackageManager.Stub
+                     try (PackageFreezer freezer = freezePackage(packageName,
+                             "clearApplicationUserData")) {
+                         synchronized (mInstallLock) {
+-                            succeeded = clearApplicationUserDataLIF(packageName, userId);
++                            succeeded = clearApplicationUserDataLIF(packageName, userId,
++                                    restorePregrantedPermissions);
+                         }
+                         synchronized (mPackages) {
+                             mInstantAppRegistry.deleteInstantApplicationMetadataLPw(
+@@ -20093,7 +20095,8 @@ public class PackageManagerService extends IPackageManager.Stub
+         });
+     }
+ 
+-    private boolean clearApplicationUserDataLIF(String packageName, int userId) {
++    private boolean clearApplicationUserDataLIF(String packageName, int userId,
++            boolean restorePregrantedPermissions) {
+         if (packageName == null) {
+             Slog.w(TAG, "Attempt to delete null packageName.");
+             return false;
+diff --git a/services/core/java/com/android/server/storage/AppFuseBridge.java b/services/core/java/com/android/server/storage/AppFuseBridge.java
+index 9d6a64701e8..6a2678ba600 100644
+--- a/services/core/java/com/android/server/storage/AppFuseBridge.java
++++ b/services/core/java/com/android/server/storage/AppFuseBridge.java
+@@ -86,12 +86,14 @@ public class AppFuseBridge implements Runnable {
+         }
+     }
+ 
+-    public ParcelFileDescriptor openFile(int mountId, int fileId, int mode)
++    public ParcelFileDescriptor openFile(int uid, int mountId, int fileId, int mode)
+             throws FuseUnavailableMountException, InterruptedException {
+         final MountScope scope;
+         synchronized (this) {
+             scope = mScopes.get(mountId);
+-            if (scope == null) {
++            // check that the process attempting to open this file is the actual owner
++            // who created the mounted.
++            if (scope == null || scope.uid != uid) {
+                 throw new FuseUnavailableMountException(mountId);
+             }
+         }
+diff --git a/services/core/java/com/android/server/wm/WindowState.java b/services/core/java/com/android/server/wm/WindowState.java
+index 8890ff3726a..57230e9cb01 100644
+--- a/services/core/java/com/android/server/wm/WindowState.java
++++ b/services/core/java/com/android/server/wm/WindowState.java
+@@ -2418,6 +2418,9 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+             }
+             if (!isVisibleByPolicy()) {
+                 mWinAnimator.hide("checkPolicyVisibilityChange");
++                if (mSurfaceControl != null) {
++                    getPendingTransaction().hide(mSurfaceControl);
++                }
+                 if (isFocused()) {
+                     if (DEBUG_FOCUS_LIGHT) Slog.i(TAG,
+                             "setAnimationLocked: setting mFocusMayChange true");
+@@ -2696,6 +2699,9 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+         }
+         setPolicyVisibilityFlag(LEGACY_POLICY_VISIBILITY);
+         mLegacyPolicyVisibilityAfterAnim = true;
++        if (mSurfaceControl != null) {
++            getPendingTransaction().show(mSurfaceControl);
++        }
+         if (doAnimation) {
+             mWinAnimator.applyAnimationLocked(TRANSIT_ENTER, true);
+         }
+@@ -2718,6 +2724,16 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+             if (!mToken.okToAnimate()) {
+                 doAnimation = false;
+             }
++            if (mForceHideNonSystemOverlayWindow || mHiddenWhileSuspended
++                    || !mAppOpVisibility || mPermanentlyHidden) {
++                if (isAnimating()) {
++                    if (mAnimatingExit) {
++                        // Hide immediately if the window is playing an exit animation.
++                        doAnimation = false;
++                    }
++                    cancelAnimation();
++                }
++            }
+         }
+         boolean current =
+                 doAnimation ? mLegacyPolicyVisibilityAfterAnim : isLegacyPolicyVisibility();
+@@ -2747,6 +2763,9 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+                         "WindowState.hideLw: setting mFocusMayChange true");
+                 mWmService.mFocusMayChange = true;
+             }
++            if (mSurfaceControl != null) {
++                getPendingTransaction().hide(mSurfaceControl);
++            }
+         }
+         if (requestAnim) {
+             mWmService.scheduleAnimationLocked();
+@@ -2779,8 +2798,9 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+     }
+ 
+     void setHiddenWhileSuspended(boolean hide) {
++        final int baseType = getBaseType();
+         if (mOwnerCanAddInternalSystemWindow
+-                || (!isSystemAlertWindowType(mAttrs.type) && mAttrs.type != TYPE_TOAST)) {
++                || (!isSystemAlertWindowType(baseType) && baseType != TYPE_TOAST)) {
+             return;
+         }
+         if (mHiddenWhileSuspended == hide) {
+diff --git a/services/devicepolicy/java/com/android/server/devicepolicy/DevicePolicyManagerService.java b/services/devicepolicy/java/com/android/server/devicepolicy/DevicePolicyManagerService.java
+index 00183b96179..b28c7d089f6 100644
+--- a/services/devicepolicy/java/com/android/server/devicepolicy/DevicePolicyManagerService.java
++++ b/services/devicepolicy/java/com/android/server/devicepolicy/DevicePolicyManagerService.java
+@@ -132,6 +132,7 @@ import android.app.admin.DevicePolicyManager.PasswordComplexity;
+ import android.app.admin.DevicePolicyManagerInternal;
+ import android.app.admin.NetworkEvent;
+ import android.app.admin.PasswordMetrics;
++import android.app.admin.PolicySizeVerifier;
+ import android.app.admin.SecurityLog;
+ import android.app.admin.SecurityLog.SecurityEvent;
+ import android.app.admin.StartInstallingUpdateCallback;
+@@ -6954,7 +6955,10 @@ public class DevicePolicyManagerService extends BaseIDevicePolicyManager {
+                 admin.globalProxySpec = null;
+                 admin.globalProxyExclusionList = null;
+             } else {
+-
++                PolicySizeVerifier.enforceMaxStringLength(proxySpec, "proxySpec");
++                if (exclusionList != null) {
++                    PolicySizeVerifier.enforceMaxStringLength(exclusionList, "exclusionList");
++                }
+                 admin.specifiesGlobalProxy = true;
+                 admin.globalProxySpec = proxySpec;
+                 admin.globalProxyExclusionList = exclusionList;
+diff --git a/services/tests/servicestests/res/xml/device_admin_sample.xml b/services/tests/servicestests/res/xml/device_admin_sample.xml
+index 032debbb92b..663d2612c22 100644
+--- a/services/tests/servicestests/res/xml/device_admin_sample.xml
++++ b/services/tests/servicestests/res/xml/device_admin_sample.xml
+@@ -25,5 +25,6 @@
+         <encrypted-storage />
+         <disable-camera />
+         <disable-keyguard-features />
++        <set-global-proxy />
+     </uses-policies>
+ </device-admin>
+diff --git a/services/tests/wmtests/src/com/android/server/wm/WindowStateTests.java b/services/tests/wmtests/src/com/android/server/wm/WindowStateTests.java
+index 15d0fd90ef7..b5eb722f705 100644
+--- a/services/tests/wmtests/src/com/android/server/wm/WindowStateTests.java
++++ b/services/tests/wmtests/src/com/android/server/wm/WindowStateTests.java
+@@ -189,6 +189,18 @@ public class WindowStateTests extends WindowTestsBase {
+         verify(overlayWindow).showLw(true, true);
+     }
+ 
++    @Test
++    public void testSubWindowHiddenWhenSuspended() {
++        final WindowState parent = createWindow(null, TYPE_APPLICATION_OVERLAY, "parent");
++        final WindowState subWindow = spy(
++                createWindow(parent, TYPE_APPLICATION_PANEL, "subWindow"));
++
++        subWindow.setHiddenWhileSuspended(true);
++        verify(subWindow).hide(true /* doAnimation */, true /* requestAnim */);
++        subWindow.setHiddenWhileSuspended(false);
++        verify(subWindow).show(true /* doAnimation */, true /* requestAnim */);
++    }
++
+     @Test
+     public void testGetTopParentWindow() {
+         final WindowState root = createWindow(null, TYPE_APPLICATION, "root");
+@@ -213,10 +225,13 @@ public class WindowStateTests extends WindowTestsBase {
+         assertTrue(window.isOnScreen());
+         window.hideLw(false /* doAnimation */);
+         assertFalse(window.isOnScreen());
++        verify(mTransaction).hide(window.mSurfaceControl);
++        clearInvocations(mTransaction);
+ 
+         // Verifies that a window without animation can be hidden even if its parent is animating.
+         window.show(false /* doAnimation */, false /* requestAnim */);
+         assertTrue(window.isVisibleByPolicy());
++        verify(mTransaction).show(window.mSurfaceControl);
+         window.getParent().startAnimation(mTransaction, mock(AnimationAdapter.class),
+                 false /* hidden */, SurfaceAnimator.ANIMATION_TYPE_WINDOW_ANIMATION);
+         window.mAttrs.windowAnimations = 0;

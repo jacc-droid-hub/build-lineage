@@ -1,0 +1,2705 @@
+# PWD: frameworks/base
+#
+# Newer Android security fixes for the framework, ported from LineageOS 18.1:
+# - Apps can't pretend to be another app when they start activities, or start them from the background
+#   through the heavy-weight app switcher and the equalizer notification of the volume code.
+# - Overlays stay hidden without the permission, toasts can't be tied to other windows, and virtual
+#   displays made by apps can't turn on the screen.
+# - Suspended apps can't use the microphone, camera or location through another path.
+# - Limits for app icons (2048 px), shortcuts (32 KB), saved app states, keyboard lists, keyboard
+#   settings, saved file permissions, approved services and device admin descriptions, so that one app
+#   can't slow down, crash or boot loop the phone.
+# - USB can't switch to file transfer by itself while the phone is locked.
+# - Device admins can't be installed on an SD card, companion device pairing needs the app on screen,
+#   and permission names are trimmed.
+# - Apps can't see the title and icon of another app's activity in their task.
+# - Clearing its own data no longer gives an app its default permissions back.
+# - Biometric prompts of Settings go away when another screen comes up.
+
+diff --git a/core/java/android/accounts/GrantCredentialsPermissionActivity.java b/core/java/android/accounts/GrantCredentialsPermissionActivity.java
+index 5dc6e602e5d..2e55ee308ce 100644
+--- a/core/java/android/accounts/GrantCredentialsPermissionActivity.java
++++ b/core/java/android/accounts/GrantCredentialsPermissionActivity.java
+@@ -19,6 +19,7 @@ import android.app.Activity;
+ import android.app.ActivityTaskManager;
+ import android.content.Context;
+ import android.content.Intent;
++import android.content.pm.PackageItemInfo;
+ import android.content.pm.PackageManager;
+ import android.content.res.Resources;
+ import android.os.Bundle;
+@@ -120,7 +121,7 @@ public class GrantCredentialsPermissionActivity extends Activity implements View
+                         runOnUiThread(new Runnable() {
+                             public void run() {
+                                 if (!isFinishing()) {
+-                                    authTokenTypeView.setText(authTokenLabel);
++                                    authTokenTypeView.setText(makeSafe(authTokenLabel));
+                                     authTokenTypeView.setVisibility(View.VISIBLE);
+                                 }
+                             }
+@@ -150,11 +151,22 @@ public class GrantCredentialsPermissionActivity extends Activity implements View
+             } catch (PackageManager.NameNotFoundException e) {
+                 packageLabel = pkg;
+             }
+-            packagesListView.addView(newPackageView(packageLabel));
++            packagesListView.addView(newPackageView(makeSafe(packageLabel)));
+         }
+ 
+-        ((TextView) findViewById(R.id.account_name)).setText(mAccount.name);
+-        ((TextView) findViewById(R.id.account_type)).setText(accountTypeLabel);
++        ((TextView) findViewById(R.id.account_name)).setText(makeSafe(mAccount.name));
++        ((TextView) findViewById(R.id.account_type)).setText(makeSafe(accountTypeLabel));
++    }
++
++    private String makeSafe(String label) {
++        if (TextUtils.isEmpty(label)) {
++            return label;
++        }
++        return TextUtils.makeSafeForPresentation(label,
++                PackageItemInfo.MAX_SAFE_LABEL_LENGTH,
++                PackageItemInfo.DEFAULT_MAX_LABEL_SIZE_PX,
++                TextUtils.SAFE_STRING_FLAG_TRIM | TextUtils.SAFE_STRING_FLAG_FIRST_LINE)
++                .toString();
+     }
+ 
+     private String getAccountLabel(Account account) {
+diff --git a/core/java/android/app/ApplicationPackageManager.java b/core/java/android/app/ApplicationPackageManager.java
+index ef25a1fd244..f86c516c239 100644
+--- a/core/java/android/app/ApplicationPackageManager.java
++++ b/core/java/android/app/ApplicationPackageManager.java
+@@ -1289,6 +1289,14 @@ public class ApplicationPackageManager extends PackageManager {
+     @Override
+     public Drawable getDrawable(String packageName, @DrawableRes int resId,
+             @Nullable ApplicationInfo appInfo) {
++        return getDrawableInternal(packageName, resId, appInfo, false /* isIcon */);
++    }
++
++    /** @hide */
++    @Nullable
++    @Override
++    public Drawable getDrawableInternal(String packageName, @DrawableRes int resId,
++            @Nullable ApplicationInfo appInfo, boolean isIcon) {
+         final ResourceName name = new ResourceName(packageName, resId);
+         final Drawable cachedIcon = getCachedIcon(name);
+         if (cachedIcon != null) {
+@@ -1306,7 +1314,9 @@ public class ApplicationPackageManager extends PackageManager {
+         if (resId != 0) {
+             try {
+                 final Resources r = getResourcesForApplication(appInfo);
+-                final Drawable dr = r.getDrawable(resId, null);
++                final Drawable dr = isIcon
++                        ? r.getDrawableForDensityCapped(resId, 0, null)
++                        : r.getDrawable(resId, null);
+                 if (dr != null) {
+                     putCachedIcon(name, dr);
+                 }
+@@ -2776,7 +2786,8 @@ public class ApplicationPackageManager extends PackageManager {
+         }
+         Drawable dr = null;
+         if (itemInfo.packageName != null) {
+-            dr = getDrawable(itemInfo.packageName, itemInfo.icon, appInfo);
++            dr = getDrawableInternal(itemInfo.packageName, itemInfo.icon, appInfo,
++                    true /* isIcon */);
+         }
+         if (dr == null && itemInfo != appInfo && appInfo != null) {
+             dr = loadUnbadgedItemIcon(appInfo, appInfo);
+diff --git a/core/java/android/app/INotificationManager.aidl b/core/java/android/app/INotificationManager.aidl
+index a4fe2cdaa54..f70d1692ae9 100644
+--- a/core/java/android/app/INotificationManager.aidl
++++ b/core/java/android/app/INotificationManager.aidl
+@@ -184,7 +184,7 @@ interface INotificationManager
+     void setNotificationPolicyAccessGranted(String pkg, boolean granted);
+     void setNotificationPolicyAccessGrantedForUser(String pkg, int userId, boolean granted);
+     AutomaticZenRule getAutomaticZenRule(String id);
+-    List<ZenModeConfig.ZenRule> getZenRules();
++    ParceledListSlice getZenRules();
+     String addAutomaticZenRule(in AutomaticZenRule automaticZenRule, String pkg);
+     boolean updateAutomaticZenRule(String id, in AutomaticZenRule automaticZenRule);
+     boolean removeAutomaticZenRule(String id);
+diff --git a/core/java/android/app/NotificationManager.java b/core/java/android/app/NotificationManager.java
+index 3f0fff4f40d..e2b44ec8a81 100644
+--- a/core/java/android/app/NotificationManager.java
++++ b/core/java/android/app/NotificationManager.java
+@@ -926,9 +926,9 @@ public class NotificationManager {
+     public Map<String, AutomaticZenRule> getAutomaticZenRules() {
+         INotificationManager service = getService();
+         try {
+-            List<ZenModeConfig.ZenRule> rules = service.getZenRules();
++            ParceledListSlice<ZenModeConfig.ZenRule> rules = service.getZenRules();
+             Map<String, AutomaticZenRule> ruleMap = new HashMap<>();
+-            for (ZenModeConfig.ZenRule rule : rules) {
++            for (ZenModeConfig.ZenRule rule : rules.getList()) {
+                 AutomaticZenRule azr = new AutomaticZenRule(rule.name, rule.component,
+                         rule.configurationActivity, rule.conditionId, rule.zenPolicy,
+                         zenModeToInterruptionFilter(rule.zenMode), rule.enabled,
+diff --git a/core/java/android/app/admin/DeviceAdminInfo.java b/core/java/android/app/admin/DeviceAdminInfo.java
+index 8d40cea4c80..4196efd1078 100644
+--- a/core/java/android/app/admin/DeviceAdminInfo.java
++++ b/core/java/android/app/admin/DeviceAdminInfo.java
+@@ -33,6 +33,7 @@ import android.os.Build;
+ import android.os.Parcel;
+ import android.os.Parcelable;
+ import android.os.PersistableBundle;
++import android.text.TextUtils;
+ import android.util.AttributeSet;
+ import android.util.Log;
+ import android.util.Printer;
+@@ -52,6 +53,8 @@ import java.util.HashMap;
+  * component.
+  */
+ public final class DeviceAdminInfo implements Parcelable {
++    private static final int MAX_SAFE_DESCRIPTION_LENGTH = 1024;
++
+     static final String TAG = "DeviceAdminInfo";
+ 
+     /**
+@@ -433,6 +436,15 @@ public final class DeviceAdminInfo implements Parcelable {
+         throw new NotFoundException();
+     }
+ 
++    /**
++     * Same as {@link #loadDescription}, but cut off at {@link #MAX_SAFE_DESCRIPTION_LENGTH}.
++     *
++     * @hide
++     */
++    public CharSequence loadDescriptionSafe(@NonNull PackageManager pm) throws NotFoundException {
++        return TextUtils.trimToSize(loadDescription(pm), MAX_SAFE_DESCRIPTION_LENGTH);
++    }
++
+     /**
+      * Load the user-displayed icon for this device admin.
+      *
+diff --git a/core/java/android/content/pm/LabeledIntent.java b/core/java/android/content/pm/LabeledIntent.java
+index ae41252bc56..3cd93810619 100644
+--- a/core/java/android/content/pm/LabeledIntent.java
++++ b/core/java/android/content/pm/LabeledIntent.java
+@@ -151,7 +151,8 @@ public class LabeledIntent extends Intent {
+      */
+     public Drawable loadIcon(PackageManager pm) {
+         if (mIcon != 0 && mSourcePackage != null) {
+-            Drawable icon = pm.getDrawable(mSourcePackage, mIcon, null);
++            Drawable icon = pm.getDrawableInternal(mSourcePackage, mIcon, null,
++                    true /* isIcon */);
+             if (icon != null) {
+                 return icon;
+             }
+diff --git a/core/java/android/content/pm/LauncherActivityInfo.java b/core/java/android/content/pm/LauncherActivityInfo.java
+index 1451431b785..395b2213a6c 100644
+--- a/core/java/android/content/pm/LauncherActivityInfo.java
++++ b/core/java/android/content/pm/LauncherActivityInfo.java
+@@ -110,7 +110,7 @@ public class LauncherActivityInfo {
+             try {
+                 final Resources resources
+                         = mPm.getResourcesForApplication(mActivityInfo.applicationInfo);
+-                icon = resources.getDrawableForDensity(iconRes, density);
++                icon = resources.getDrawableForDensityCapped(iconRes, density, null);
+             } catch (NameNotFoundException | Resources.NotFoundException exc) {
+             }
+         }
+diff --git a/core/java/android/content/pm/LauncherApps.java b/core/java/android/content/pm/LauncherApps.java
+index 3933e81c732..fa683a25915 100644
+--- a/core/java/android/content/pm/LauncherApps.java
++++ b/core/java/android/content/pm/LauncherApps.java
+@@ -1085,7 +1085,7 @@ public class LauncherApps {
+             }
+             final ApplicationInfo ai = getApplicationInfo(packageName, /* flags =*/ 0, user);
+             final Resources res = mContext.getPackageManager().getResourcesForApplication(ai);
+-            return res.getDrawableForDensity(resId, density);
++            return res.getDrawableForDensityCapped(resId, density, null);
+         } catch (NameNotFoundException | Resources.NotFoundException e) {
+             return null;
+         }
+diff --git a/core/java/android/content/pm/PackageItemInfo.java b/core/java/android/content/pm/PackageItemInfo.java
+index 7cef05ac873..2504e96da84 100644
+--- a/core/java/android/content/pm/PackageItemInfo.java
++++ b/core/java/android/content/pm/PackageItemInfo.java
+@@ -302,7 +302,8 @@ public class PackageItemInfo {
+      */
+     public Drawable loadBanner(PackageManager pm) {
+         if (banner != 0) {
+-            Drawable dr = pm.getDrawable(packageName, banner, getApplicationInfo());
++            Drawable dr = pm.getDrawableInternal(packageName, banner, getApplicationInfo(),
++                    true /* isIcon */);
+             if (dr != null) {
+                 return dr;
+             }
+@@ -353,7 +354,8 @@ public class PackageItemInfo {
+      */
+     public Drawable loadLogo(PackageManager pm) {
+         if (logo != 0) {
+-            Drawable d = pm.getDrawable(packageName, logo, getApplicationInfo());
++            Drawable d = pm.getDrawableInternal(packageName, logo, getApplicationInfo(),
++                    true /* isIcon */);
+             if (d != null) {
+                 return d;
+             }
+diff --git a/core/java/android/content/pm/PackageManager.java b/core/java/android/content/pm/PackageManager.java
+index d8d1cc5bc63..40edca877bf 100644
+--- a/core/java/android/content/pm/PackageManager.java
++++ b/core/java/android/content/pm/PackageManager.java
+@@ -5135,6 +5135,18 @@ public abstract class PackageManager {
+     public abstract Drawable getDrawable(@NonNull String packageName, @DrawableRes int resid,
+             @Nullable ApplicationInfo appInfo);
+ 
++    /**
++     * Same as {@link #getDrawable}, but scales down excessively large images when it is for an
++     * icon.
++     *
++     * @hide
++     */
++    @Nullable
++    public Drawable getDrawableInternal(@NonNull String packageName, @DrawableRes int resid,
++            @Nullable ApplicationInfo appInfo, boolean isIcon) {
++        return getDrawable(packageName, resid, appInfo);
++    }
++
+     /**
+      * Retrieve the icon associated with an activity.  Given the full name of
+      * an activity, retrieves the information about it and calls
+diff --git a/core/java/android/content/pm/PackageParser.java b/core/java/android/content/pm/PackageParser.java
+index d512bb713a9..bdcf01e9174 100644
+--- a/core/java/android/content/pm/PackageParser.java
++++ b/core/java/android/content/pm/PackageParser.java
+@@ -3237,6 +3237,7 @@ public class PackageParser {
+             mParseError = PackageManager.INSTALL_PARSE_FAILED_MANIFEST_MALFORMED;
+             return false;
+         }
++        perm.info.name = perm.info.name.trim();
+ 
+         perm.info.descriptionRes = sa.getResourceId(
+                 com.android.internal.R.styleable.AndroidManifestPermissionGroup_description,
+@@ -3294,6 +3295,7 @@ public class PackageParser {
+             mParseError = PackageManager.INSTALL_PARSE_FAILED_MANIFEST_MALFORMED;
+             return false;
+         }
++        perm.info.name = perm.info.name.trim();
+ 
+         // Note: don't allow this value to be a reference to a resource
+         // that may change.
+@@ -3382,6 +3384,7 @@ public class PackageParser {
+             mParseError = PackageManager.INSTALL_PARSE_FAILED_MANIFEST_MALFORMED;
+             return false;
+         }
++        perm.info.name = perm.info.name.trim();
+ 
+         sa.recycle();
+ 
+diff --git a/core/java/android/content/pm/ResolveInfo.java b/core/java/android/content/pm/ResolveInfo.java
+index 1734182b3a9..961eecca66b 100644
+--- a/core/java/android/content/pm/ResolveInfo.java
++++ b/core/java/android/content/pm/ResolveInfo.java
+@@ -278,12 +278,13 @@ public class ResolveInfo implements Parcelable {
+     public Drawable loadIcon(PackageManager pm) {
+         Drawable dr = null;
+         if (resolvePackageName != null && iconResourceId != 0) {
+-            dr = pm.getDrawable(resolvePackageName, iconResourceId, null);
++            dr = pm.getDrawableInternal(resolvePackageName, iconResourceId, null,
++                    true /* isIcon */);
+         }
+         ComponentInfo ci = getComponentInfo();
+         if (dr == null && iconResourceId != 0) {
+             ApplicationInfo ai = ci.applicationInfo;
+-            dr = pm.getDrawable(ci.packageName, iconResourceId, ai);
++            dr = pm.getDrawableInternal(ci.packageName, iconResourceId, ai, true /* isIcon */);
+         }
+         if (dr != null) {
+             return pm.getUserBadgedIcon(dr, new UserHandle(pm.getUserId()));
+diff --git a/core/java/android/content/pm/ShortcutInfo.java b/core/java/android/content/pm/ShortcutInfo.java
+index a50b321f682..cb793f01170 100644
+--- a/core/java/android/content/pm/ShortcutInfo.java
++++ b/core/java/android/content/pm/ShortcutInfo.java
+@@ -541,6 +541,14 @@ public final class ShortcutInfo implements Parcelable {
+         Preconditions.checkArgument(mIntents.length > 0, "Shortcut Intent must be provided");
+     }
+ 
++    /**
++     * Copy constructor.
++     * @hide
++     */
++    public ShortcutInfo(ShortcutInfo source) {
++        this(source, 0);
++    }
++
+     /**
+      * Copy constructor.
+      */
+@@ -1592,6 +1600,16 @@ public final class ShortcutInfo implements Parcelable {
+         mRank = rank;
+     }
+ 
++    /** @hide */
++    public void setPersons(Person[] persons) {
++        mPersons = clonePersons(persons);
++    }
++
++    /** @hide */
++    public void setExtras(PersistableBundle extras) {
++        mExtras = extras;
++    }
++
+     /** @hide */
+     public void clearImplicitRankAndRankChangedFlag() {
+         mImplicitRank = 0;
+diff --git a/core/java/android/content/res/Resources.java b/core/java/android/content/res/Resources.java
+index d7e4e1452cf..cb01a20131a 100644
+--- a/core/java/android/content/res/Resources.java
++++ b/core/java/android/content/res/Resources.java
+@@ -909,6 +909,25 @@ public class Resources {
+         }
+     }
+ 
++    /**
++     * Same as {@link #getDrawableForDensity(int, int, Theme)}, but scales down excessively large
++     * images. Meant for the icons of other apps.
++     *
++     * @hide
++     */
++    @Nullable
++    public Drawable getDrawableForDensityCapped(@DrawableRes int id, int density,
++            @Nullable Theme theme) throws NotFoundException {
++        final TypedValue value = obtainTempTypedValue();
++        try {
++            final ResourcesImpl impl = mResourcesImpl;
++            impl.getValueForDensity(id, density, value, true);
++            return impl.loadDrawable(this, value, id, density, theme, true /* isCapped */);
++        } finally {
++            releaseTempTypedValue(value);
++        }
++    }
++
+     @NonNull
+     @UnsupportedAppUsage
+     Drawable loadDrawable(@NonNull TypedValue value, int id, int density, @Nullable Theme theme)
+diff --git a/core/java/android/content/res/ResourcesImpl.java b/core/java/android/content/res/ResourcesImpl.java
+index 794be9e202b..7a3c6ae5452 100644
+--- a/core/java/android/content/res/ResourcesImpl.java
++++ b/core/java/android/content/res/ResourcesImpl.java
+@@ -50,6 +50,7 @@ import android.util.AttributeSet;
+ import android.util.DisplayMetrics;
+ import android.util.Log;
+ import android.util.LongSparseArray;
++import android.util.Size;
+ import android.util.Slog;
+ import android.util.TypedValue;
+ import android.util.Xml;
+@@ -99,6 +100,8 @@ public class ResourcesImpl {
+ 
+     private static final int ID_OTHER = 0x01000004;
+ 
++    private static final int MAX_ICON_SIZE = 2048;
++
+     private static final Object sSync = new Object();
+ 
+     private static boolean sPreloaded;
+@@ -576,6 +579,13 @@ public class ResourcesImpl {
+     Drawable loadDrawable(@NonNull Resources wrapper, @NonNull TypedValue value, int id,
+             int density, @Nullable Resources.Theme theme)
+             throws NotFoundException {
++        return loadDrawable(wrapper, value, id, density, theme, false /* isCapped */);
++    }
++
++    @Nullable
++    Drawable loadDrawable(@NonNull Resources wrapper, @NonNull TypedValue value, int id,
++            int density, @Nullable Resources.Theme theme, boolean isCapped)
++            throws NotFoundException {
+         // If the drawable's XML lives in our current density qualifier,
+         // it's okay to use a scaled version from the cache. Otherwise, we
+         // need to actually load the drawable from XML.
+@@ -616,7 +626,10 @@ public class ResourcesImpl {
+             } else {
+                 isColorDrawable = false;
+                 caches = mDrawableCache;
+-                key = (((long) value.assetCookie) << 32) | value.data;
++                // The cookie is always positive, so the top bit is free to keep the capped
++                // drawables apart from the others.
++                key = (((long) value.assetCookie) << 32) | value.data
++                        | (isCapped ? 1L << 63 : 0);
+             }
+ 
+             // First, check whether we have a cached version of this drawable
+@@ -656,7 +669,7 @@ public class ResourcesImpl {
+             } else if (isColorDrawable) {
+                 dr = new ColorDrawable(value.data);
+             } else {
+-                dr = loadDrawableForCookie(wrapper, value, id, density);
++                dr = loadDrawableForCookie(wrapper, value, id, density, isCapped);
+             }
+             // DrawableContainer' constant state has drawables instances. In order to leave the
+             // constant state intact in the cache, we need to create a new DrawableContainer after
+@@ -780,6 +793,20 @@ public class ResourcesImpl {
+         return true;
+     }
+ 
++    /**
++     * Scale down images that are larger than {@link #MAX_ICON_SIZE}, keeping the aspect ratio.
++     */
++    private static void capImageSize(@NonNull ImageDecoder decoder, @NonNull Size size) {
++        final int width = size.getWidth();
++        final int height = size.getHeight();
++        final int max = Math.max(width, height);
++        if (max > MAX_ICON_SIZE) {
++            decoder.setTargetSize(
++                    Math.max(1, (int) (((long) width * MAX_ICON_SIZE) / max)),
++                    Math.max(1, (int) (((long) height * MAX_ICON_SIZE) / max)));
++        }
++    }
++
+     /**
+      * Loads a Drawable from an encoded image stream, or null.
+      *
+@@ -787,12 +814,15 @@ public class ResourcesImpl {
+      */
+     @Nullable
+     private Drawable decodeImageDrawable(@NonNull AssetInputStream ais,
+-            @NonNull Resources wrapper, @NonNull TypedValue value) {
++            @NonNull Resources wrapper, @NonNull TypedValue value, boolean isCapped) {
+         ImageDecoder.Source src = new ImageDecoder.AssetInputStreamSource(ais,
+                             wrapper, value);
+         try {
+             return ImageDecoder.decodeDrawable(src, (decoder, info, s) -> {
+                 decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
++                if (isCapped) {
++                    capImageSize(decoder, info.getSize());
++                }
+             });
+         } catch (IOException ioe) {
+             // This is okay. This may be something that ImageDecoder does not
+@@ -808,7 +838,7 @@ public class ResourcesImpl {
+      */
+     @Nullable
+     private Drawable loadDrawableForCookie(@NonNull Resources wrapper, @NonNull TypedValue value,
+-            int id, int density) {
++            int id, int density, boolean isCapped) {
+         if (value.string == null) {
+             throw new NotFoundException("Resource \"" + getResourceName(id) + "\" ("
+                     + Integer.toHexString(id) + ") is not a Drawable (color or path): " + value);
+@@ -865,7 +895,7 @@ public class ResourcesImpl {
+                     final InputStream is = mAssets.openNonAsset(
+                             value.assetCookie, file, AssetManager.ACCESS_STREAMING);
+                     AssetInputStream ais = (AssetInputStream) is;
+-                    dr = decodeImageDrawable(ais, wrapper, value);
++                    dr = decodeImageDrawable(ais, wrapper, value, isCapped);
+                 }
+             } finally {
+                 stack.pop();
+diff --git a/core/java/android/hardware/biometrics/BiometricPrompt.java b/core/java/android/hardware/biometrics/BiometricPrompt.java
+index 57b5493238a..fc47ab746c2 100644
+--- a/core/java/android/hardware/biometrics/BiometricPrompt.java
++++ b/core/java/android/hardware/biometrics/BiometricPrompt.java
+@@ -50,6 +50,11 @@ public class BiometricPrompt implements BiometricAuthenticator, BiometricConstan
+ 
+     private static final String TAG = "BiometricPrompt";
+ 
++    /**
++     * @hide
++     */
++    public static final String KEY_CLASS_CONFIRM_DEVICE_CRED =
++            "createConfirmDeviceCredentialIntent";
+     /**
+      * @hide
+      */
+@@ -286,6 +291,19 @@ public class BiometricPrompt implements BiometricAuthenticator, BiometricConstan
+             return this;
+         }
+ 
++        /**
++         * Remember the class name of the activity that confirms the device credential, so that the
++         * prompt goes away when another activity of the same package comes to the front.
++         *
++         * @return This builder.
++         * @hide
++         */
++        @RequiresPermission(USE_BIOMETRIC_INTERNAL)
++        public Builder setClassNameIfItIsConfirmDeviceCredentialActivity() {
++            mBundle.putString(KEY_CLASS_CONFIRM_DEVICE_CRED, mContext.getClass().getName());
++            return this;
++        }
++
+         /**
+          * Creates a {@link BiometricPrompt}.
+          * @return a {@link BiometricPrompt}
+diff --git a/core/java/android/os/BaseBundle.java b/core/java/android/os/BaseBundle.java
+index 7f63f8fb9e2..6685b0754b9 100644
+--- a/core/java/android/os/BaseBundle.java
++++ b/core/java/android/os/BaseBundle.java
+@@ -320,6 +320,15 @@ public class BaseBundle {
+         return mParcelledData != null;
+     }
+ 
++    /**
++     * Return the size of {@link #mParcelledData} in bytes if available, otherwise {@code 0}.
++     *
++     * @hide
++     */
++    public int getSize() {
++        return mParcelledData != null ? mParcelledData.dataSize() : 0;
++    }
++
+     /**
+      * @hide
+      */
+diff --git a/core/java/android/os/Binder.java b/core/java/android/os/Binder.java
+index 6178b2bf581..dc41fc8d4bc 100644
+--- a/core/java/android/os/Binder.java
++++ b/core/java/android/os/Binder.java
+@@ -881,6 +881,22 @@ public class Binder implements IBinder {
+         onShellCommand(in, out, err, args, callback, resultReceiver);
+     }
+ 
++    /**
++     * Enforces that the caller is root or shell. If not, sends a failure code to
++     * {@code resultReceiver} and throws a {@link SecurityException}.
++     *
++     * @hide
++     */
++    public static void enforceShellCommandUid(@Nullable ResultReceiver resultReceiver) {
++        final int callingUid = Binder.getCallingUid();
++        if (callingUid != Process.ROOT_UID && callingUid != Process.SHELL_UID) {
++            if (resultReceiver != null) {
++                resultReceiver.send(-1, null);
++            }
++            throw new SecurityException("Shell commands are only callable by ADB");
++        }
++    }
++
+     /**
+      * Handle a call to {@link #shellCommand}.  The default implementation simply prints
+      * an error message.  Override and replace with your own.
+diff --git a/core/java/android/os/Bundle.java b/core/java/android/os/Bundle.java
+index b82e517c08a..5084b1bbe63 100644
+--- a/core/java/android/os/Bundle.java
++++ b/core/java/android/os/Bundle.java
+@@ -307,12 +307,9 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
+      * @hide
+      */
+     @UnsupportedAppUsage
++    @Override
+     public int getSize() {
+-        if (mParcelledData != null) {
+-            return mParcelledData.dataSize();
+-        } else {
+-            return 0;
+-        }
++        return super.getSize();
+     }
+ 
+     /**
+diff --git a/core/java/android/service/notification/ZenModeConfig.java b/core/java/android/service/notification/ZenModeConfig.java
+index e473417ed82..d1f55969eac 100644
+--- a/core/java/android/service/notification/ZenModeConfig.java
++++ b/core/java/android/service/notification/ZenModeConfig.java
+@@ -29,6 +29,7 @@ import android.content.ComponentName;
+ import android.content.Context;
+ import android.content.pm.ApplicationInfo;
+ import android.content.pm.PackageManager;
++import android.content.pm.ParceledListSlice;
+ import android.content.res.Resources;
+ import android.net.Uri;
+ import android.os.Parcel;
+@@ -194,14 +195,21 @@ public class ZenModeConfig implements Parcelable {
+         allowMessagesFrom = source.readInt();
+         user = source.readInt();
+         manualRule = source.readParcelable(null);
+-        final int len = source.readInt();
++        int len = source.readInt();
+         if (len > 0) {
+             final String[] ids = new String[len];
+-            final ZenRule[] rules = new ZenRule[len];
+             source.readStringArray(ids);
+-            source.readTypedArray(rules, ZenRule.CREATOR);
++            ParceledListSlice<?> parceledRules = source.readParcelable(
++                    ZenRule.class.getClassLoader());
++            List<?> rules = parceledRules != null ? parceledRules.getList() : new ArrayList<>();
++            if (rules.size() != len) {
++                Slog.wtf(TAG, String.format(
++                        "Unexpected parceled rules count (%s != %s), throwing them out",
++                        rules.size(), len));
++                len = 0;
++            }
+             for (int i = 0; i < len; i++) {
+-                automaticRules.put(ids[i], rules[i]);
++                automaticRules.put(ids[i], (ZenRule) rules.get(i));
+             }
+         }
+         allowAlarms = source.readInt() == 1;
+@@ -225,14 +233,14 @@ public class ZenModeConfig implements Parcelable {
+         if (!automaticRules.isEmpty()) {
+             final int len = automaticRules.size();
+             final String[] ids = new String[len];
+-            final ZenRule[] rules = new ZenRule[len];
++            final ArrayList<ZenRule> rules = new ArrayList<>();
+             for (int i = 0; i < len; i++) {
+                 ids[i] = automaticRules.keyAt(i);
+-                rules[i] = automaticRules.valueAt(i);
++                rules.add(automaticRules.valueAt(i));
+             }
+             dest.writeInt(len);
+             dest.writeStringArray(ids);
+-            dest.writeTypedArray(rules, 0);
++            dest.writeParcelable(new ParceledListSlice<>(rules), flags);
+         } else {
+             dest.writeInt(0);
+         }
+diff --git a/core/java/android/view/inputmethod/InputMethodInfo.java b/core/java/android/view/inputmethod/InputMethodInfo.java
+index 5e3021045d1..d7a9188fb1c 100644
+--- a/core/java/android/view/inputmethod/InputMethodInfo.java
++++ b/core/java/android/view/inputmethod/InputMethodInfo.java
+@@ -64,6 +64,11 @@ import java.util.List;
+ public final class InputMethodInfo implements Parcelable {
+     static final String TAG = "InputMethodInfo";
+ 
++    /**
++     * Maximal length of a component name
++     */
++    private static final int COMPONENT_NAME_MAX_LENGTH = 1000;
++
+     /**
+      * The maximum allowed size in bytes for an input method's metadata XML file
+      * (typically {@code inputmethod.xml} referenced by
+@@ -203,8 +208,10 @@ public final class InputMethodInfo implements Parcelable {
+                         "Meta-data does not start with input-method tag");
+             }
+ 
+-            TypedArray sa = res.obtainAttributes(attrs,
+-                    com.android.internal.R.styleable.InputMethod);
++            final MetadataReadBytesTracker readTracker = new MetadataReadBytesTracker();
++            final TypedArrayWrapper sa = TypedArrayWrapper.createForMethod(
++                    res.obtainAttributes(attrs, com.android.internal.R.styleable.InputMethod),
++                    readTracker);
+             settingsActivityComponent = sa.getString(
+                     com.android.internal.R.styleable.InputMethod_settingsActivity);
+             isVrOnly = sa.getBoolean(com.android.internal.R.styleable.InputMethod_isVrOnly, false);
+@@ -213,7 +220,7 @@ public final class InputMethodInfo implements Parcelable {
+             supportsSwitchingToNextInputMethod = sa.getBoolean(
+                     com.android.internal.R.styleable.InputMethod_supportsSwitchingToNextInputMethod,
+                     false);
+-            sa.recycle();
++            sa.close();
+ 
+             final int depth = parser.getDepth();
+             // Parse all subtypes
+@@ -225,8 +232,10 @@ public final class InputMethodInfo implements Parcelable {
+                         throw new XmlPullParserException(
+                                 "Meta-data in input-method does not start with subtype tag");
+                     }
+-                    final TypedArray a = res.obtainAttributes(
+-                            attrs, com.android.internal.R.styleable.InputMethod_Subtype);
++                    final TypedArrayWrapper a = TypedArrayWrapper.createForSubtype(
++                            res.obtainAttributes(attrs,
++                                    com.android.internal.R.styleable.InputMethod_Subtype),
++                            readTracker);
+                     final InputMethodSubtype subtype = new InputMethodSubtypeBuilder()
+                             .setSubtypeNameResId(a.getResourceId(com.android.internal.R.styleable
+                                     .InputMethod_Subtype_label, 0))
+@@ -249,6 +258,7 @@ public final class InputMethodInfo implements Parcelable {
+                                     .InputMethod_Subtype_subtypeId, 0 /* use Arrays.hashCode */))
+                             .setIsAsciiCapable(a.getBoolean(com.android.internal.R.styleable
+                                     .InputMethod_Subtype_isAsciiCapable, false)).build();
++                    a.close();
+                     if (!subtype.isAuxiliary()) {
+                         isAuxIme = false;
+                     }
+@@ -309,6 +319,11 @@ public final class InputMethodInfo implements Parcelable {
+             return;
+         }
+ 
++        if (si.name != null && si.name.length() > COMPONENT_NAME_MAX_LENGTH) {
++            throw new XmlPullParserException(
++                    "Input method name exceeds " + COMPONENT_NAME_MAX_LENGTH + " characters");
++        }
++
+         // Validate file size using InputStream.skip()
+         long totalBytesSkipped = 0;
+         // Loop to ensure we skip the required number of bytes, as a single
+@@ -634,4 +649,152 @@ public final class InputMethodInfo implements Parcelable {
+     public int describeContents() {
+         return 0;
+     }
++
++    /**
++     * A wrapper class for {@link TypedArray} that enforces limits on the size of the metadata
++     * read from the XML. Methods throw an {@link XmlPullParserException} if the limit is surpassed.
++     *
++     * <p>This class works in conjunction with {@link MetadataReadBytesTracker} to:
++     * <ul>
++     *     <li>Limit the length of individual string attributes. For
++     *     {@code settingsActivity} and {@code languageSettingsActivity}, the maximum length is
++     *     {@link #COMPONENT_NAME_MAX_LENGTH}. For other string attributes, the maximum length is
++     *     {@link #STRING_ATTRIBUTES_MAX_CHAR_LENGTH}.</li>
++     *     <li>Track the total amount of data read from the metadata XML. The
++     *     {@link MetadataReadBytesTracker} ensures that the cumulative size of all attributes
++     *     does not exceed {@link #MAX_METADATA_SIZE_BYTES}.
++     * </ul>
++     *
++     * @hide
++     */
++    public static final class TypedArrayWrapper implements AutoCloseable {
++        /** The underlying {@link TypedArray} to read from. */
++        @NonNull
++        private final TypedArray mTypedArray;
++        /** Tracker for enforcing metadata size limits. */
++        @NonNull
++        private final MetadataReadBytesTracker mReadTracker;
++        /** {@code true} if parsing a {@code <subtype>} tag, {@code false} otherwise. */
++        private final boolean mIsReadingSubtype;
++
++        /**
++         * Creates a {@link TypedArrayWrapper} for parsing attributes of the main
++         * {@code <input-method>} tag.
++         *
++         * @param wrapped The {@link TypedArray} obtained for the {@code <input-method>} tag.
++         * @param readTracker The tracker for monitoring data size.
++         * @return A new {@link TypedArrayWrapper} instance.
++         */
++        @NonNull
++        public static TypedArrayWrapper createForMethod(
++                @NonNull TypedArray wrapped, @NonNull MetadataReadBytesTracker readTracker) {
++            return new TypedArrayWrapper(wrapped, readTracker, false);
++        }
++
++        /**
++         * Creates a {@link TypedArrayWrapper} for parsing attributes of a {@code <subtype>} tag.
++         *
++         * @param wrapped The {@link TypedArray} obtained for the {@code <subtype>} tag.
++         * @param readTracker The tracker for monitoring data size.
++         * @return A new {@link TypedArrayWrapper} instance.
++         */
++        @NonNull
++        public static TypedArrayWrapper createForSubtype(
++                @NonNull TypedArray wrapped, @NonNull MetadataReadBytesTracker readTracker) {
++            return new TypedArrayWrapper(wrapped, readTracker, true);
++        }
++
++        /**
++         * Constructs a new wrapper.
++         */
++        private TypedArrayWrapper(@NonNull TypedArray wrapped,
++                @NonNull MetadataReadBytesTracker readTracker, boolean isReadingSubtype) {
++            mTypedArray = wrapped;
++            mReadTracker = readTracker;
++            mIsReadingSubtype = isReadingSubtype;
++        }
++
++        /** Retrieves an integer value for the attribute at {@code index}. */
++        public int getInt(int index, int defaultValue) throws XmlPullParserException {
++            if (!mTypedArray.hasValue(index)) {
++                return defaultValue;
++            }
++            final int ret = mTypedArray.getInt(index, defaultValue);
++            mReadTracker.onReadBytes(Integer.BYTES);
++            return ret;
++        }
++
++        /** Retrieves the string value for the attribute at {@code index}. */
++        public String getString(int index) throws XmlPullParserException {
++            final String ret = mTypedArray.getString(index);
++            final int maxLen = getMaxLength(index);
++            if (ret != null && ret.length() > maxLen) {
++                throw new XmlPullParserException(
++                        "String resources in input method exceed the length limit of "
++                                + maxLen + " characters");
++            }
++            mReadTracker.onReadBytes(ret == null ? 0 : ret.length() * Character.BYTES);
++            return ret;
++        }
++
++        /** Retrieves a boolean value for the attribute at {@code index}. */
++        public boolean getBoolean(int index, boolean defaultValue) throws XmlPullParserException {
++            if (!mTypedArray.hasValue(index)) {
++                return defaultValue;
++            }
++            final boolean ret = mTypedArray.getBoolean(index, defaultValue);
++            mReadTracker.onReadBytes(1);
++            return ret;
++        }
++
++        /** Retrieves a resource identifier for the attribute at {@code index}. */
++        public int getResourceId(int index, int defaultValue) throws XmlPullParserException {
++            if (!mTypedArray.hasValue(index)) {
++                return defaultValue;
++            }
++            final int ret = mTypedArray.getResourceId(index, defaultValue);
++            mReadTracker.onReadBytes(Integer.BYTES);
++            return ret;
++        }
++
++        @Override
++        public void close() {
++            mTypedArray.recycle();
++        }
++
++        private int getMaxLength(int index) {
++            // Note that the Android resource has limit DEFAULT_MAX_STRING_ATTR_LENGTH = 32_768.
++            if (mIsReadingSubtype) {
++                // No limits for strings in subtype for now.
++                return Integer.MAX_VALUE;
++            } else {
++                switch (index) {
++                    // TODO(b/456008595): Consider to add
++                    //  InputMethod_stylusHandwritingSettingsActivity
++                    case com.android.internal.R.styleable.InputMethod_settingsActivity:
++                        return COMPONENT_NAME_MAX_LENGTH;
++                    default:
++                        // TODO(b/456008595): Consider to introduce limits.
++                        return Integer.MAX_VALUE;
++                }
++            }
++        }
++    }
++
++    /** @hide */
++    public static final class MetadataReadBytesTracker {
++        private int mRemainingBytes = MAX_METADATA_SIZE_BYTES;
++
++        public MetadataReadBytesTracker() {
++        }
++
++        private void onReadBytes(int bytes) throws XmlPullParserException {
++            mRemainingBytes -= bytes;
++            if (mRemainingBytes < 0) {
++                throw new XmlPullParserException(
++                        "The input method service has metadata exceeds the  "
++                        + MAX_METADATA_SIZE_BYTES + " byte limit");
++            }
++        }
++    }
+ }
+diff --git a/core/java/android/view/inputmethod/InputMethodManager.java b/core/java/android/view/inputmethod/InputMethodManager.java
+index 71fdad52911..8bc495090df 100644
+--- a/core/java/android/view/inputmethod/InputMethodManager.java
++++ b/core/java/android/view/inputmethod/InputMethodManager.java
+@@ -70,6 +70,8 @@ import android.view.WindowManager.LayoutParams.SoftInputModeFlags;
+ import android.view.autofill.AutofillManager;
+ 
+ import com.android.internal.annotations.GuardedBy;
++import com.android.internal.inputmethod.InputMethodInfoSafeList;
++import com.android.internal.inputmethod.InputMethodSubtypeSafeList;
+ import com.android.internal.inputmethod.InputMethodDebug;
+ import com.android.internal.inputmethod.InputMethodPrivilegedOperationsRegistry;
+ import com.android.internal.inputmethod.StartInputFlags;
+@@ -1037,7 +1039,8 @@ public final class InputMethodManager {
+             // We intentionally do not use UserHandle.getCallingUserId() here because for system
+             // services InputMethodManagerInternal.getInputMethodListAsUser() should be used
+             // instead.
+-            return mService.getInputMethodList(UserHandle.myUserId());
++            return InputMethodInfoSafeList.extractFrom(
++                    mService.getInputMethodList(UserHandle.myUserId()));
+         } catch (RemoteException e) {
+             throw e.rethrowFromSystemServer();
+         }
+@@ -1053,7 +1056,8 @@ public final class InputMethodManager {
+     @RequiresPermission(INTERACT_ACROSS_USERS_FULL)
+     public List<InputMethodInfo> getInputMethodListAsUser(@UserIdInt int userId) {
+         try {
+-            return mService.getInputMethodList(userId);
++            return InputMethodInfoSafeList.extractFrom(
++                    mService.getInputMethodList(userId));
+         } catch (RemoteException e) {
+             throw e.rethrowFromSystemServer();
+         }
+@@ -1071,7 +1075,8 @@ public final class InputMethodManager {
+             // We intentionally do not use UserHandle.getCallingUserId() here because for system
+             // services InputMethodManagerInternal.getEnabledInputMethodListAsUser() should be used
+             // instead.
+-            return mService.getEnabledInputMethodList(UserHandle.myUserId());
++            return InputMethodInfoSafeList.extractFrom(
++                    mService.getEnabledInputMethodList(UserHandle.myUserId()));
+         } catch (RemoteException e) {
+             throw e.rethrowFromSystemServer();
+         }
+@@ -1087,7 +1092,8 @@ public final class InputMethodManager {
+     @RequiresPermission(INTERACT_ACROSS_USERS_FULL)
+     public List<InputMethodInfo> getEnabledInputMethodListAsUser(@UserIdInt int userId) {
+         try {
+-            return mService.getEnabledInputMethodList(userId);
++            return InputMethodInfoSafeList.extractFrom(
++                    mService.getEnabledInputMethodList(userId));
+         } catch (RemoteException e) {
+             throw e.rethrowFromSystemServer();
+         }
+@@ -1106,8 +1112,9 @@ public final class InputMethodManager {
+     public List<InputMethodSubtype> getEnabledInputMethodSubtypeList(InputMethodInfo imi,
+             boolean allowsImplicitlySelectedSubtypes) {
+         try {
+-            return mService.getEnabledInputMethodSubtypeList(
+-                    imi == null ? null : imi.getId(), allowsImplicitlySelectedSubtypes);
++            return InputMethodSubtypeSafeList.extractFrom(
++                    mService.getEnabledInputMethodSubtypeList(
++                            imi == null ? null : imi.getId(), allowsImplicitlySelectedSubtypes));
+         } catch (RemoteException e) {
+             throw e.rethrowFromSystemServer();
+         }
+@@ -2774,7 +2781,8 @@ public final class InputMethodManager {
+         }
+         final List<InputMethodSubtype> enabledSubtypes;
+         try {
+-            enabledSubtypes = mService.getEnabledInputMethodSubtypeList(imeId, true);
++            enabledSubtypes = InputMethodSubtypeSafeList.extractFrom(
++                    mService.getEnabledInputMethodSubtypeList(imeId, true));
+         } catch (RemoteException e) {
+             return false;
+         }
+diff --git a/core/java/com/android/internal/infra/AbstractRemoteService.java b/core/java/com/android/internal/infra/AbstractRemoteService.java
+index 3900f1674c1..8c06038507c 100644
+--- a/core/java/com/android/internal/infra/AbstractRemoteService.java
++++ b/core/java/com/android/internal/infra/AbstractRemoteService.java
+@@ -487,6 +487,14 @@ public abstract class AbstractRemoteService<S extends AbstractRemoteService<S, I
+             if (mVerbose) Slog.v(mTag, "onBindingDied()");
+             scheduleUnbind(false);
+         }
++
++        @Override
++        public void onNullBinding(ComponentName name) {
++            // Don't stay bound to a service that doesn't give us a binder
++            if (mVerbose) Slog.v(mTag, "onNullBinding()");
++            cancelScheduledUnbind();
++            handleUnbind();
++        }
+     }
+ 
+     private boolean checkIfDestroyed() {
+diff --git a/core/java/com/android/internal/inputmethod/AbstractSafeList.java b/core/java/com/android/internal/inputmethod/AbstractSafeList.java
+new file mode 100644
+index 00000000000..697b153afec
+--- /dev/null
++++ b/core/java/com/android/internal/inputmethod/AbstractSafeList.java
+@@ -0,0 +1,127 @@
++/*
++ * Copyright 2025 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.internal.inputmethod;
++
++import android.annotation.NonNull;
++import android.annotation.Nullable;
++import android.os.Parcel;
++import android.os.Parcelable;
++
++import com.android.internal.annotations.VisibleForTesting;
++
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * An abstract base class for creating a {@link Parcelable} container that can hold an arbitrary
++ * number of {@link Parcelable} objects without worrying about
++ * {@link android.os.TransactionTooLargeException}.
++ *
++ * @see Parcel#readBlob()
++ * @see Parcel#writeBlob(byte[])
++ *
++ * @param <T> The type of the {@link Parcelable} objects.
++ */
++public abstract class AbstractSafeList<T extends Parcelable> implements Parcelable {
++    @Nullable
++    private byte[] mBuffer;
++
++    protected AbstractSafeList(@Nullable List<T> list) {
++        if (list != null && !list.isEmpty()) {
++            mBuffer = marshall(list);
++        }
++    }
++
++    protected AbstractSafeList(@Nullable byte[] buffer) {
++        mBuffer = buffer;
++    }
++
++    /**
++     * Extracts the list of {@link Parcelable} objects from a {@link AbstractSafeList}, and
++     * clears the internal buffer of the list.
++     *
++     * @param from The {@link AbstractSafeList} to extract from.
++     * @param creator The {@link Parcelable.Creator} for the {@link Parcelable} objects.
++     * @param <T> The type of the {@link Parcelable} objects.
++     * @return The list of {@link Parcelable} objects.
++     */
++    @NonNull
++    protected static <T extends Parcelable> List<T> extractFrom(
++            @Nullable AbstractSafeList<T> from, @NonNull Parcelable.Creator<T> creator) {
++        if (from == null) {
++            return new ArrayList<>();
++        }
++        final byte[] buf = from.mBuffer;
++        from.mBuffer = null;
++        if (buf != null) {
++            final List<T> list = unmarshall(buf, creator);
++            if (list != null) {
++                return list;
++            }
++        }
++        return new ArrayList<>();
++    }
++
++    @Override
++    public int describeContents() {
++        // As long as the parcelled classes return 0, we can also return 0 here.
++        return 0;
++    }
++
++    @Override
++    public void writeToParcel(@NonNull Parcel dest, int flags) {
++        dest.writeBlob(mBuffer);
++    }
++
++    /**
++     * Marshalls a list of {@link Parcelable} objects into a byte array.
++     */
++    @Nullable
++    @VisibleForTesting
++    public static <T extends Parcelable> byte[] marshall(@NonNull List<T> list) {
++        Parcel parcel = null;
++        try {
++            parcel = Parcel.obtain();
++            parcel.writeTypedList(list);
++            return parcel.marshall();
++        } finally {
++            if (parcel != null) {
++                parcel.recycle();
++            }
++        }
++    }
++
++    /**
++     * Unmarshalls a byte array into a list of {@link Parcelable} objects.
++     */
++    @Nullable
++    @VisibleForTesting
++    public static <T extends Parcelable> List<T> unmarshall(
++            @NonNull byte[] data, @NonNull Parcelable.Creator<T> creator) {
++        Parcel parcel = null;
++        try {
++            parcel = Parcel.obtain();
++            parcel.unmarshall(data, 0, data.length);
++            parcel.setDataPosition(0);
++            return parcel.createTypedArrayList(creator);
++        } finally {
++            if (parcel != null) {
++                parcel.recycle();
++            }
++        }
++    }
++}
+diff --git a/core/java/com/android/internal/inputmethod/InputMethodInfoSafeList.aidl b/core/java/com/android/internal/inputmethod/InputMethodInfoSafeList.aidl
+new file mode 100644
+index 00000000000..1e64ffcf39d
+--- /dev/null
++++ b/core/java/com/android/internal/inputmethod/InputMethodInfoSafeList.aidl
+@@ -0,0 +1,19 @@
++/*
++ * Copyright (C) 2024 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.internal.inputmethod;
++
++parcelable InputMethodInfoSafeList;
+diff --git a/core/java/com/android/internal/inputmethod/InputMethodInfoSafeList.java b/core/java/com/android/internal/inputmethod/InputMethodInfoSafeList.java
+new file mode 100644
+index 00000000000..cd13bbf2e80
+--- /dev/null
++++ b/core/java/com/android/internal/inputmethod/InputMethodInfoSafeList.java
+@@ -0,0 +1,88 @@
++/*
++ * Copyright 2025 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.internal.inputmethod;
++
++import android.annotation.NonNull;
++import android.annotation.Nullable;
++import android.os.Parcel;
++import android.view.inputmethod.InputMethodInfo;
++
++import java.util.List;
++
++/**
++ * A {@link android.os.Parcelable} container that can hold an arbitrary number of
++ * {@link InputMethodInfo} without worrying about
++ * {@link android.os.TransactionTooLargeException} when passing across process boundary.
++ */
++public final class InputMethodInfoSafeList extends AbstractSafeList<InputMethodInfo> {
++
++    private InputMethodInfoSafeList(@Nullable byte[] buffer) {
++        super(buffer);
++    }
++
++    private InputMethodInfoSafeList(@Nullable List<InputMethodInfo> list) {
++        super(list);
++    }
++
++    /**
++     * Instantiates a list of {@link InputMethodInfo} from the given
++     * {@link InputMethodInfoSafeList} then clears the internal buffer of
++     * {@link InputMethodInfoSafeList}.
++     *
++     * <p>Note that each {@link InputMethodInfo} item is guaranteed to be a copy of the original
++     * {@link InputMethodInfo} object.</p>
++     *
++     * <p>Any subsequent call will return an empty list.</p>
++     *
++     * @param from {@link InputMethodInfoSafeList} from which the list of
++     *             {@link InputMethodInfo} will be extracted
++     * @return list of {@link InputMethodInfo} stored in the given
++     *         {@link InputMethodInfoSafeList}
++     */
++    @NonNull
++    public static List<InputMethodInfo> extractFrom(@Nullable InputMethodInfoSafeList from) {
++        return AbstractSafeList.extractFrom(from, InputMethodInfo.CREATOR);
++    }
++
++    /**
++     * Instantiates {@link InputMethodInfoSafeList} from the given list of
++     * {@link InputMethodInfo}.
++     *
++     * @param list list of {@link InputMethodInfo} from which
++     *             {@link InputMethodInfoSafeList} will be created. Giving {@code null} will
++     *             result in an empty {@link InputMethodInfoSafeList}.
++     * @return {@link InputMethodInfoSafeList} that stores the given list of
++     *         {@link InputMethodInfo}
++     */
++    @NonNull
++    public static InputMethodInfoSafeList create(@Nullable List<InputMethodInfo> list) {
++        return new InputMethodInfoSafeList(list);
++    }
++
++    public static final Creator<InputMethodInfoSafeList> CREATOR =
++            new Creator<InputMethodInfoSafeList>() {
++        @Override
++        public InputMethodInfoSafeList createFromParcel(Parcel in) {
++            return new InputMethodInfoSafeList(in.readBlob());
++        }
++
++        @Override
++        public InputMethodInfoSafeList[] newArray(int size) {
++            return new InputMethodInfoSafeList[size];
++        }
++    };
++}
+diff --git a/core/java/com/android/internal/inputmethod/InputMethodSubtypeSafeList.aidl b/core/java/com/android/internal/inputmethod/InputMethodSubtypeSafeList.aidl
+new file mode 100644
+index 00000000000..9db1b5fcab4
+--- /dev/null
++++ b/core/java/com/android/internal/inputmethod/InputMethodSubtypeSafeList.aidl
+@@ -0,0 +1,19 @@
++/*
++ * Copyright (C) 2024 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.internal.inputmethod;
++
++parcelable InputMethodSubtypeSafeList;
+diff --git a/core/java/com/android/internal/inputmethod/InputMethodSubtypeSafeList.java b/core/java/com/android/internal/inputmethod/InputMethodSubtypeSafeList.java
+new file mode 100644
+index 00000000000..61082434527
+--- /dev/null
++++ b/core/java/com/android/internal/inputmethod/InputMethodSubtypeSafeList.java
+@@ -0,0 +1,88 @@
++/*
++ * Copyright 2025 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.internal.inputmethod;
++
++import android.annotation.NonNull;
++import android.annotation.Nullable;
++import android.os.Parcel;
++import android.view.inputmethod.InputMethodSubtype;
++
++import java.util.List;
++
++/**
++ * A {@link android.os.Parcelable} container that can hold an arbitrary number of
++ * {@link InputMethodSubtype} without worrying about
++ * {@link android.os.TransactionTooLargeException} when passing across process boundary.
++ */
++public final class InputMethodSubtypeSafeList extends AbstractSafeList<InputMethodSubtype> {
++
++    private InputMethodSubtypeSafeList(@Nullable byte[] buffer) {
++        super(buffer);
++    }
++
++    private InputMethodSubtypeSafeList(@Nullable List<InputMethodSubtype> list) {
++        super(list);
++    }
++
++    /**
++     * Instantiates a list of {@link InputMethodSubtype} from the given
++     * {@link InputMethodSubtypeSafeList} then clears the internal buffer of
++     * {@link InputMethodSubtypeSafeList}.
++     *
++     * <p>Note that each {@link InputMethodSubtype} item is guaranteed to be a copy of the original
++     * {@link InputMethodSubtype} object.</p>
++     *
++     * <p>Any subsequent call will return an empty list.</p>
++     *
++     * @param from {@link InputMethodSubtypeSafeList} from which the list of
++     *             {@link InputMethodSubtype} will be extracted
++     * @return list of {@link InputMethodSubtype} stored in the given
++     *         {@link InputMethodSubtypeSafeList}
++     */
++    @NonNull
++    public static List<InputMethodSubtype> extractFrom(@Nullable InputMethodSubtypeSafeList from) {
++        return AbstractSafeList.extractFrom(from, InputMethodSubtype.CREATOR);
++    }
++
++    /**
++     * Instantiates {@link InputMethodSubtypeSafeList} from the given list of
++     * {@link InputMethodSubtype}.
++     *
++     * @param list list of {@link InputMethodSubtype} from which
++     *             {@link InputMethodSubtypeSafeList} will be created. Giving {@code null} will
++     *             result in an empty {@link InputMethodSubtypeSafeList}.
++     * @return {@link InputMethodSubtypeSafeList} that stores the given list of
++     *         {@link InputMethodSubtype}
++     */
++    @NonNull
++    public static InputMethodSubtypeSafeList create(@Nullable List<InputMethodSubtype> list) {
++        return new InputMethodSubtypeSafeList(list);
++    }
++
++    public static final Creator<InputMethodSubtypeSafeList> CREATOR =
++            new Creator<InputMethodSubtypeSafeList>() {
++        @Override
++        public InputMethodSubtypeSafeList createFromParcel(Parcel in) {
++            return new InputMethodSubtypeSafeList(in.readBlob());
++        }
++
++        @Override
++        public InputMethodSubtypeSafeList[] newArray(int size) {
++            return new InputMethodSubtypeSafeList[size];
++        }
++    };
++}
+diff --git a/core/java/com/android/internal/view/IInputMethodManager.aidl b/core/java/com/android/internal/view/IInputMethodManager.aidl
+index 19731b27374..470409e2740 100644
+--- a/core/java/com/android/internal/view/IInputMethodManager.aidl
++++ b/core/java/com/android/internal/view/IInputMethodManager.aidl
+@@ -21,6 +21,8 @@ import android.view.inputmethod.InputMethodInfo;
+ import android.view.inputmethod.InputMethodSubtype;
+ import android.view.inputmethod.EditorInfo;
+ 
++import com.android.internal.inputmethod.InputMethodInfoSafeList;
++import com.android.internal.inputmethod.InputMethodSubtypeSafeList;
+ import com.android.internal.view.InputBindResult;
+ import com.android.internal.view.IInputContext;
+ import com.android.internal.view.IInputMethodClient;
+@@ -33,11 +35,9 @@ interface IInputMethodManager {
+     void addClient(in IInputMethodClient client, in IInputContext inputContext,
+             int untrustedDisplayId);
+ 
+-    // TODO: Use ParceledListSlice instead
+-    List<InputMethodInfo> getInputMethodList(int userId);
+-    // TODO: Use ParceledListSlice instead
+-    List<InputMethodInfo> getEnabledInputMethodList(int userId);
+-    List<InputMethodSubtype> getEnabledInputMethodSubtypeList(in String imiId,
++    InputMethodInfoSafeList getInputMethodList(int userId);
++    InputMethodInfoSafeList getEnabledInputMethodList(int userId);
++    InputMethodSubtypeSafeList getEnabledInputMethodSubtypeList(in String imiId,
+             boolean allowsImplicitlySelectedSubtypes);
+     InputMethodSubtype getLastInputMethodSubtype();
+ 
+diff --git a/libs/androidfw/ZipFileRO.cpp b/libs/androidfw/ZipFileRO.cpp
+index 6e2ca60cc3d..17a84bf3ba6 100644
+--- a/libs/androidfw/ZipFileRO.cpp
++++ b/libs/androidfw/ZipFileRO.cpp
+@@ -197,10 +197,10 @@ int ZipFileRO::getEntryFileName(ZipEntryRO entry, char* buffer, size_t bufLen)
+     const
+ {
+     const _ZipEntryRO* zipEntry = reinterpret_cast<_ZipEntryRO*>(entry);
+-    const uint16_t requiredSize = zipEntry->name.name_length + 1;
++    const size_t requiredSize = zipEntry->name.name_length + 1;
+ 
+     if (bufLen < requiredSize) {
+-        ALOGW("Buffer too short, requires %d bytes for entry name", requiredSize);
++        ALOGW("Buffer too short, requires %zu bytes for entry name", requiredSize);
+         return requiredSize;
+     }
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationGutsManager.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationGutsManager.java
+index 719ec3215d4..0373f87ef33 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationGutsManager.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationGutsManager.java
+@@ -28,6 +28,7 @@ import android.net.Uri;
+ import android.os.Bundle;
+ import android.os.ServiceManager;
+ import android.os.UserHandle;
++import android.os.UserManager;
+ import android.provider.Settings;
+ import android.service.notification.StatusBarNotification;
+ import android.util.ArraySet;
+@@ -404,6 +405,12 @@ public class NotificationGutsManager implements Dumpable, NotificationLifetimeEx
+         return openGutsInternal(view, x, y, menuItem);
+     }
+ 
++    private boolean affectedByWorkProfileLock(ExpandableNotificationRow row) {
++        final int userId = row.getStatusBarNotification().getNormalizedUserId();
++        return mContext.getSystemService(UserManager.class).isManagedProfile(userId)
++                && mLockscreenUserManager.isLockscreenPublicMode(userId);
++    }
++
+     @VisibleForTesting
+     boolean openGutsInternal(
+             View view,
+@@ -421,6 +428,10 @@ public class NotificationGutsManager implements Dumpable, NotificationLifetimeEx
+         }
+ 
+         final ExpandableNotificationRow row = (ExpandableNotificationRow) view;
++        if (affectedByWorkProfileLock(row)) {
++            return false;
++        }
++
+         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+         if (row.areGutsExposed()) {
+             closeAndSaveGuts(false /* removeLeavebehind */, false /* force */,
+diff --git a/packages/SystemUI/src/com/android/systemui/usb/UsbConfirmActivity.java b/packages/SystemUI/src/com/android/systemui/usb/UsbConfirmActivity.java
+index 0a3e34ee951..d94412a0ebf 100644
+--- a/packages/SystemUI/src/com/android/systemui/usb/UsbConfirmActivity.java
++++ b/packages/SystemUI/src/com/android/systemui/usb/UsbConfirmActivity.java
+@@ -16,6 +16,10 @@
+ 
+ package com.android.systemui.usb;
+ 
++import static android.content.pm.PackageItemInfo.DEFAULT_MAX_LABEL_SIZE_PX;
++import static android.text.TextUtils.SAFE_STRING_FLAG_FIRST_LINE;
++import static android.text.TextUtils.SAFE_STRING_FLAG_TRIM;
++
+ import android.app.AlertDialog;
+ import android.content.ComponentName;
+ import android.content.Context;
+@@ -65,7 +69,11 @@ public class UsbConfirmActivity extends AlertActivity
+         mResolveInfo = (ResolveInfo) intent.getParcelableExtra("rinfo");
+ 
+         PackageManager packageManager = getPackageManager();
+-        String appName = mResolveInfo.loadLabel(packageManager).toString();
++        String appName =
++                mResolveInfo.activityInfo.applicationInfo.loadSafeLabel(
++                        packageManager,
++                        DEFAULT_MAX_LABEL_SIZE_PX,
++                        SAFE_STRING_FLAG_TRIM | SAFE_STRING_FLAG_FIRST_LINE).toString();
+ 
+         final AlertController.AlertParams ap = mAlertParams;
+         ap.mTitle = appName;
+diff --git a/packages/SystemUI/src/com/android/systemui/usb/UsbPermissionActivity.java b/packages/SystemUI/src/com/android/systemui/usb/UsbPermissionActivity.java
+index a46f018af81..00774a8ef39 100644
+--- a/packages/SystemUI/src/com/android/systemui/usb/UsbPermissionActivity.java
++++ b/packages/SystemUI/src/com/android/systemui/usb/UsbPermissionActivity.java
+@@ -16,6 +16,10 @@
+ 
+ package com.android.systemui.usb;
+ 
++import static android.content.pm.PackageItemInfo.DEFAULT_MAX_LABEL_SIZE_PX;
++import static android.text.TextUtils.SAFE_STRING_FLAG_FIRST_LINE;
++import static android.text.TextUtils.SAFE_STRING_FLAG_TRIM;
++
+ import android.app.AlertDialog;
+ import android.app.PendingIntent;
+ import android.content.Context;
+@@ -79,7 +83,11 @@ public class UsbPermissionActivity extends AlertActivity
+             finish();
+             return;
+         }
+-        String appName = aInfo.loadLabel(packageManager).toString();
++        String appName =
++                aInfo.loadSafeLabel(
++                        packageManager,
++                        DEFAULT_MAX_LABEL_SIZE_PX,
++                        SAFE_STRING_FLAG_TRIM | SAFE_STRING_FLAG_FIRST_LINE).toString();
+ 
+         final AlertController.AlertParams ap = mAlertParams;
+         ap.mTitle = appName;
+diff --git a/services/companion/java/com/android/server/companion/CompanionDeviceManagerService.java b/services/companion/java/com/android/server/companion/CompanionDeviceManagerService.java
+index 4377ee6145d..508d2181782 100644
+--- a/services/companion/java/com/android/server/companion/CompanionDeviceManagerService.java
++++ b/services/companion/java/com/android/server/companion/CompanionDeviceManagerService.java
+@@ -25,6 +25,8 @@ import static com.android.internal.util.function.pooled.PooledLambda.obtainRunna
+ 
+ import android.annotation.CheckResult;
+ import android.annotation.Nullable;
++import android.app.ActivityManager;
++import android.app.ActivityManagerInternal;
+ import android.app.AppOpsManager;
+ import android.app.PendingIntent;
+ import android.companion.AssociationRequest;
+@@ -245,6 +247,19 @@ public class CompanionDeviceManagerService extends SystemService implements Bind
+             checkCallerIsSystemOr(callingPackage);
+             int userId = getCallingUserId();
+             checkUsesFeature(callingPackage, userId);
++
++            // Don't let apps in the background show the dialog
++            final int callingUid = Binder.getCallingUid();
++            if (callingUid != Process.SYSTEM_UID
++                    && getContext().checkCallingPermission(
++                            android.Manifest.permission.MANAGE_COMPANION_DEVICES)
++                            != PackageManager.PERMISSION_GRANTED
++                    && LocalServices.getService(ActivityManagerInternal.class)
++                            .getUidProcessState(callingUid)
++                            != ActivityManager.PROCESS_STATE_TOP) {
++                throw new SecurityException("Caller must be in foreground to associate");
++            }
++
+             final long callingIdentity = Binder.clearCallingIdentity();
+             try {
+                 getContext().bindServiceAsUser(
+diff --git a/services/core/java/com/android/server/appop/AppOpsService.java b/services/core/java/com/android/server/appop/AppOpsService.java
+index 687ca192788..87bd4a1cdc8 100644
+--- a/services/core/java/com/android/server/appop/AppOpsService.java
++++ b/services/core/java/com/android/server/appop/AppOpsService.java
+@@ -2052,6 +2052,9 @@ public class AppOpsService extends IAppOpsService.Stub {
+             Slog.e(TAG, "noteOperation", e);
+             return AppOpsManager.MODE_ERRORED;
+         }
++        if (isOpRestrictedDueToSuspend(code, packageName, uid)) {
++            return AppOpsManager.MODE_IGNORED;
++        }
+ 
+         synchronized (this) {
+             final Ops ops = getOpsRawLocked(uid, packageName, isPrivileged, true /* edit */);
+@@ -2230,6 +2233,9 @@ public class AppOpsService extends IAppOpsService.Stub {
+             Slog.e(TAG, "startOperation", e);
+             return AppOpsManager.MODE_ERRORED;
+         }
++        if (isOpRestrictedDueToSuspend(code, resolvedPackageName, uid)) {
++            return AppOpsManager.MODE_IGNORED;
++        }
+ 
+         synchronized (this) {
+             final Ops ops = getOpsRawLocked(uid, resolvedPackageName, isPrivileged,
+diff --git a/services/core/java/com/android/server/audio/AudioService.java b/services/core/java/com/android/server/audio/AudioService.java
+index 0f80050f5b3..5bc75934df4 100644
+--- a/services/core/java/com/android/server/audio/AudioService.java
++++ b/services/core/java/com/android/server/audio/AudioService.java
+@@ -5953,8 +5953,24 @@ public class AudioService extends IAudioService.Stub
+         if (ril != null && ril.size() != 0) {
+             ResolveInfo ri = ril.get(0);
+             if (ri != null && ri.activityInfo != null && ri.activityInfo.packageName != null) {
+-                intent.setPackage(ri.activityInfo.packageName);
+-                context.sendBroadcastAsUser(intent, UserHandle.ALL);
++                // Don't relay the intent of the caller, only the known extras
++                final Intent cleanIntent = new Intent(intent.getAction());
++                final String senderPackageName =
++                        intent.getStringExtra(AudioEffect.EXTRA_PACKAGE_NAME);
++                if (senderPackageName != null) {
++                    cleanIntent.putExtra(AudioEffect.EXTRA_PACKAGE_NAME, senderPackageName);
++                }
++                cleanIntent.putExtra(AudioEffect.EXTRA_AUDIO_SESSION,
++                        intent.getIntExtra(AudioEffect.EXTRA_AUDIO_SESSION,
++                                AudioManager.AUDIO_SESSION_ID_GENERATE));
++                if (intent.hasExtra(AudioEffect.EXTRA_CONTENT_TYPE)) {
++                    cleanIntent.putExtra(AudioEffect.EXTRA_CONTENT_TYPE,
++                            intent.getIntExtra(AudioEffect.EXTRA_CONTENT_TYPE,
++                                    AudioEffect.CONTENT_TYPE_MUSIC));
++                }
++                cleanIntent.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
++                cleanIntent.setPackage(ri.activityInfo.packageName);
++                context.sendBroadcastAsUser(cleanIntent, UserHandle.ALL);
+                 return;
+             }
+         }
+diff --git a/services/core/java/com/android/server/biometrics/BiometricService.java b/services/core/java/com/android/server/biometrics/BiometricService.java
+index af2f24f959b..9899143584f 100644
+--- a/services/core/java/com/android/server/biometrics/BiometricService.java
++++ b/services/core/java/com/android/server/biometrics/BiometricService.java
+@@ -31,6 +31,7 @@ import android.app.IActivityTaskManager;
+ import android.app.KeyguardManager;
+ import android.app.TaskStackListener;
+ import android.app.UserSwitchObserver;
++import android.content.ComponentName;
+ import android.content.ContentResolver;
+ import android.content.Context;
+ import android.content.Intent;
+@@ -1145,14 +1146,24 @@ public class BiometricService extends SystemService {
+         return modality;
+     }
+ 
++    private boolean isOwnedByAuthSession(ComponentName topActivity) {
++        if (!topActivity.getPackageName().contentEquals(mCurrentAuthSession.mOpPackageName)) {
++            return false;
++        }
++        // The activity that confirms the device credential is part of Settings, so the package name
++        // isn't enough to tell it from the other screens there.
++        final String className = mCurrentAuthSession.mBundle.getString(
++                BiometricPrompt.KEY_CLASS_CONFIRM_DEVICE_CRED);
++        return className == null || className.equals(topActivity.getClassName());
++    }
++
+     private void handleTaskStackChanged() {
+         try {
+             final List<ActivityManager.RunningTaskInfo> runningTasks =
+                     mActivityTaskManager.getTasks(1);
+             if (!runningTasks.isEmpty()) {
+-                final String topPackage = runningTasks.get(0).topActivity.getPackageName();
+-                if (mCurrentAuthSession != null
+-                        && !topPackage.contentEquals(mCurrentAuthSession.mOpPackageName)) {
++                final ComponentName topActivity = runningTasks.get(0).topActivity;
++                if (mCurrentAuthSession != null && !isOwnedByAuthSession(topActivity)) {
+                     mStatusBarService.hideBiometricDialog();
+                     mActivityTaskManager.unregisterTaskStackListener(mTaskStackListener);
+                     mCurrentAuthSession.mClientReceiver.onError(
+diff --git a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
+index 52ed43ef8cb..9f36384dfa2 100644
+--- a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
++++ b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
+@@ -131,6 +131,8 @@ import com.android.internal.annotations.GuardedBy;
+ import com.android.internal.content.PackageMonitor;
+ import com.android.internal.inputmethod.IInputContentUriToken;
+ import com.android.internal.inputmethod.IInputMethodPrivilegedOperations;
++import com.android.internal.inputmethod.InputMethodInfoSafeList;
++import com.android.internal.inputmethod.InputMethodSubtypeSafeList;
+ import com.android.internal.inputmethod.InputMethodDebug;
+ import com.android.internal.inputmethod.StartInputFlags;
+ import com.android.internal.inputmethod.StartInputReason;
+@@ -1772,7 +1774,7 @@ public class InputMethodManagerService extends IInputMethodManager.Stub
+     }
+ 
+     @Override
+-    public List<InputMethodInfo> getInputMethodList(@UserIdInt int userId) {
++    public InputMethodInfoSafeList getInputMethodList(@UserIdInt int userId) {
+         if (UserHandle.getCallingUserId() != userId) {
+             mContext.enforceCallingPermission(Manifest.permission.INTERACT_ACROSS_USERS_FULL, null);
+         }
+@@ -1780,11 +1782,12 @@ public class InputMethodManagerService extends IInputMethodManager.Stub
+             final int[] resolvedUserIds = InputMethodUtils.resolveUserId(userId,
+                     mSettings.getCurrentUserId(), null);
+             if (resolvedUserIds.length != 1) {
+-                return Collections.emptyList();
++                return InputMethodInfoSafeList.create(null);
+             }
+             final long ident = Binder.clearCallingIdentity();
+             try {
+-                return getInputMethodListLocked(resolvedUserIds[0]);
++                return InputMethodInfoSafeList.create(
++                        getInputMethodListLocked(resolvedUserIds[0]));
+             } finally {
+                 Binder.restoreCallingIdentity(ident);
+             }
+@@ -1792,7 +1795,7 @@ public class InputMethodManagerService extends IInputMethodManager.Stub
+     }
+ 
+     @Override
+-    public List<InputMethodInfo> getEnabledInputMethodList(@UserIdInt int userId) {
++    public InputMethodInfoSafeList getEnabledInputMethodList(@UserIdInt int userId) {
+         if (UserHandle.getCallingUserId() != userId) {
+             mContext.enforceCallingPermission(Manifest.permission.INTERACT_ACROSS_USERS_FULL, null);
+         }
+@@ -1800,11 +1803,12 @@ public class InputMethodManagerService extends IInputMethodManager.Stub
+             final int[] resolvedUserIds = InputMethodUtils.resolveUserId(userId,
+                     mSettings.getCurrentUserId(), null);
+             if (resolvedUserIds.length != 1) {
+-                return Collections.emptyList();
++                return InputMethodInfoSafeList.create(null);
+             }
+             final long ident = Binder.clearCallingIdentity();
+             try {
+-                return getEnabledInputMethodListLocked(resolvedUserIds[0]);
++                return InputMethodInfoSafeList.create(
++                        getEnabledInputMethodListLocked(resolvedUserIds[0]));
+             } finally {
+                 Binder.restoreCallingIdentity(ident);
+             }
+@@ -1851,19 +1855,20 @@ public class InputMethodManagerService extends IInputMethodManager.Stub
+      * @return enabled subtypes of the specified imi
+      */
+     @Override
+-    public List<InputMethodSubtype> getEnabledInputMethodSubtypeList(String imiId,
++    public InputMethodSubtypeSafeList getEnabledInputMethodSubtypeList(String imiId,
+             boolean allowsImplicitlySelectedSubtypes) {
+         final int callingUserId = UserHandle.getCallingUserId();
+         synchronized (mMethodMap) {
+             final int[] resolvedUserIds = InputMethodUtils.resolveUserId(callingUserId,
+                     mSettings.getCurrentUserId(), null);
+             if (resolvedUserIds.length != 1) {
+-                return Collections.emptyList();
++                return InputMethodSubtypeSafeList.create(null);
+             }
+             final long ident = Binder.clearCallingIdentity();
+             try {
+-                return getEnabledInputMethodSubtypeListLocked(imiId,
+-                        allowsImplicitlySelectedSubtypes, resolvedUserIds[0]);
++                return InputMethodSubtypeSafeList.create(
++                        getEnabledInputMethodSubtypeListLocked(imiId,
++                        allowsImplicitlySelectedSubtypes, resolvedUserIds[0]));
+             } finally {
+                 Binder.restoreCallingIdentity(ident);
+             }
+diff --git a/services/core/java/com/android/server/inputmethod/MultiClientInputMethodManagerService.java b/services/core/java/com/android/server/inputmethod/MultiClientInputMethodManagerService.java
+index bd4ea08d55d..ab0211af902 100644
+--- a/services/core/java/com/android/server/inputmethod/MultiClientInputMethodManagerService.java
++++ b/services/core/java/com/android/server/inputmethod/MultiClientInputMethodManagerService.java
+@@ -74,6 +74,8 @@ import com.android.internal.annotations.GuardedBy;
+ import com.android.internal.inputmethod.IMultiClientInputMethod;
+ import com.android.internal.inputmethod.IMultiClientInputMethodPrivilegedOperations;
+ import com.android.internal.inputmethod.IMultiClientInputMethodSession;
++import com.android.internal.inputmethod.InputMethodInfoSafeList;
++import com.android.internal.inputmethod.InputMethodSubtypeSafeList;
+ import com.android.internal.inputmethod.StartInputFlags;
+ import com.android.internal.inputmethod.StartInputReason;
+ import com.android.internal.inputmethod.UnbindReason;
+@@ -1396,28 +1398,30 @@ public final class MultiClientInputMethodManagerService {
+ 
+         @BinderThread
+         @Override
+-        public List<InputMethodInfo> getInputMethodList(@UserIdInt int userId) {
++        public InputMethodInfoSafeList getInputMethodList(@UserIdInt int userId) {
+             if (UserHandle.getCallingUserId() != userId) {
+                 mContext.enforceCallingPermission(INTERACT_ACROSS_USERS_FULL, null);
+             }
+-            return mInputMethodInfoMap.getAsList(userId);
++            return InputMethodInfoSafeList.create(
++                        mInputMethodInfoMap.getAsList(userId));
+         }
+ 
+         @BinderThread
+         @Override
+-        public List<InputMethodInfo> getEnabledInputMethodList(@UserIdInt int userId) {
++        public InputMethodInfoSafeList getEnabledInputMethodList(@UserIdInt int userId) {
+             if (UserHandle.getCallingUserId() != userId) {
+                 mContext.enforceCallingPermission(INTERACT_ACROSS_USERS_FULL, null);
+             }
+-            return mInputMethodInfoMap.getAsList(userId);
++            return InputMethodInfoSafeList.create(
++                        mInputMethodInfoMap.getAsList(userId));
+         }
+ 
+         @BinderThread
+         @Override
+-        public List<InputMethodSubtype> getEnabledInputMethodSubtypeList(String imiId,
++        public InputMethodSubtypeSafeList getEnabledInputMethodSubtypeList(String imiId,
+                 boolean allowsImplicitlySelectedSubtypes) {
+             reportNotSupported();
+-            return Collections.emptyList();
++            return InputMethodSubtypeSafeList.create(null);
+         }
+ 
+         @BinderThread
+diff --git a/services/core/java/com/android/server/notification/ManagedServices.java b/services/core/java/com/android/server/notification/ManagedServices.java
+index 2d9cfcb3ebb..c3a3e429a3d 100644
+--- a/services/core/java/com/android/server/notification/ManagedServices.java
++++ b/services/core/java/com/android/server/notification/ManagedServices.java
+@@ -111,6 +111,13 @@ abstract public class ManagedServices {
+     static final int APPROVAL_BY_PACKAGE = 0;
+     static final int APPROVAL_BY_COMPONENT = 1;
+ 
++    /**
++     * Maximum number of entries allowed in the lists of packages/components contained in
++     * {@link #mApproved} or {@link #mUserSetServices}. For the first, this effectively limits
++     * the number of services (e.g. NLSes) that will be bound per user.
++     */
++    private static final int MAX_SERVICE_ENTRIES = 100;
++
+     protected final Context mContext;
+     protected final Object mMutex;
+     private final UserProfiles mUserProfiles;
+@@ -476,10 +483,11 @@ abstract public class ManagedServices {
+         return mEnabledServicesPackageNames.contains(pkg);
+     }
+ 
+-    protected void setPackageOrComponentEnabled(String pkgOrComponent, int userId,
++    protected boolean setPackageOrComponentEnabled(String pkgOrComponent, int userId,
+             boolean isPrimary, boolean enabled) {
+         Slog.i(TAG,
+                 (enabled ? " Allowing " : "Disallowing ") + mConfig.caption + " " + pkgOrComponent);
++        boolean changed = false;
+         synchronized (mApproved) {
+             ArrayMap<Boolean, ArraySet<String>> allowedByType = mApproved.get(userId);
+             if (allowedByType == null) {
+@@ -495,14 +503,25 @@ abstract public class ManagedServices {
+ 
+             if (approvedItem != null) {
+                 if (enabled) {
+-                    approved.add(approvedItem);
++                    if (approved.size() < MAX_SERVICE_ENTRIES) {
++                        approved.add(approvedItem);
++                        changed = true;
++                    } else {
++                        Slog.w(TAG, "Failed to allow" + mConfig.caption + pkgOrComponent
++                            + "because there are too many already");
++                    }
+                 } else {
+                     approved.remove(approvedItem);
++                    changed = true;
+                 }
+             }
+         }
+ 
+-        rebindServices(false, userId);
++        if (changed) {
++            rebindServices(false, userId);
++        }
++
++        return changed;
+     }
+ 
+     private String getApprovedValue(String pkgOrComponent) {
+diff --git a/services/core/java/com/android/server/notification/NotificationManagerService.java b/services/core/java/com/android/server/notification/NotificationManagerService.java
+index 55eb47fad21..6b9a30802b9 100755
+--- a/services/core/java/com/android/server/notification/NotificationManagerService.java
++++ b/services/core/java/com/android/server/notification/NotificationManagerService.java
+@@ -3726,9 +3726,9 @@ public class NotificationManagerService extends SystemService {
+         }
+ 
+         @Override
+-        public List<ZenModeConfig.ZenRule> getZenRules() throws RemoteException {
++        public ParceledListSlice<ZenModeConfig.ZenRule> getZenRules() throws RemoteException {
+             enforcePolicyAccess(Binder.getCallingUid(), "getAutomaticZenRules");
+-            return mZenModeHelper.getZenRules();
++            return new ParceledListSlice<ZenModeConfig.ZenRule>(mZenModeHelper.getZenRules());
+         }
+ 
+         @Override
+@@ -4046,8 +4046,11 @@ public class NotificationManagerService extends SystemService {
+             try {
+                 if (mAllowedManagedServicePackages.test(
+                         pkg, userId, mConditionProviders.getRequiredPermission())) {
+-                    mConditionProviders.setPackageOrComponentEnabled(
+-                            pkg, userId, true, granted);
++                    boolean changed = mConditionProviders.setPackageOrComponentEnabled(pkg, userId,
++                            /* isPrimary= */ true, granted);
++                    if (!changed) {
++                        return;
++                    }
+ 
+                     getContext().sendBroadcastAsUser(new Intent(
+                             ACTION_NOTIFICATION_POLICY_ACCESS_GRANTED_CHANGED)
+@@ -4200,7 +4203,7 @@ public class NotificationManagerService extends SystemService {
+                 boolean granted) {
+             Preconditions.checkNotNull(listener);
+             checkCallerIsSystemOrShell();
+-            if (granted && listener.flattenToString().length()
++            if (granted && listener.flattenToString().getBytes().length
+                     > NotificationManager.MAX_SERVICE_COMPONENT_NAME_LENGTH) {
+                 throw new IllegalArgumentException(
+                         "Component name too long: " + listener.flattenToString());
+@@ -4209,10 +4212,14 @@ public class NotificationManagerService extends SystemService {
+             try {
+                 if (mAllowedManagedServicePackages.test(
+                         listener.getPackageName(), userId, mListeners.getRequiredPermission())) {
++                    boolean changed = mListeners.setPackageOrComponentEnabled(
++                            listener.flattenToString(), userId, /* isPrimary= */ true, granted);
++                    if (!changed) {
++                        return;
++                    }
++
+                     mConditionProviders.setPackageOrComponentEnabled(listener.flattenToString(),
+                             userId, false, granted);
+-                    mListeners.setPackageOrComponentEnabled(listener.flattenToString(),
+-                            userId, true, granted);
+ 
+                     getContext().sendBroadcastAsUser(new Intent(
+                             ACTION_NOTIFICATION_POLICY_ACCESS_GRANTED_CHANGED)
+@@ -8396,19 +8403,19 @@ public class NotificationManagerService extends SystemService {
+         }
+ 
+         @Override
+-        protected void setPackageOrComponentEnabled(String pkgOrComponent, int userId,
++        protected boolean setPackageOrComponentEnabled(String pkgOrComponent, int userId,
+                 boolean isPrimary, boolean enabled) {
+             // Ensures that only one component is enabled at a time
+             if (enabled) {
+                 List<ComponentName> allowedComponents = getAllowedComponents(userId);
+                 if (!allowedComponents.isEmpty()) {
+                     ComponentName currentComponent = CollectionUtils.firstOrNull(allowedComponents);
+-                    if (currentComponent.flattenToString().equals(pkgOrComponent)) return;
++                    if (currentComponent.flattenToString().equals(pkgOrComponent)) return false;
+                     setNotificationAssistantAccessGrantedForUserInternal(
+                             currentComponent, userId, false);
+                 }
+             }
+-            super.setPackageOrComponentEnabled(pkgOrComponent, userId, isPrimary, enabled);
++            return super.setPackageOrComponentEnabled(pkgOrComponent, userId, isPrimary, enabled);
+         }
+ 
+         @Override
+diff --git a/services/core/java/com/android/server/pm/PackageInstallerService.java b/services/core/java/com/android/server/pm/PackageInstallerService.java
+index 71000a98aab..f7beb0834f3 100644
+--- a/services/core/java/com/android/server/pm/PackageInstallerService.java
++++ b/services/core/java/com/android/server/pm/PackageInstallerService.java
+@@ -540,6 +540,17 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
+             throw new SecurityException("User restriction prevents installing");
+         }
+ 
++        if ((params.installFlags & PackageManager.INSTALL_ENABLE_ROLLBACK) != 0) {
++            if (mContext.checkCallingOrSelfPermission(Manifest.permission.MANAGE_ROLLBACKS)
++                    != PackageManager.PERMISSION_GRANTED &&
++                    mContext.checkCallingOrSelfPermission(Manifest.permission.TEST_MANAGE_ROLLBACKS)
++                    != PackageManager.PERMISSION_GRANTED) {
++                throw new SecurityException(
++                        "INSTALL_ENABLE_ROLLBACK requires the MANAGE_ROLLBACKS permission or the "
++                                + "TEST_MANAGE_ROLLBACKS permission");
++            }
++        }
++
+         // App package name and label length is restricted so that really long strings aren't
+         // written to disk.
+         if (params.appPackageName != null && !isValidPackageName(params.appPackageName)) {
+@@ -673,6 +684,11 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
+                     Binder.restoreCallingIdentity(ident);
+                 }
+             }
++            if (params.volumeUuid != null && params.appPackageName != null
++                    && mPm.isPackageDeviceAdmin(params.appPackageName, userId)) {
++                throw new IllegalArgumentException(
++                        "Device admin can only be installed on internal storage.");
++            }
+         }
+ 
+         if (params.whitelistedRestrictedPermissions != null) {
+diff --git a/services/core/java/com/android/server/pm/PackageManagerService.java b/services/core/java/com/android/server/pm/PackageManagerService.java
+index 8106275da27..af59fcbf12b 100644
+--- a/services/core/java/com/android/server/pm/PackageManagerService.java
++++ b/services/core/java/com/android/server/pm/PackageManagerService.java
+@@ -5953,7 +5953,7 @@ public class PackageManagerService extends IPackageManager.Stub
+                         continue;
+                     }
+                     PackageSetting ps = (PackageSetting) pkg.mExtras;
+-                    resetUserChangesToRuntimePermissionsAndFlagsLPw(ps, userId);
++                    resetUserChangesToRuntimePermissionsAndFlagsLPw(ps, userId, true);
+                 }
+             }
+         }
+@@ -9067,14 +9067,15 @@ public class PackageManagerService extends IPackageManager.Stub
+     }
+ 
+     private ProviderInfo resolveContentProviderInternal(String name, int flags, int userId) {
+-        if (!sUserManager.exists(userId)) return null;
+-        flags = updateFlagsForComponent(flags, userId, name);
+         final int callingUid = Binder.getCallingUid();
+ 
+         // Callers of this API may not always separate the userID and authority. Let's parse it
+         // before resolving
+         String authorityWithoutUserId = ContentProvider.getAuthorityWithoutUserId(name);
+         userId = ContentProvider.getUserIdFromAuthority(name, userId);
++        if (!sUserManager.exists(userId)) return null;
++        flags = updateFlagsForComponent(flags, userId, name);
++
+         final ProviderInfo providerInfo = mComponentResolver.queryProvider(
+                 authorityWithoutUserId, flags, userId);
+         if (providerInfo == null) {
+@@ -13515,9 +13516,10 @@ public class PackageManagerService extends IPackageManager.Stub
+                 if (filterAppAccessLPr(pkgSetting, callingUid, userId)) {
+                     return false;
+                 }
+-                // Do not allow "android" is being disabled
+-                if ("android".equals(packageName)) {
+-                    Slog.w(TAG, "Cannot hide package: android");
++                // Don't allow hiding "android" or SysUI as it makes device unusable.
++                if ("android".equals(packageName)
++                        || "com.android.systemui".equals(packageName)) {
++                    Slog.w(TAG, "Cannot hide package: " + packageName);
+                     return false;
+                 }
+                 // Cannot hide static shared libs as they are considered
+@@ -17630,6 +17632,10 @@ public class PackageManagerService extends IPackageManager.Stub
+         }
+ 
+         String pkgName = res.name = pkg.packageName;
++        if (onExternal && isPackageDeviceAdmin(pkgName, args.user.getIdentifier())) {
++            throw new PrepareFailure(INSTALL_FAILED_INVALID_INSTALL_LOCATION,
++                    "Device admin can only be installed on internal storage.");
++        }
+         if ((pkg.applicationInfo.flags & ApplicationInfo.FLAG_TEST_ONLY) != 0) {
+             if ((installFlags & PackageManager.INSTALL_ALLOW_TEST) == 0) {
+                 throw new PrepareFailure(INSTALL_FAILED_TEST_ONLY, "installPackageLI");
+@@ -17738,6 +17744,19 @@ public class PackageManagerService extends IPackageManager.Stub
+                     if (libraryInfo != null) {
+                         signatureCheckPs = mSettings.getPackageLPr(libraryInfo.getPackageName());
+                     }
++
++                    LongSparseArray<SharedLibraryInfo> libraryInfos =
++                            mSharedLibraries.get(pkg.staticSharedLibName);
++                    if (libraryInfos != null && libraryInfos.size() > 0) {
++                        SharedLibraryInfo anyStaticLib = libraryInfos.valueAt(0);
++                        if (anyStaticLib.isStatic() && !anyStaticLib.getDeclaringPackage()
++                                .getPackageName().equals(pkg.manifestPackageName)) {
++                            throw new PrepareFailure(INSTALL_FAILED_DUPLICATE_PACKAGE,
++                                    "The static library being installed has a different declaring"
++                                            + " package than existing static library with the same"
++                                            + " name");
++                        }
++                    }
+                 }
+ 
+                 // Quick sanity check that we're signed correctly if updating;
+@@ -18844,7 +18863,7 @@ public class PackageManagerService extends IPackageManager.Stub
+         return isPackageDeviceAdmin(packageName, UserHandle.USER_ALL);
+     }
+ 
+-    private boolean isPackageDeviceAdmin(String packageName, int userId) {
++    boolean isPackageDeviceAdmin(String packageName, int userId) {
+         IDevicePolicyManager dpm = IDevicePolicyManager.Stub.asInterface(
+                 ServiceManager.getService(Context.DEVICE_POLICY_SERVICE));
+         try {
+@@ -19994,7 +20013,7 @@ public class PackageManagerService extends IPackageManager.Stub
+                 }
+             }
+             synchronized (mPackages) {
+-                resetUserChangesToRuntimePermissionsAndFlagsLPw(ps, nextUserId);
++                resetUserChangesToRuntimePermissionsAndFlagsLPw(ps, nextUserId, false);
+             }
+             // Also delete contributed media, when requested
+             if ((flags & PackageManager.DELETE_CONTRIBUTED_MEDIA) != 0) {
+@@ -20119,7 +20138,8 @@ public class PackageManagerService extends IPackageManager.Stub
+             }
+ 
+             PackageSetting ps = (PackageSetting) pkg.mExtras;
+-            resetUserChangesToRuntimePermissionsAndFlagsLPw(ps, userId);
++            resetUserChangesToRuntimePermissionsAndFlagsLPw(ps, userId,
++                    restorePregrantedPermissions);
+         }
+ 
+         clearAppDataLIF(pkg, userId,
+@@ -20154,7 +20174,7 @@ public class PackageManagerService extends IPackageManager.Stub
+         for (int i = 0; i < packageCount; i++) {
+             PackageParser.Package pkg = mPackages.valueAt(i);
+             PackageSetting ps = (PackageSetting) pkg.mExtras;
+-            resetUserChangesToRuntimePermissionsAndFlagsLPw(ps, userId);
++            resetUserChangesToRuntimePermissionsAndFlagsLPw(ps, userId, true);
+         }
+     }
+ 
+@@ -20170,7 +20190,8 @@ public class PackageManagerService extends IPackageManager.Stub
+      */
+     @GuardedBy("mPackages")
+     private void resetUserChangesToRuntimePermissionsAndFlagsLPw(
+-            final PackageSetting ps, final int userId) {
++            final PackageSetting ps, final int userId,
++            final boolean restorePregrantedPermissions) {
+         if (ps.pkg == null) {
+             return;
+         }
+@@ -20298,8 +20319,11 @@ public class PackageManagerService extends IPackageManager.Stub
+                 continue;
+             }
+ 
+-            // If this permission was granted by default, make sure it is.
++            // If this permission was granted by default, possibly restore it.
+             if ((oldFlags & FLAG_PERMISSION_GRANTED_BY_DEFAULT) != 0) {
++                if (!restorePregrantedPermissions) {
++                    continue;
++                }
+                 mPermissionManager.grantRuntimePermission(permName, packageName, false,
+                         Process.SYSTEM_UID, userId, delayingPermCallback);
+                 // Allow app op later as we are holding mPackages
+diff --git a/services/core/java/com/android/server/pm/ShortcutService.java b/services/core/java/com/android/server/pm/ShortcutService.java
+index f4c81274391..74a15fc3378 100644
+--- a/services/core/java/com/android/server/pm/ShortcutService.java
++++ b/services/core/java/com/android/server/pm/ShortcutService.java
+@@ -24,6 +24,7 @@ import android.app.ActivityManager;
+ import android.app.ActivityManagerInternal;
+ import android.app.AppGlobals;
+ import android.app.IUidObserver;
++import android.app.Person;
+ import android.app.usage.UsageStatsManagerInternal;
+ import android.appwidget.AppWidgetProviderInfo;
+ import android.content.BroadcastReceiver;
+@@ -67,6 +68,7 @@ import android.os.FileUtils;
+ import android.os.Handler;
+ import android.os.LocaleList;
+ import android.os.Looper;
++import android.os.Parcel;
+ import android.os.ParcelFileDescriptor;
+ import android.os.PersistableBundle;
+ import android.os.Process;
+@@ -134,6 +136,7 @@ import java.lang.annotation.RetentionPolicy;
+ import java.net.URISyntaxException;
+ import java.nio.charset.StandardCharsets;
+ import java.util.ArrayList;
++import java.util.Arrays;
+ import java.util.Collections;
+ import java.util.List;
+ import java.util.Objects;
+@@ -251,6 +254,9 @@ public class ShortcutService extends IShortcutService.Stub {
+         String KEY_ICON_FORMAT = "icon_format";
+     }
+ 
++    private static final int MAX_SHORTCUT_TOTAL_SIZE_BYTES = 32 * 1024;
++    private static final int MAX_TRIMMED_PERSONS = 20;
++
+     final Context mContext;
+ 
+     private final Object mLock = new Object();
+@@ -1781,6 +1787,67 @@ public class ShortcutService extends IShortcutService.Stub {
+         return shortcuts;
+     }
+ 
++    /**
++     * Trim the shortcuts that take more than {@link #MAX_SHORTCUT_TOTAL_SIZE_BYTES} when sent to
++     * another process, and drop the ones that are still too large after that.
++     */
++    private void sanitizeShortcutSizes(List<ShortcutInfo> list) {
++        final Parcel parcel = Parcel.obtain();
++        try {
++            // Iterate backwards to safely remove items from the list.
++            for (int i = list.size() - 1; i >= 0; i--) {
++                final ShortcutInfo si = list.get(i);
++                if (si == null) {
++                    list.remove(i);
++                    continue;
++                }
++                final ShortcutInfo result = trimShortcut(si, parcel);
++                if (result == null) {
++                    list.remove(i);
++                    Slog.w(TAG, "Shortcut " + si.getId() + " of " + si.getPackage()
++                            + " is too large. Dropping it.");
++                } else if (result != si) {
++                    list.set(i, result);
++                }
++            }
++        } finally {
++            parcel.recycle();
++        }
++    }
++
++    private static boolean isWithinMaxSize(ShortcutInfo si, Parcel parcel) {
++        parcel.setDataSize(0);
++        si.writeToParcel(parcel, 0);
++        return parcel.dataSize() <= MAX_SHORTCUT_TOTAL_SIZE_BYTES;
++    }
++
++    /**
++     * @return the shortcut itself when it is small enough, a smaller copy, or null if it can't be
++     * made small enough.
++     */
++    private static ShortcutInfo trimShortcut(ShortcutInfo si, Parcel parcel) {
++        if (isWithinMaxSize(si, parcel)) {
++            return si;
++        }
++        final ShortcutInfo trimmed = new ShortcutInfo(si);
++
++        final Person[] persons = trimmed.getPersons();
++        if (persons != null && persons.length > MAX_TRIMMED_PERSONS) {
++            trimmed.setPersons(Arrays.copyOf(persons, MAX_TRIMMED_PERSONS));
++            if (isWithinMaxSize(trimmed, parcel)) {
++                return trimmed;
++            }
++        }
++        if (trimmed.getExtras() != null) {
++            trimmed.setExtras(null);
++            if (isWithinMaxSize(trimmed, parcel)) {
++                return trimmed;
++            }
++        }
++        trimmed.setPersons(null);
++        return isWithinMaxSize(trimmed, parcel) ? trimmed : null;
++    }
++
+     // === APIs ===
+ 
+     @Override
+@@ -1790,6 +1857,7 @@ public class ShortcutService extends IShortcutService.Stub {
+ 
+         final List<ShortcutInfo> newShortcuts = (List<ShortcutInfo>) shortcutInfoList.getList();
+         verifyShortcutInfoPackages(packageName, newShortcuts);
++        sanitizeShortcutSizes(newShortcuts);
+         final int size = newShortcuts.size();
+ 
+         final boolean unlimited = injectHasUnlimitedShortcutsApiCallsPermission(
+@@ -1845,6 +1913,7 @@ public class ShortcutService extends IShortcutService.Stub {
+ 
+         final List<ShortcutInfo> newShortcuts = (List<ShortcutInfo>) shortcutInfoList.getList();
+         verifyShortcutInfoPackages(packageName, newShortcuts);
++        sanitizeShortcutSizes(newShortcuts);
+         final int size = newShortcuts.size();
+ 
+         final boolean unlimited = injectHasUnlimitedShortcutsApiCallsPermission(
+@@ -1931,6 +2000,7 @@ public class ShortcutService extends IShortcutService.Stub {
+ 
+         final List<ShortcutInfo> newShortcuts = (List<ShortcutInfo>) shortcutInfoList.getList();
+         verifyShortcutInfoPackages(packageName, newShortcuts);
++        sanitizeShortcutSizes(newShortcuts);
+         final int size = newShortcuts.size();
+ 
+         final boolean unlimited = injectHasUnlimitedShortcutsApiCallsPermission(
+diff --git a/services/core/java/com/android/server/rollback/RollbackManagerServiceImpl.java b/services/core/java/com/android/server/rollback/RollbackManagerServiceImpl.java
+index 1f75294de8e..e95bccd0fe7 100644
+--- a/services/core/java/com/android/server/rollback/RollbackManagerServiceImpl.java
++++ b/services/core/java/com/android/server/rollback/RollbackManagerServiceImpl.java
+@@ -87,6 +87,9 @@ class RollbackManagerServiceImpl extends IRollbackManager.Stub {
+ 
+     private static final String TAG = "RollbackManager";
+ 
++    private static final long MAX_ROLLBACK_LIFETIME_DURATION_MILLIS =
++            TimeUnit.DAYS.toMillis(365);
++
+     // Rollbacks expire after 14 days.
+     private static final long DEFAULT_ROLLBACK_LIFETIME_DURATION_MILLIS =
+             TimeUnit.DAYS.toMillis(14);
+@@ -599,6 +602,8 @@ class RollbackManagerServiceImpl extends IRollbackManager.Stub {
+                 DEFAULT_ROLLBACK_LIFETIME_DURATION_MILLIS);
+         if (mRollbackLifetimeDurationInMillis < 0) {
+             mRollbackLifetimeDurationInMillis = DEFAULT_ROLLBACK_LIFETIME_DURATION_MILLIS;
++        } else if (mRollbackLifetimeDurationInMillis > MAX_ROLLBACK_LIFETIME_DURATION_MILLIS) {
++            mRollbackLifetimeDurationInMillis = MAX_ROLLBACK_LIFETIME_DURATION_MILLIS;
+         }
+     }
+ 
+diff --git a/services/core/java/com/android/server/uri/UriGrantsManagerService.java b/services/core/java/com/android/server/uri/UriGrantsManagerService.java
+index cb72dbecc58..af451014c4d 100644
+--- a/services/core/java/com/android/server/uri/UriGrantsManagerService.java
++++ b/services/core/java/com/android/server/uri/UriGrantsManagerService.java
+@@ -108,6 +108,11 @@ import java.util.List;
+ 
+ /** Manages uri grants. */
+ public class UriGrantsManagerService extends IUriGrantsManager.Stub {
++    // Maximum size in bytes of a URI that is written to the grants file
++    private static final int MAX_XML_STRING_ATTR_SIZE = 65_535;
++    // Maximum size in bytes of a package name
++    private static final int MAX_PACKAGE_NAME_SIZE = 255;
++
+     private static final boolean DEBUG = false;
+     private static final String TAG = "UriGrantsManagerService";
+     // Maximum number of persisted Uri grants a package is allowed
+@@ -1267,6 +1272,10 @@ public class UriGrantsManagerService extends IUriGrantsManager.Stub {
+                 == PackageManager.PERMISSION_GRANTED;
+     }
+ 
++    private static boolean isSizeWithinBounds(String str, int maxByteSize) {
++        return str.getBytes(StandardCharsets.UTF_8).length <= maxByteSize;
++    }
++
+     private void writeGrantedUriPermissions() {
+         if (DEBUG) Slog.v(TAG, "writeGrantedUriPermissions()");
+ 
+@@ -1295,6 +1304,16 @@ public class UriGrantsManagerService extends IUriGrantsManager.Stub {
+             out.startDocument(null, true);
+             out.startTag(null, TAG_URI_GRANTS);
+             for (UriPermission.Snapshot perm : persist) {
++                // One entry that can't be written must not keep the others from being saved
++                if (perm.uri == null || perm.sourcePkg == null || perm.targetPkg == null
++                        || !isSizeWithinBounds(String.valueOf(perm.uri.uri),
++                                MAX_XML_STRING_ATTR_SIZE)
++                        || !isSizeWithinBounds(perm.sourcePkg, MAX_PACKAGE_NAME_SIZE)
++                        || !isSizeWithinBounds(perm.targetPkg, MAX_PACKAGE_NAME_SIZE)) {
++                    Slog.w(TAG, "Skipping grant with missing or too long data");
++                    continue;
++                }
++
+                 out.startTag(null, TAG_URI_GRANT);
+                 writeIntAttribute(out, ATTR_SOURCE_USER_ID, perm.uri.sourceUserId);
+                 writeIntAttribute(out, ATTR_TARGET_USER_ID, perm.targetUserId);
+diff --git a/services/core/java/com/android/server/wm/ActivityStarter.java b/services/core/java/com/android/server/wm/ActivityStarter.java
+index 0ac020cd4c8..2d5b49f1b5a 100644
+--- a/services/core/java/com/android/server/wm/ActivityStarter.java
++++ b/services/core/java/com/android/server/wm/ActivityStarter.java
+@@ -685,13 +685,21 @@ class ActivityStarter {
+                 // activity in the flow, and asking to forward its result back to the
+                 // previous.  In this case the activity is serving as a trampoline between
+                 // the two, so we also want to update its launchedFromPackage to be the
+-                // same as the previous activity.  Note that this is safe, since we know
+-                // these two packages come from the same uid; the caller could just as
+-                // well have supplied that same package name itself.  This specifially
++                // same as the previous activity.  This specifically
+                 // deals with the case of an intent picker/chooser being launched in the app
+                 // flow to redirect to an activity picked by the user, where we want the final
+                 // activity to consider it to have been launched by the previous app activity.
+-                callingPackage = sourceRecord.launchedFromPackage;
++                final String launchedFromPackage = sourceRecord.launchedFromPackage;
++                if (launchedFromPackage != null) {
++                    final int packageUid = mService.getPackageManagerInternalLocked()
++                            .getPackageUid(launchedFromPackage, 0 /* flags */,
++                                    UserHandle.getUserId(callingUid));
++                    // Only take over the package name if it really belongs to the caller, to
++                    // prevent spoofing.
++                    if (UserHandle.isSameApp(packageUid, callingUid)) {
++                        callingPackage = launchedFromPackage;
++                    }
++                }
+             }
+         }
+ 
+@@ -1269,11 +1277,13 @@ class ActivityStarter {
+                     if (heavy != null && (heavy.mInfo.uid != aInfo.applicationInfo.uid
+                             || !heavy.mName.equals(aInfo.processName))) {
+                         int appCallingUid = callingUid;
++                        int appCallingPid = callingPid;
+                         if (caller != null) {
+                             WindowProcessController callerApp =
+                                     mService.getProcessController(caller);
+                             if (callerApp != null) {
+                                 appCallingUid = callerApp.mInfo.uid;
++                                appCallingPid = callerApp.getPid();
+                             } else {
+                                 Slog.w(TAG, "Unable to find app for caller " + caller
+                                         + " (pid=" + callingPid + ") when starting: "
+@@ -1305,8 +1315,12 @@ class ActivityStarter {
+                         intent = newIntent;
+                         resolvedType = null;
+                         caller = null;
+-                        callingUid = Binder.getCallingUid();
+-                        callingPid = Binder.getCallingPid();
++                        // Keep the original caller, so that the checks for background activity
++                        // starts still apply, but allow it to start this activity, which isn't
++                        // exported.
++                        callingUid = appCallingUid;
++                        callingPid = appCallingPid;
++                        ignoreTargetSecurity = true;
+                         componentSpecified = true;
+                         rInfo = mSupervisor.resolveIntent(intent, null /*resolvedType*/, userId,
+                                 0 /* matchFlags */, computeResolveFilterUid(
+diff --git a/services/core/java/com/android/server/wm/ActivityTaskManagerService.java b/services/core/java/com/android/server/wm/ActivityTaskManagerService.java
+index 31896eeb4af..3a9575bf40e 100644
+--- a/services/core/java/com/android/server/wm/ActivityTaskManagerService.java
++++ b/services/core/java/com/android/server/wm/ActivityTaskManagerService.java
+@@ -1209,7 +1209,7 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
+                 // Change the realCallingUid to the calling activity's uid.
+                 // In ActivityStarter, when caller is set, the callingUid and callingPid are
+                 // ignored. So now both callingUid and realCallingUid is set to the caller app.
+-                final int res = getActivityStartController()
++                final ActivityStarter starter = getActivityStartController()
+                         .obtainStarter(intent, "startNextMatchingActivity")
+                         .setCaller(r.app.getThread())
+                         .setResolvedType(r.resolvedType)
+@@ -1218,12 +1218,21 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
+                         .setResultWho(resultWho)
+                         .setRequestCode(requestCode)
+                         .setCallingPid(-1)
+-                        .setCallingUid(r.launchedFromUid)
+-                        .setCallingPackage(r.launchedFromPackage)
+                         .setRealCallingPid(origCallingPid)
+                         .setRealCallingUid(origCallingUid)
+-                        .setActivityOptions(options)
+-                        .execute();
++                        .setActivityOptions(options);
++                // Only forward the identity of the original caller when this activity belongs to
++                // the same app or to the system, so that it can't be spoofed.
++                final int intermediaryUid = r.appInfo.uid;
++                if (!UserHandle.isSameApp(intermediaryUid, r.launchedFromUid)
++                        && UserHandle.getAppId(intermediaryUid) != Process.SYSTEM_UID) {
++                    starter.setCallingUid(intermediaryUid)
++                            .setCallingPackage(r.packageName);
++                } else {
++                    starter.setCallingUid(r.launchedFromUid)
++                            .setCallingPackage(r.launchedFromPackage);
++                }
++                final int res = starter.execute();
+                 r.finishing = wasFinishing;
+                 return res == ActivityManager.START_SUCCESS;
+             } finally {
+@@ -2429,9 +2438,15 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
+                 SafeActivityOptions.abort(options);
+                 return;
+             }
+-            ActivityOptions realOptions = options != null
+-                    ? options.getOptions(mStackSupervisor)
+-                    : null;
++            ActivityOptions realOptions = null;
++            if (options != null) {
++                // Check permissions for all activities in the task to ensure the options is
++                // legitimate.
++                for (int i = task.mActivities.size() - 1; i >= 0; i--) {
++                    options.getOptions(task.mActivities.get(i));
++                }
++                realOptions = options.getOptions(mStackSupervisor);
++            }
+             mStackSupervisor.findTaskToMoveToFront(task, flags, realOptions, "moveTaskToFront",
+                     false /* forceNonResizable */);
+ 
+diff --git a/services/core/java/com/android/server/wm/AppTaskImpl.java b/services/core/java/com/android/server/wm/AppTaskImpl.java
+index e12c8259d8a..736934eeefd 100644
+--- a/services/core/java/com/android/server/wm/AppTaskImpl.java
++++ b/services/core/java/com/android/server/wm/AppTaskImpl.java
+@@ -77,6 +77,8 @@ class AppTaskImpl extends IAppTask.Stub {
+         checkCaller();
+ 
+         synchronized (mService.mGlobalLock) {
++            final int callingPid = Binder.getCallingPid();
++            final int callingUid = Binder.getCallingUid();
+             long origId = Binder.clearCallingIdentity();
+             try {
+                 TaskRecord tr = mService.mRootActivityContainer.anyTaskForId(mTaskId,
+@@ -84,8 +86,9 @@ class AppTaskImpl extends IAppTask.Stub {
+                 if (tr == null) {
+                     throw new IllegalArgumentException("Unable to find task ID " + mTaskId);
+                 }
+-                return mService.getRecentTasks().createRecentTaskInfo(tr,
+-                        true /* getTasksAllowed */);
++                final boolean getTasksAllowed = mService.isGetTasksAllowed(
++                        "getTaskInfo", callingPid, callingUid);
++                return mService.getRecentTasks().createRecentTaskInfo(tr, getTasksAllowed);
+             } finally {
+                 Binder.restoreCallingIdentity(origId);
+             }
+diff --git a/services/core/java/com/android/server/wm/TaskPersister.java b/services/core/java/com/android/server/wm/TaskPersister.java
+index 06bdcc04e9c..5399cb6078d 100644
+--- a/services/core/java/com/android/server/wm/TaskPersister.java
++++ b/services/core/java/com/android/server/wm/TaskPersister.java
+@@ -69,6 +69,12 @@ public class TaskPersister implements PersisterQueue.Listener {
+     private static final String IMAGES_DIRNAME = "recent_images";
+     private static final String PERSISTED_TASK_IDS_FILENAME = "persisted_taskIds.txt";
+ 
++    /** Maximum size of a task XML file. */
++    private static final int MAX_TASK_FILE_SIZE = 5 * 1024 * 1024;
++
++    /** Maximum total size of the saved states per task. */
++    private static final int MAX_PERSISTABLE_BUNDLE_SIZE_PER_TASK = (int) (2.5 * 1024 * 1024);
++
+     private static final String TAG_TASK = "task";
+ 
+     private final ActivityTaskManagerService mService;
+@@ -292,6 +298,12 @@ public class TaskPersister implements PersisterQueue.Listener {
+             if (!taskFile.getName().endsWith(TASK_FILENAME_SUFFIX)) {
+                 continue;
+             }
++            if (taskFile.length() > MAX_TASK_FILE_SIZE) {
++                Slog.e(TAG, "Restore task failed: file too large: " + taskFile
++                        + " (" + taskFile.length() + " bytes)");
++                taskFile.delete();
++                continue;
++            }
+             try {
+                 final int taskId = Integer.parseInt(taskFile.getName().substring(
+                         0 /* beginIndex */,
+@@ -547,6 +559,11 @@ public class TaskPersister implements PersisterQueue.Listener {
+             synchronized (mService.mGlobalLock) {
+                 if (task.inRecents) {
+                     // Still there.
++                    if (task.getPersistentStateSize() > MAX_PERSISTABLE_BUNDLE_SIZE_PER_TASK) {
++                        Slog.e(TAG, "Saved states of task#" + task.taskId
++                                + " are too large. Dropping persistence.");
++                        return;
++                    }
+                     try {
+                         if (DEBUG) Slog.d(TAG, "Saving task=" + task);
+                         stringWriter = saveToXml(task);
+@@ -556,6 +573,12 @@ public class TaskPersister implements PersisterQueue.Listener {
+                 }
+             }
+             if (stringWriter != null) {
++                final byte[] data = stringWriter.toString().getBytes();
++                if (data.length > MAX_TASK_FILE_SIZE) {
++                    Slog.w(TAG, "Task file size exceeds limit for task#" + task.taskId + ": "
++                            + data.length + " bytes. Dropping persistence.");
++                    return;
++                }
+                 // Write out xml file while not holding mService lock.
+                 FileOutputStream file = null;
+                 AtomicFile atomicFile = null;
+@@ -569,7 +592,7 @@ public class TaskPersister implements PersisterQueue.Listener {
+                     atomicFile = new AtomicFile(new File(userTasksDir,
+                             String.valueOf(task.taskId) + TASK_FILENAME_SUFFIX));
+                     file = atomicFile.startWrite();
+-                    file.write(stringWriter.toString().getBytes());
++                    file.write(data);
+                     file.write('\n');
+                     atomicFile.finishWrite(file);
+                 } catch (IOException e) {
+diff --git a/services/core/java/com/android/server/wm/TaskRecord.java b/services/core/java/com/android/server/wm/TaskRecord.java
+index 78d13e95df8..b1c4b4779e6 100644
+--- a/services/core/java/com/android/server/wm/TaskRecord.java
++++ b/services/core/java/com/android/server/wm/TaskRecord.java
+@@ -2436,6 +2436,33 @@ class TaskRecord extends ConfigurationContainer {
+         info.configuration.setTo(getConfiguration());
+     }
+ 
++    /**
++     * @return Whether saving the activities of the task stops at this one.
++     */
++    private static boolean shouldSkipSavingToXml(ActivityRecord r, int activityNdx) {
++        return r.info.persistableMode == ActivityInfo.PERSIST_ROOT_ONLY || !r.isPersistable() ||
++                ((r.intent.getFlags() & FLAG_ACTIVITY_NEW_DOCUMENT
++                        | FLAG_ACTIVITY_RETAIN_IN_RECENTS) == FLAG_ACTIVITY_NEW_DOCUMENT) &&
++                        activityNdx > 0;
++    }
++
++    /**
++     * @return The total size in bytes of the saved states that {@link #saveToXml} would write.
++     */
++    long getPersistentStateSize() {
++        long size = 0;
++        for (int i = 0; i < mActivities.size(); ++i) {
++            final ActivityRecord r = mActivities.get(i);
++            if (shouldSkipSavingToXml(r, i)) {
++                break;
++            }
++            if (r.persistentState != null) {
++                size += r.persistentState.getSize();
++            }
++        }
++        return size;
++    }
++
+     /**
+      * Removes the activity info if the activity belongs to a different uid, which is
+      * different from the app that hosts the task.
+@@ -2453,6 +2480,7 @@ class TaskRecord extends ConfigurationContainer {
+ 
+         if (task.effectiveUid != topActivityUid) {
+             info.topActivity = new ComponentName("", "");
++            info.taskDescription = new ActivityManager.TaskDescription();
+         }
+ 
+         int baseActivityUid = task.effectiveUid;
+@@ -2734,10 +2762,7 @@ class TaskRecord extends ConfigurationContainer {
+         final int numActivities = activities.size();
+         for (int activityNdx = 0; activityNdx < numActivities; ++activityNdx) {
+             final ActivityRecord r = activities.get(activityNdx);
+-            if (r.info.persistableMode == ActivityInfo.PERSIST_ROOT_ONLY || !r.isPersistable() ||
+-                    ((r.intent.getFlags() & FLAG_ACTIVITY_NEW_DOCUMENT
+-                            | FLAG_ACTIVITY_RETAIN_IN_RECENTS) == FLAG_ACTIVITY_NEW_DOCUMENT) &&
+-                            activityNdx > 0) {
++            if (shouldSkipSavingToXml(r, activityNdx)) {
+                 // Stop at first non-persistable or first break in task (CLEAR_WHEN_TASK_RESET).
+                 break;
+             }
+diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
+index 740cad756f1..b91f18cac6d 100644
+--- a/services/core/java/com/android/server/wm/WindowManagerService.java
++++ b/services/core/java/com/android/server/wm/WindowManagerService.java
+@@ -1005,6 +1005,7 @@ public class WindowManagerService extends IWindowManager.Stub
+     @Override
+     public void onShellCommand(FileDescriptor in, FileDescriptor out, FileDescriptor err,
+             String[] args, ShellCallback callback, ResultReceiver result) {
++        Binder.enforceShellCommandUid(result);
+         new WindowManagerShellCommand(this).exec(this, in, out, err, args, callback, result);
+     }
+ 
+@@ -1496,6 +1497,12 @@ public class WindowManagerService extends IWindowManager.Stub
+                     Slog.w(TAG_WM, "Adding more than one toast window for UID at a time.");
+                     return WindowManagerGlobal.ADD_DUPLICATE_ADD;
+                 }
++                // Because a WindowToken of TYPE_TOAST only allows one toast window, block the
++                // addition of any other toast window to this token.
++                if (addToastWindowRequiresToken && !token.isEmpty()) {
++                    Slog.w(TAG_WM, "Adding toast window with non-empty token.");
++                    return WindowManagerGlobal.ADD_BAD_APP_TOKEN;
++                }
+                 // Make sure this happens before we moved focus as one can make the
+                 // toast focusable to force it not being hidden after the timeout.
+                 // Focusable toasts are always timed out to prevent a focused app to
+diff --git a/services/core/java/com/android/server/wm/WindowState.java b/services/core/java/com/android/server/wm/WindowState.java
+index 57230e9cb01..f030fe3b5b0 100644
+--- a/services/core/java/com/android/server/wm/WindowState.java
++++ b/services/core/java/com/android/server/wm/WindowState.java
+@@ -20,6 +20,7 @@ import static android.app.ActivityTaskManager.INVALID_STACK_ID;
+ import static android.app.AppOpsManager.MODE_ALLOWED;
+ import static android.app.AppOpsManager.MODE_DEFAULT;
+ import static android.app.AppOpsManager.OP_NONE;
++import static android.app.AppOpsManager.OP_SYSTEM_ALERT_WINDOW;
+ import static android.app.WindowConfiguration.isSplitScreenWindowingMode;
+ import static android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+ import static android.os.PowerManager.DRAW_WAKE_LOCK;
+@@ -153,6 +154,7 @@ import android.annotation.CallSuper;
+ import android.annotation.Nullable;
+ import android.app.AppOpsManager;
+ import android.content.Context;
++import android.content.pm.PackageManager;
+ import android.content.res.Configuration;
+ import android.graphics.Matrix;
+ import android.graphics.PixelFormat;
+@@ -165,6 +167,7 @@ import android.os.Debug;
+ import android.os.IBinder;
+ import android.os.PowerManager;
+ import android.os.PowerManager.WakeReason;
++import android.os.Process;
+ import android.os.RemoteCallbackList;
+ import android.os.RemoteException;
+ import android.os.SystemClock;
+@@ -2462,7 +2465,8 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+             boolean allowTheaterMode = mWmService.mAllowTheaterModeWakeFromLayout
+                     || Settings.Global.getInt(mWmService.mContext.getContentResolver(),
+                             Settings.Global.THEATER_MODE_ON, 0) == 0;
+-            boolean canTurnScreenOn = mAppToken == null || mAppToken.canTurnScreenOn();
++            boolean canTurnScreenOn = isOnTrustedDisplay()
++                    && (mAppToken == null || mAppToken.canTurnScreenOn());
+ 
+             if (allowTheaterMode && canTurnScreenOn && !mPowerManagerWrapper.isInteractive()) {
+                 if (DEBUG_VISIBILITY || DEBUG_POWER) {
+@@ -2852,6 +2856,31 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+         }
+     }
+ 
++    /**
++     * @return False for a virtual display that was made by an app.
++     */
++    private boolean isOnTrustedDisplay() {
++        final DisplayContent displayContent = getDisplayContent();
++        if (displayContent == null) {
++            return false;
++        }
++        final Display display = displayContent.getDisplay();
++        return display.getType() != Display.TYPE_VIRTUAL
++                || display.getOwnerUid() == Process.SYSTEM_UID;
++    }
++
++    /**
++     * With the default mode, overlays are only allowed for apps which hold the permission.
++     */
++    private boolean isAppOpAllowed(int mode, int uid) {
++        if (mode == MODE_DEFAULT && mAppOp == OP_SYSTEM_ALERT_WINDOW) {
++            return mWmService.mContext.checkPermission(
++                    android.Manifest.permission.SYSTEM_ALERT_WINDOW, mSession.mPid, uid)
++                    == PackageManager.PERMISSION_GRANTED;
++        }
++        return mode == MODE_ALLOWED || mode == MODE_DEFAULT;
++    }
++
+     void updateAppOpsState() {
+         if (mAppOp == OP_NONE) {
+             return;
+@@ -2861,15 +2890,17 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+         if (mAppOpVisibility) {
+             // There is a race between the check and the finish calls but this is fine
+             // as this would mean we will get another change callback and will reconcile.
+-            int mode = mWmService.mAppOps.checkOpNoThrow(mAppOp, uid, packageName);
+-            if (mode != MODE_ALLOWED && mode != MODE_DEFAULT) {
++            final int mode = mWmService.mAppOps.checkOpNoThrow(mAppOp, uid, packageName);
++            if (!isAppOpAllowed(mode, uid)) {
+                 mWmService.mAppOps.finishOp(mAppOp, uid, packageName);
+                 setAppOpVisibilityLw(false);
+             }
+         } else {
+             final int mode = mWmService.mAppOps.startOpNoThrow(mAppOp, uid, packageName, true);
+-            if (mode == MODE_ALLOWED || mode == MODE_DEFAULT) {
++            if (isAppOpAllowed(mode, uid)) {
+                 setAppOpVisibilityLw(true);
++            } else if (mode == MODE_DEFAULT) {
++                mWmService.mAppOps.finishOp(mAppOp, uid, packageName);
+             }
+         }
+     }
+diff --git a/services/devicepolicy/java/com/android/server/devicepolicy/DevicePolicyManagerService.java b/services/devicepolicy/java/com/android/server/devicepolicy/DevicePolicyManagerService.java
+index b28c7d089f6..29379a3c346 100644
+--- a/services/devicepolicy/java/com/android/server/devicepolicy/DevicePolicyManagerService.java
++++ b/services/devicepolicy/java/com/android/server/devicepolicy/DevicePolicyManagerService.java
+@@ -2389,6 +2389,7 @@ public class DevicePolicyManagerService extends BaseIDevicePolicyManager {
+             if (mUserPasswordMetrics.get(userHandle) != null) {
+                 mUserPasswordMetrics.remove(userHandle);
+             }
++            deleteUserTransferOwnershipMetadataFileLocked(userHandle);
+ 
+             File policyFile = new File(mInjector.environmentGetUserSystemDirectory(userHandle),
+                     DEVICE_POLICIES_XML);
+@@ -11889,6 +11890,10 @@ public class DevicePolicyManagerService extends BaseIDevicePolicyManager {
+             String packageName, String permission, int grantState, RemoteCallback callback)
+             throws RemoteException {
+         Preconditions.checkNotNull(callback);
++        Preconditions.checkArgument(
++                grantState == DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED
++                || grantState == DevicePolicyManager.PERMISSION_GRANT_STATE_DENIED
++                || grantState == DevicePolicyManager.PERMISSION_GRANT_STATE_DEFAULT);
+ 
+         UserHandle user = mInjector.binderGetCallingUserHandle();
+         synchronized (getLockObject()) {
+@@ -14036,6 +14041,16 @@ public class DevicePolicyManagerService extends BaseIDevicePolicyManager {
+         }
+     }
+ 
++    private void deleteUserTransferOwnershipMetadataFileLocked(int userHandle) {
++        if (mTransferOwnershipMetadataManager.metadataFileExists()) {
++            final TransferOwnershipMetadataManager.Metadata metadata =
++                    mTransferOwnershipMetadataManager.loadMetadataFile();
++            if (metadata != null && metadata.userId == userHandle) {
++                deleteTransferOwnershipMetadataFileLocked();
++            }
++        }
++    }
++
+     private void deleteTransferOwnershipMetadataFileLocked() {
+         mTransferOwnershipMetadataManager.deleteMetadataFile();
+     }
+diff --git a/services/usb/java/com/android/server/usb/UsbDeviceManager.java b/services/usb/java/com/android/server/usb/UsbDeviceManager.java
+index 19b86b21216..2fe2de2886c 100644
+--- a/services/usb/java/com/android/server/usb/UsbDeviceManager.java
++++ b/services/usb/java/com/android/server/usb/UsbDeviceManager.java
+@@ -1289,6 +1289,10 @@ public class UsbDeviceManager implements ActivityTaskManagerInternal.ScreenObser
+             return mScreenUnlockedFunctions;
+         }
+ 
++        protected boolean isScreenLocked() {
++            return mScreenLocked;
++        }
++
+         /**
+          * Dump a functions mask either as proto-enums (if dumping to proto) or a string (if dumping
+          * to a print writer)
+@@ -1834,8 +1838,13 @@ public class UsbDeviceManager implements ActivityTaskManagerInternal.ScreenObser
+                 case MSG_SET_FUNCTIONS_TIMEOUT:
+                     Slog.e(TAG, "Set functions timed out! no reply from usb hal");
+                     if (msg.arg1 != 1) {
+-                        // Set this since default function may be selected from Developer options
+-                        setEnabledFunctions(mScreenUnlockedFunctions, false);
++                        // If the screen is locked, we must not enable default data functions
++                        // on timeout to prevent lock-screen bypass.
++                        if (!isScreenLocked()) {
++                            setEnabledFunctions(mScreenUnlockedFunctions, false);
++                        } else {
++                            setEnabledFunctions(UsbManager.FUNCTION_NONE, false);
++                        }
+                     }
+                     break;
+                 case MSG_GET_CURRENT_USB_FUNCTIONS:
+@@ -1860,9 +1869,13 @@ public class UsbDeviceManager implements ActivityTaskManagerInternal.ScreenObser
+                         if (mCurrentFunctions == UsbManager.FUNCTION_ACCESSORY) {
+                             notifyAccessoryModeExit();
+                         } else {
+-                            // Set this since default function may be selected from Developer
+-                            // options
+-                            setEnabledFunctions(mScreenUnlockedFunctions, false);
++                            // If the screen is locked, we must not enable default
++                            // data functions on timeout to prevent bypass.
++                            if (!isScreenLocked()) {
++                                setEnabledFunctions(mScreenUnlockedFunctions, false);
++                            } else {
++                                setEnabledFunctions(UsbManager.FUNCTION_NONE, false);
++                            }
+                         }
+                     }
+                     break;

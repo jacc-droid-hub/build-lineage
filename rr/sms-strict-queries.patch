@@ -1,0 +1,287 @@
+# PWD: packages/providers/TelephonyProvider
+#
+# Apps that aren't the default SMS app get strict checks on their SMS and MMS searches, so that they can't
+# reach other data with crafted ones: no subqueries, UNION, GROUP BY, or functions like substr() and hex().
+# The check for MMS is our addition; the original fix only turns on the strict grammar there, which does
+# nothing without a list of allowed columns.
+
+diff --git a/src/com/android/providers/telephony/MmsProvider.java b/src/com/android/providers/telephony/MmsProvider.java
+index 0e46d4d..a2f9504 100644
+--- a/src/com/android/providers/telephony/MmsProvider.java
++++ b/src/com/android/providers/telephony/MmsProvider.java
+@@ -125,6 +125,22 @@ public class MmsProvider extends ContentProvider {
+         final String pduTable = getPduTable(accessRestricted);
+ 
+         SQLiteQueryBuilder qb = new SQLiteQueryBuilder();
++        if (accessRestricted) {
++            // Enable strict mode to validate columns against projection map and prevent SQL
++            // injection in WHERE clauses.
++            qb.setStrict(true);
++            // Enable strict grammar check to validate SQL syntax and prevent syntax-based
++            // injections (e.g. mismatched parentheses).
++            qb.setStrictGrammar(true);
++            // The strict grammar check allows everything without a projection map, so check for
++            // subqueries here too.
++            try {
++                SqlQueryChecker.checkQueryParametersForSubqueries(projection, selection, sortOrder);
++            } catch (IllegalArgumentException e) {
++                Log.w(TAG, "Query rejected: " + e.getMessage());
++                return null;
++            }
++        }
+ 
+         // Generate the body of the query.
+         int match = sURLMatcher.match(uri);
+diff --git a/src/com/android/providers/telephony/MmsSmsProvider.java b/src/com/android/providers/telephony/MmsSmsProvider.java
+index 22ba98b..1ad81e9 100644
+--- a/src/com/android/providers/telephony/MmsSmsProvider.java
++++ b/src/com/android/providers/telephony/MmsSmsProvider.java
+@@ -81,6 +81,21 @@ public class MmsSmsProvider extends ContentProvider {
+     private static final String LOG_TAG = "MmsSmsProvider";
+     private static final boolean DEBUG = false;
+ 
++    // ThreadLocal to store the access restriction state of the calling thread.
++    // This allows static helper methods to access the state without propagating it through parameters.
++    private static final ThreadLocal<Boolean> sAccessRestricted = ThreadLocal.withInitial(() -> false);
++
++    private static void configureStrictQueryBuilder(SQLiteQueryBuilder qb) {
++        if (sAccessRestricted.get()) {
++            // Enable strict mode to validate columns against projection map and prevent SQL
++            // injection in WHERE clauses.
++            qb.setStrict(true);
++            // Enable strict grammar check to validate SQL syntax and prevent syntax-based
++            // injections (e.g. mismatched parentheses).
++            qb.setStrictGrammar(true);
++        }
++    }
++
+     private static final String NO_DELETES_INSERTS_OR_UPDATES =
+             "MmsSmsProvider does not support deletes, inserts, or updates for this URI.";
+     private static final int URI_CONVERSATIONS                     = 0;
+@@ -341,6 +356,9 @@ public class MmsSmsProvider extends ContentProvider {
+         // or received messages, without wap pushes.
+         final boolean accessRestricted = ProviderUtil.isAccessRestricted(
+                 getContext(), getCallingPackage(), Binder.getCallingUid());
++        sAccessRestricted.set(accessRestricted);
++        Cursor cursor = null;
++        try {
+         final String pduTable = MmsProvider.getPduTable(accessRestricted);
+         final String smsTable = SmsProvider.getSmsTable(accessRestricted);
+ 
+@@ -362,7 +380,6 @@ public class MmsSmsProvider extends ContentProvider {
+         }
+ 
+         SQLiteDatabase db = mOpenHelper.getReadableDatabase();
+-        Cursor cursor = null;
+         final int match = URI_MATCHER.match(uri);
+         switch (match) {
+             case URI_COMPLETE_CONVERSATIONS:
+@@ -545,6 +562,9 @@ public class MmsSmsProvider extends ContentProvider {
+                 throw new IllegalStateException("Unrecognized URI:" + uri);
+         }
+ 
++        } finally {
++            sAccessRestricted.remove();
++        }
+         if (cursor != null) {
+             cursor.setNotificationUri(getContext().getContentResolver(), MmsSms.CONTENT_URI);
+         }
+@@ -816,7 +836,9 @@ public class MmsSmsProvider extends ContentProvider {
+             String sortOrder, String smsTable, String pduTable) {
+         String[] innerProjection = new String[] {BaseColumns._ID, Conversations.THREAD_ID};
+         SQLiteQueryBuilder mmsQueryBuilder = new SQLiteQueryBuilder();
++        configureStrictQueryBuilder(mmsQueryBuilder);
+         SQLiteQueryBuilder smsQueryBuilder = new SQLiteQueryBuilder();
++        configureStrictQueryBuilder(smsQueryBuilder);
+ 
+         mmsQueryBuilder.setTables(pduTable);
+         smsQueryBuilder.setTables(smsTable);
+@@ -832,6 +854,7 @@ public class MmsSmsProvider extends ContentProvider {
+                 concatSelections(selection, Sms.TYPE + "=" + Sms.MESSAGE_TYPE_DRAFT),
+                 null, null);
+         SQLiteQueryBuilder unionQueryBuilder = new SQLiteQueryBuilder();
++        configureStrictQueryBuilder(unionQueryBuilder);
+ 
+         unionQueryBuilder.setDistinct(true);
+ 
+@@ -839,6 +862,7 @@ public class MmsSmsProvider extends ContentProvider {
+                 new String[] { mmsSubQuery, smsSubQuery }, null, null);
+ 
+         SQLiteQueryBuilder outerQueryBuilder = new SQLiteQueryBuilder();
++        configureStrictQueryBuilder(outerQueryBuilder);
+ 
+         outerQueryBuilder.setTables("(" + unionQuery + ")");
+ 
+@@ -875,7 +899,9 @@ public class MmsSmsProvider extends ContentProvider {
+     private Cursor getConversations(String[] projection, String selection,
+             String sortOrder, String smsTable, String pduTable) {
+         SQLiteQueryBuilder mmsQueryBuilder = new SQLiteQueryBuilder();
++        configureStrictQueryBuilder(mmsQueryBuilder);
+         SQLiteQueryBuilder smsQueryBuilder = new SQLiteQueryBuilder();
++        configureStrictQueryBuilder(smsQueryBuilder);
+ 
+         mmsQueryBuilder.setTables(pduTable);
+         smsQueryBuilder.setTables(smsTable);
+@@ -896,6 +922,7 @@ public class MmsSmsProvider extends ContentProvider {
+                 concatSelections(selection, SMS_CONVERSATION_CONSTRAINT),
+                 "thread_id", "date = MAX(date)");
+         SQLiteQueryBuilder unionQueryBuilder = new SQLiteQueryBuilder();
++        configureStrictQueryBuilder(unionQueryBuilder);
+ 
+         unionQueryBuilder.setDistinct(true);
+ 
+@@ -903,6 +930,7 @@ public class MmsSmsProvider extends ContentProvider {
+                 new String[] { mmsSubQuery, smsSubQuery }, null, null);
+ 
+         SQLiteQueryBuilder outerQueryBuilder = new SQLiteQueryBuilder();
++        configureStrictQueryBuilder(outerQueryBuilder);
+ 
+         outerQueryBuilder.setTables("(" + unionQuery + ")");
+ 
+@@ -928,7 +956,9 @@ public class MmsSmsProvider extends ContentProvider {
+     private Cursor getFirstLockedMessage(String[] projection, String selection,
+             String sortOrder, String smsTable, String pduTable) {
+         SQLiteQueryBuilder mmsQueryBuilder = new SQLiteQueryBuilder();
++        configureStrictQueryBuilder(mmsQueryBuilder);
+         SQLiteQueryBuilder smsQueryBuilder = new SQLiteQueryBuilder();
++        configureStrictQueryBuilder(smsQueryBuilder);
+ 
+         mmsQueryBuilder.setTables(pduTable);
+         smsQueryBuilder.setTables(smsTable);
+@@ -949,6 +979,7 @@ public class MmsSmsProvider extends ContentProvider {
+                 BaseColumns._ID, "locked=1");
+ 
+         SQLiteQueryBuilder unionQueryBuilder = new SQLiteQueryBuilder();
++        configureStrictQueryBuilder(unionQueryBuilder);
+ 
+         unionQueryBuilder.setDistinct(true);
+ 
+@@ -1049,7 +1080,9 @@ public class MmsSmsProvider extends ContentProvider {
+                         escapedPhoneNumber +
+                         (mUseStrictPhoneNumberComparation ? ", 1))" : ", 0))"));
+         SQLiteQueryBuilder mmsQueryBuilder = new SQLiteQueryBuilder();
++        configureStrictQueryBuilder(mmsQueryBuilder);
+         SQLiteQueryBuilder smsQueryBuilder = new SQLiteQueryBuilder();
++        configureStrictQueryBuilder(smsQueryBuilder);
+ 
+         mmsQueryBuilder.setDistinct(true);
+         smsQueryBuilder.setDistinct(true);
+@@ -1071,6 +1104,7 @@ public class MmsSmsProvider extends ContentProvider {
+                 MmsSms.TYPE_DISCRIMINATOR_COLUMN, columns, SMS_COLUMNS,
+                 0, "sms", finalSmsSelection, null, null);
+         SQLiteQueryBuilder unionQueryBuilder = new SQLiteQueryBuilder();
++        configureStrictQueryBuilder(unionQueryBuilder);
+ 
+         unionQueryBuilder.setDistinct(true);
+ 
+@@ -1096,6 +1130,7 @@ public class MmsSmsProvider extends ContentProvider {
+         String extraSelection = "_id=" + threadIdString;
+         String finalSelection = concatSelections(selection, extraSelection);
+         SQLiteQueryBuilder queryBuilder = new SQLiteQueryBuilder();
++        configureStrictQueryBuilder(queryBuilder);
+         String[] columns = handleNullThreadsProjection(projection);
+ 
+         queryBuilder.setDistinct(true);
+@@ -1128,7 +1163,9 @@ public class MmsSmsProvider extends ContentProvider {
+         String[] mmsProjection = createMmsProjection(projection, pduTable);
+ 
+         SQLiteQueryBuilder mmsQueryBuilder = new SQLiteQueryBuilder();
++        configureStrictQueryBuilder(mmsQueryBuilder);
+         SQLiteQueryBuilder smsQueryBuilder = new SQLiteQueryBuilder();
++        configureStrictQueryBuilder(smsQueryBuilder);
+ 
+         mmsQueryBuilder.setTables(joinPduAndPendingMsgTables(pduTable));
+         smsQueryBuilder.setTables(smsTable);
+@@ -1159,6 +1196,7 @@ public class MmsSmsProvider extends ContentProvider {
+                 SMS_COLUMNS, 1, "sms", finalSmsSelection,
+                 null, null);
+         SQLiteQueryBuilder unionQueryBuilder = new SQLiteQueryBuilder();
++        configureStrictQueryBuilder(unionQueryBuilder);
+ 
+         unionQueryBuilder.setDistinct(true);
+ 
+@@ -1166,6 +1204,7 @@ public class MmsSmsProvider extends ContentProvider {
+                 new String[] { smsSubQuery, mmsSubQuery }, null, null);
+ 
+         SQLiteQueryBuilder outerQueryBuilder = new SQLiteQueryBuilder();
++        configureStrictQueryBuilder(outerQueryBuilder);
+ 
+         outerQueryBuilder.setTables("(" + unionQuery + ")");
+ 
+@@ -1194,7 +1233,9 @@ public class MmsSmsProvider extends ContentProvider {
+         String[] mmsProjection = createMmsProjection(projection, pduTable);
+ 
+         SQLiteQueryBuilder mmsQueryBuilder = new SQLiteQueryBuilder();
++        configureStrictQueryBuilder(mmsQueryBuilder);
+         SQLiteQueryBuilder smsQueryBuilder = new SQLiteQueryBuilder();
++        configureStrictQueryBuilder(smsQueryBuilder);
+ 
+         mmsQueryBuilder.setDistinct(true);
+         smsQueryBuilder.setDistinct(true);
+@@ -1222,6 +1263,7 @@ public class MmsSmsProvider extends ContentProvider {
+                 0, "sms", concatSelections(selection, SMS_CONVERSATION_CONSTRAINT),
+                 null, null);
+         SQLiteQueryBuilder unionQueryBuilder = new SQLiteQueryBuilder();
++        configureStrictQueryBuilder(unionQueryBuilder);
+ 
+         unionQueryBuilder.setDistinct(true);
+ 
+@@ -1230,6 +1272,7 @@ public class MmsSmsProvider extends ContentProvider {
+                 handleNullSortOrder(sortOrder), null);
+ 
+         SQLiteQueryBuilder outerQueryBuilder = new SQLiteQueryBuilder();
++        configureStrictQueryBuilder(outerQueryBuilder);
+ 
+         outerQueryBuilder.setTables("(" + unionQuery + ")");
+ 
+diff --git a/src/com/android/providers/telephony/SmsProvider.java b/src/com/android/providers/telephony/SmsProvider.java
+index d0a46ca..3ccad8e 100644
+--- a/src/com/android/providers/telephony/SmsProvider.java
++++ b/src/com/android/providers/telephony/SmsProvider.java
+@@ -132,6 +132,14 @@ public class SmsProvider extends ContentProvider {
+                 getContext(), getCallingPackage(), Binder.getCallingUid());
+         final String smsTable = getSmsTable(accessRestricted);
+         SQLiteQueryBuilder qb = new SQLiteQueryBuilder();
++        if (accessRestricted) {
++            // Enable strict mode to validate columns against projection map and prevent SQL
++            // injection in WHERE clauses.
++            qb.setStrict(true);
++            // Enable strict grammar check to validate SQL syntax and prevent syntax-based
++            // injections (e.g. mismatched parentheses).
++            qb.setStrictGrammar(true);
++        }
+ 
+         // If access is restricted, we don't allow subqueries in the query.
+         if (accessRestricted) {
+diff --git a/src/com/android/providers/telephony/SqlQueryChecker.java b/src/com/android/providers/telephony/SqlQueryChecker.java
+index 78a2142..5b9745f 100644
+--- a/src/com/android/providers/telephony/SqlQueryChecker.java
++++ b/src/com/android/providers/telephony/SqlQueryChecker.java
+@@ -18,12 +18,24 @@ package com.android.providers.telephony;
+ 
+ import android.util.Log;
+ 
++import java.util.Arrays;
++import java.util.HashSet;
++import java.util.Locale;
++import java.util.Set;
++
+ public class SqlQueryChecker {
+-    private static final String SELECT_TOKEN = "select";
++    private static final Set<String> DISALLOWED_TOKENS = new HashSet<>(Arrays.asList(
++            "SELECT", "UNION", "EXCEPT", "INTERSECT", "JOIN", "FROM", "GROUP", "HAVING", "WINDOW",
++            "VALUES"));
++
++    private static final Set<String> DISALLOWED_FUNCTIONS = new HashSet<>(Arrays.asList(
++            "HEX", "SUBSTR", "SQLITE_VERSION", "UNICODE", "PRINTF", "INSTR", "RANDOM", "RANDOMBLOB",
++            "ZEROBLOB", "TYPEOF"));
+ 
+     static void checkToken(String token) {
+-        if (SELECT_TOKEN.equals(token.toLowerCase())) {
+-            throw new IllegalArgumentException("SELECT token not allowed in query");
++        final String tokenUpper = token.toUpperCase(Locale.US);
++        if (DISALLOWED_TOKENS.contains(tokenUpper) || DISALLOWED_FUNCTIONS.contains(tokenUpper)) {
++            throw new IllegalArgumentException(tokenUpper + " not allowed in query");
+         }
+     }
+ 

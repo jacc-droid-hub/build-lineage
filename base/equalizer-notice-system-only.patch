@@ -1,0 +1,19 @@
+# PWD: frameworks/base
+#
+# The system passes the notice that an app starts to play only to an equalizer built into the ROM (AudioFX).
+# Installed equalizer apps still get the player's own notice while they are running, but are no longer
+# started for it.
+
+diff --git a/services/core/java/com/android/server/audio/AudioService.java b/services/core/java/com/android/server/audio/AudioService.java
+index 0f80050f5b3..7b61c2e01bc 100644
+--- a/services/core/java/com/android/server/audio/AudioService.java
++++ b/services/core/java/com/android/server/audio/AudioService.java
+@@ -5949,7 +5949,7 @@ public class AudioService extends IAudioService.Stub
+         intent.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
+         // TODO this should target a user-selected panel
+         List<ResolveInfo> ril = context.getPackageManager().queryBroadcastReceivers(
+-                intent, 0 /* flags */);
++                intent, PackageManager.MATCH_SYSTEM_ONLY);
+         if (ril != null && ril.size() != 0) {
+             ResolveInfo ri = ril.get(0);
+             if (ri != null && ri.activityInfo != null && ri.activityInfo.packageName != null) {

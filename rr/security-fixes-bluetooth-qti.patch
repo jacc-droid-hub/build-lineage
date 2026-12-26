@@ -1,0 +1,39 @@
+# PWD: vendor/qcom/opensource/commonsys/system/bt
+#
+# Same as security-fixes-bluetooth, for the Qualcomm Bluetooth stack used by the XZ2 family, plus a
+# write past the end of an entry in the service list.
+#
+# RR Q already has the other parts of the LineageOS version of this patch.
+
+diff --git a/stack/l2cap/l2c_fcr.cc b/stack/l2cap/l2c_fcr.cc
+index 96cdbf501..a7e03d33c 100644
+--- a/stack/l2cap/l2c_fcr.cc
++++ b/stack/l2cap/l2c_fcr.cc
+@@ -2356,6 +2356,13 @@ uint8_t l2c_fcr_process_peer_cfg_req(tL2C_CCB* p_ccb, tL2CAP_CFG_INFO* p_cfg) {
+                          L2CAP_MIN_OFFSET - L2CAP_SDU_LEN_OFFSET -
+                          L2CAP_FCS_LEN;
+ 
++      /* Ensure the MPS is at least the minimum */
++      if (p_cfg->fcr.mps > 0 && p_cfg->fcr.mps < 8) {
++        p_cfg->fcr.mps = 8;
++        p_ccb->out_cfg_fcr_present = true;
++        fcr_ok = L2CAP_PEER_CFG_UNACCEPTABLE;
++      }
++
+       /* Ensure the MPS is not bigger than the MTU */
+       if ((p_cfg->fcr.mps == 0) || (p_cfg->fcr.mps > p_ccb->peer_cfg.mtu)) {
+         p_cfg->fcr.mps = p_ccb->peer_cfg.mtu;
+diff --git a/stack/sdp/sdp_db.cc b/stack/sdp/sdp_db.cc
+index 23e5b53ff..23e65c49a 100644
+--- a/stack/sdp/sdp_db.cc
++++ b/stack/sdp/sdp_db.cc
+@@ -507,8 +507,7 @@ bool SDP_AddAttributeToRecord (tSDP_RECORD *p_rec, uint16_t attr_id,
+             attr_len, SDP_MAX_PAD_LEN - p_rec->free_pad_ptr);
+ 
+         attr_len = SDP_MAX_PAD_LEN - p_rec->free_pad_ptr;
+-        p_val[SDP_MAX_PAD_LEN - p_rec->free_pad_ptr] = '\0';
+-        p_val[SDP_MAX_PAD_LEN - p_rec->free_pad_ptr + 1] = '\0';
++        p_val[SDP_MAX_PAD_LEN - p_rec->free_pad_ptr - 1] = '\0';
+       } else
+         attr_len = 0;
+     }

@@ -1,0 +1,20 @@
+# PWD: packages/services/Telephony
+#
+# The adb shell can't change the carrier lock rules of the SIM.
+
+diff --git a/src/com/android/phone/PhoneInterfaceManager.java b/src/com/android/phone/PhoneInterfaceManager.java
+index cae6ef13b..d62526e76 100755
+--- a/src/com/android/phone/PhoneInterfaceManager.java
++++ b/src/com/android/phone/PhoneInterfaceManager.java
+@@ -6105,6 +6105,11 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
+     @Override
+     @TelephonyManager.SetCarrierRestrictionResult
+     public int setAllowedCarriers(CarrierRestrictionRules carrierRestrictionRules) {
++        // Shell has MODIFY_PHONE_STATE permission even without root
++        // But we don't want adb shell to disable carrier restrictions
++        if (TelephonyPermissions.isShell(Binder.getCallingUid())) {
++            throw new SecurityException("setAllowedCarriers cannot be invoked by shell");
++        }
+         enforceModifyPermission();
+         WorkSource workSource = getWorkSource(Binder.getCallingUid());
+ 

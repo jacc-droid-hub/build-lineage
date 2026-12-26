@@ -59,6 +59,7 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `default-video-calling-off` | `frameworks/opt/net/ims` |
 | `dialer-declare-dialer-origin-permission` | `packages/apps/Dialer` |
 | `dont-assume-default-apps-are-whitelisted` | `frameworks/base` |
+| `equalizer-notice-system-only` | `frameworks/base` |
 | `fix_audit2allow` | `external/selinux` |
 | `fix-class-templates` | `libnativehelper` |
 | `fix-fallthrough-in-keymaster` | `system/keymaster` |
@@ -125,13 +126,24 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `recovery-lineage16-style-menus` | `bootable/recovery` |
 | `recovery-touch-protocol-a-lift` | `bootable/recovery` |
 | `remove_log_check` | `system/core` |
+| `ringtone-picker-built-in` | `packages/apps/Settings` |
 | `security-fixes-aac` | `external/aac` |
+| `security-fixes-avb` | `external/avb` |
+| `security-fixes-bionic-realloc` | `bionic` |
 | `security-fixes-bitmap-rowbytes` | `frameworks/base` |
+| `security-fixes-builtinprint` | `packages/services/BuiltInPrintService` |
+| `security-fixes-cas` | `hardware/interfaces` |
+| `security-fixes-contactsprovider` | `packages/providers/ContactsProvider` |
 | `security-fixes-dng` | `external/dng_sdk` |
 | `security-fixes-freetype` | `external/freetype` |
+| `security-fixes-launcher-images` | `packages/apps/Trebuchet` |
+| `security-fixes-libdm` | `system/core` |
 | `security-fixes-libhevc` | `external/libhevc` |
 | `security-fixes-libpng` | `external/libpng` |
+| `security-fixes-mediaprovider` | `packages/providers/MediaProvider` |
 | `security-fixes-messaging` | `packages/apps/Messaging` |
+| `security-fixes-mms-service` | `packages/services/Mms` |
+| `security-fixes-telecomm` | `packages/services/Telecomm` |
 | `security-fixes-tremolo` | `external/tremolo` |
 | `services-drop-provider-only-services` | `frameworks/base` |
 | `settings-show-imei-without-meid` | `packages/apps/Settings` |
@@ -184,16 +196,25 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `microg-classic-signature-spoofing` | `frameworks/base` |
 | `navbar-arrow-keys-keep-order` | `frameworks/base` |
 | `remove-updater` | `vendor/lineage` |
+| `secure-nfc-per-user-app` | `packages/apps/Nfc` |
+| `secure-nfc-per-user-settings` | `packages/apps/Settings` |
 | `security-fixes-binder-parcel` | `frameworks/native` |
 | `security-fixes-bluetooth` | `system/bt` |
 | `security-fixes-bluetooth-qti` | `vendor/qcom/opensource/commonsys/system/bt` |
+| `security-fixes-documentsui` | `packages/apps/DocumentsUI` |
+| `security-fixes-framework-from-rr` | `frameworks/base` |
+| `security-fixes-framework-later` | `frameworks/base` |
 | `security-fixes-media` | `frameworks/av` |
 | `security-fixes-nfc` | `system/nfc` |
+| `security-fixes-nfc-app` | `packages/apps/Nfc` |
+| `security-fixes-settings` | `packages/apps/Settings` |
 | `security-fixes-telephony` | `frameworks/opt/telephony` |
+| `security-fixes-telephony-service` | `packages/services/Telephony` |
 | `security-fixes-telephonyprovider` | `packages/providers/TelephonyProvider` |
 | `settings-refresh-rate-ui-1-port-from-18.1` | `packages/apps/Settings` |
 | `settings-refresh-rate-ui-2-fixes` | `packages/apps/Settings` |
 | `settings-slider-for-animation-scales` | `packages/apps/Settings` |
+| `sms-strict-queries` | `packages/providers/TelephonyProvider` |
 | `surfaceflinger-show-refresh-rate-query` | `frameworks/native` |
 | `vendor-apn-list` | `vendor/lineage` |
 | `wifi-new-mac-every-time-framework` | `frameworks/base` |
@@ -222,6 +243,8 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `fix-qstilehost-isstock-npe` | `frameworks/base` |
 | `fix-customtile-npe` | `frameworks/base` |
 | `fix-systemui-crashes` | `frameworks/base` |
+| `hardening-keep-default-keyboard` | `packages/apps/Settings` |
+| `hardening-qs-tiles-need-unlock` | `frameworks/base` |
 | `lock-screen-fixes-framework` | `frameworks/base` |
 | `lock-screen-fixes-settings` | `packages/apps/Settings` |
 | `microg-fake-signinginfo` | `frameworks/base` |
@@ -234,6 +257,15 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `recents-style-framework` | `frameworks/base` |
 | `recents-style-settings` | `packages/apps/Settings` |
 | `remove-updater` | `vendor/rr` |
+| `security-fixes-bluetooth` | `system/bt` |
+| `security-fixes-bluetooth-qti` | `vendor/qcom/opensource/commonsys/system/bt` |
+| `security-fixes-documentsui` | `packages/apps/DocumentsUI` |
+| `security-fixes-framework-later` | `frameworks/base` |
+| `security-fixes-media` | `frameworks/av` |
+| `security-fixes-nfc` | `system/nfc` |
+| `security-fixes-settings` | `packages/apps/Settings` |
+| `security-fixes-telephony` | `frameworks/opt/telephony` |
+| `security-fixes-telephonyprovider` | `packages/providers/TelephonyProvider` |
 | `settings-color-picker-lineage-presets` | `packages/apps/Settings` |
 | `settings-keep-animation-scales` | `packages/apps/Settings` |
 | `settings-landscape-preview` | `packages/apps/Settings` |
@@ -242,6 +274,8 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `settings-seekbar-buttons` | `packages/apps/Settings` |
 | `settings-volte-vowifi-icon-preview` | `packages/apps/Settings` |
 | `slim-recents-split-screen` | `frameworks/opt/slimrecent` |
+| `sms-strict-queries` | `packages/providers/TelephonyProvider` |
+| `sound-picker-remove-google` | `vendor/rr` |
 | `styles-android-4x-framework` | `frameworks/base` |
 | `styles-android-4x-overlays` | `packages/overlays/Resurrection` |
 | `styles-android-4x-settings` | `packages/apps/Settings` |
@@ -262,6 +296,24 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `wifi-new-mac-every-time-framework` | `frameworks/base` |
 | `wifi-new-mac-every-time-settings` | `packages/apps/Settings` |
 | `wifi-new-mac-every-time-wifi` | `frameworks/opt/net/wifi` |
+
+### LineageOS patches RR Q doesn't need
+
+Every patch in `lineage/` that has no version in `rr/` is listed here, so nothing gets missed when a patch
+is added to only one of the ROMs.
+
+| Patch in `lineage/` | Why it isn't in `rr/` |
+|---|---|
+| `advanced-restart-on-lockscreen-*` | RR's own power menu already shows these options when locked |
+| `assist-key-double-tap-*` | RR has its own double tap for the assistant key |
+| `fix_charge_sound_uri` | RR already has this fix |
+| `hardening-browser-no-default-location`, `hardening-supl-no-imsi` | RR already does this |
+| `microg-classic-signature-spoofing` | RR has signature spoofing built in; `rr/microg-fake-signinginfo` adds the newer part |
+| `navbar-arrow-keys-keep-order` | RR's arrow keys have fixed left and right positions |
+| `secure-nfc-per-user-*` | RR already has this |
+| `security-fixes-binder-parcel`, `security-fixes-framework-from-rr`, `security-fixes-nfc-app`, `security-fixes-telephony-service` | RR already has these fixes |
+| `settings-refresh-rate-ui-*`, `surfaceflinger-show-refresh-rate-query` | RR has its own refresh rate setting, which writes the same values at startup |
+| `settings-slider-for-animation-scales` | taken from RR; `rr/settings-keep-animation-scales` has the other half |
 
 ## `hardware/`
 
@@ -313,7 +365,9 @@ data part of `hardening-qs-tiles-need-unlock`, and the Camera2, Contacts and pri
 [lin18-microG](https://codeberg.org/lin18-microG).
 
 The `security-fixes-*` patches are Android security fixes that LineageOS 18.1 and Resurrection Remix Q
-took after LineageOS 17.1 ended, put together per repo.
+took after LineageOS 17.1 ended, put together per repo. `sms-strict-queries`, `secure-nfc-per-user-*`,
+`equalizer-notice-system-only` and `ringtone-picker-built-in` are fixes from there that change how apps
+behave, so each has its own patch and can be left out.
 
 The rest are our own, or upstream commits ported from later LineageOS branches (their
 descriptions say which).

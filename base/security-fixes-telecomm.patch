@@ -1,0 +1,77 @@
+# PWD: packages/services/Telecomm
+#
+# A ringtone of another user is no longer played, and a calling app can't ask for connection services in
+# the name of another package.
+
+diff --git a/src/com/android/server/telecom/Call.java b/src/com/android/server/telecom/Call.java
+index 699c9ffe..f84339e7 100644
+--- a/src/com/android/server/telecom/Call.java
++++ b/src/com/android/server/telecom/Call.java
+@@ -2221,7 +2221,8 @@ public class Call implements CreateConnectionResponse, EventManager.Loggable,
+         return Contacts.getLookupUri(mCallerInfo.contactIdOrZero, mCallerInfo.lookupKey);
+     }
+ 
+-    Uri getRingtone() {
++    @VisibleForTesting
++    public Uri getRingtone() {
+         return mCallerInfo == null ? null : mCallerInfo.contactRingtoneUri;
+     }
+ 
+diff --git a/src/com/android/server/telecom/ConnectionServiceWrapper.java b/src/com/android/server/telecom/ConnectionServiceWrapper.java
+index 50cacf89..222b5df5 100644
+--- a/src/com/android/server/telecom/ConnectionServiceWrapper.java
++++ b/src/com/android/server/telecom/ConnectionServiceWrapper.java
+@@ -636,6 +636,8 @@ public class ConnectionServiceWrapper extends ServiceBinder implements
+         public void queryRemoteConnectionServices(RemoteServiceCallback callback,
+                 String callingPackage, Session.Info sessionInfo) {
+             final UserHandle callingUserHandle = Binder.getCallingUserHandle();
++            // The package name decides which connection services are returned
++            mAppOpsManager.checkPackage(Binder.getCallingUid(), callingPackage);
+             Log.startSession(sessionInfo, "CSW.qRCS");
+             long token = Binder.clearCallingIdentity();
+             try {
+diff --git a/src/com/android/server/telecom/RingtoneFactory.java b/src/com/android/server/telecom/RingtoneFactory.java
+index 4ea50080..c4c11efc 100644
+--- a/src/com/android/server/telecom/RingtoneFactory.java
++++ b/src/com/android/server/telecom/RingtoneFactory.java
+@@ -76,8 +76,14 @@ public class RingtoneFactory {
+         Ringtone ringtone = null;
+ 
+         if(ringtoneUri != null && userContext != null) {
+-            // Ringtone URI is explicitly specified. First, try to create a Ringtone with that.
+-            ringtone = RingtoneManager.getRingtone(userContext, ringtoneUri, volumeShaperConfig);
++            if (currentUserOwnsRingtone(ringtoneUri, incomingCall)) {
++                // Ringtone URI is explicitly specified. First, try to create a Ringtone with that.
++                ringtone = RingtoneManager.getRingtone(userContext,
++                               ringtoneUri, volumeShaperConfig);
++            } else {
++                Log.w(this, "getRingtone: Failed to verify that the custom ringtone URI"
++                        + " is owned by the current user. Falling back to the default ringtone.");
++            }
+         }
+         if(ringtone == null) {
+             // Contact didn't specify ringtone or custom Ringtone creation failed. Get default
+@@ -105,6 +111,23 @@ public class RingtoneFactory {
+         return ringtone;
+     }
+ 
++    private boolean currentUserOwnsRingtone(Uri ringtoneUri, Call incomingCall) {
++        if (ringtoneUri.getUserInfo() == null) {
++            // The current user set this custom ringtone:
++            return true;
++        }
++
++        UserHandle associatedUser = incomingCall.getInitiatingUser();
++        if (associatedUser == null) {
++            Log.d(this, "currentUserOwnsRingtone: The incoming call does not"
++                    + " have an associated user.");
++            return false;
++        }
++
++        String currentUserId = String.valueOf(associatedUser.getIdentifier());
++        return currentUserId.equals(ringtoneUri.getUserInfo());
++    }
++
+     public Ringtone getRingtone(Call incomingCall) {
+         return getRingtone(incomingCall, null);
+     }

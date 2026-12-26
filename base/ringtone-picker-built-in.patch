@@ -1,0 +1,32 @@
+# PWD: packages/apps/Settings
+#
+# Settings always opens Android's own ringtone picker, so that no other app can take its place.
+
+diff --git a/res/values/config.xml b/res/values/config.xml
+index f3dfed69ae..122891f431 100755
+--- a/res/values/config.xml
++++ b/res/values/config.xml
+@@ -217,6 +217,9 @@
+     <!-- Settings intelligence interaction log intent action -->
+     <string name="config_settingsintelligence_log_action" translatable="false"></string>
+ 
++    <!-- Package name of the ringtone picker, part of MediaProvider on Android 10 -->
++    <string name="config_sound_picker_package_name" translatable="false">com.android.providers.media</string>
++
+     <!-- Emergency app package name -->
+     <string name="config_emergency_package_name" translatable="false">
+         com.android.emergency
+diff --git a/src/com/android/settings/RingtonePreference.java b/src/com/android/settings/RingtonePreference.java
+index 808420e755..58a01c6925 100644
+--- a/src/com/android/settings/RingtonePreference.java
++++ b/src/com/android/settings/RingtonePreference.java
+@@ -74,7 +74,8 @@ public class RingtonePreference extends Preference {
+                 true);
+         mShowSilent = a.getBoolean(com.android.internal.R.styleable.RingtonePreference_showSilent,
+                 true);
+-        setIntent(new Intent(RingtoneManager.ACTION_RINGTONE_PICKER));
++        setIntent(new Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
++                .setPackage(context.getString(R.string.config_sound_picker_package_name)));
+         setUserId(UserHandle.myUserId());
+         a.recycle();
+     }

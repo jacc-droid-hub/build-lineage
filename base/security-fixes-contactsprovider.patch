@@ -1,0 +1,276 @@
+# PWD: packages/providers/ContactsProvider
+#
+# Names, phone numbers and email addresses are cut at 10240 characters and notes at 204800 (LineageOS cuts
+# notes at 10240 too, which could cut a real one), and apps can't get around the limits of a contact query
+# with unbalanced brackets.
+
+diff --git a/src/com/android/providers/contacts/ContactsDatabaseHelper.java b/src/com/android/providers/contacts/ContactsDatabaseHelper.java
+index 4c521f40..46675f0e 100644
+--- a/src/com/android/providers/contacts/ContactsDatabaseHelper.java
++++ b/src/com/android/providers/contacts/ContactsDatabaseHelper.java
+@@ -165,6 +165,16 @@ public class ContactsDatabaseHelper extends SQLiteOpenHelper {
+     private static final String RUSSIA_COUNTRY_CODE = "RU";
+     private static final String KAZAKHSTAN_COUNTRY_CODE = "KZ";
+ 
++    /**
++     * Max size for "simple" fields, such as names, phone numbers and email addresses.
++     */
++    private static final int SIMPLE_FIELD_MAX_SIZE_DEFAULT = 10 * 1024;
++    private static final String SIMPLE_FIELD_MAX_SIZE_KEY = "simple_field_max_size";
++    private static volatile Integer sSimpleFieldMaxSizeCached = null;
++
++    private static final long DEVICE_CONFIG_CACHE_EXPIRATION_MS = 1 * 60 * 60 * 1000; // 1 hour
++    private static volatile long sDeviceConfigCacheExpirationElapsedTime;
++
+     public interface Tables {
+         public static final String CONTACTS = "contacts";
+         public static final String DELETED_CONTACTS = "deleted_contacts";
+@@ -5095,6 +5105,38 @@ public class ContactsDatabaseHelper extends SQLiteOpenHelper {
+         }
+     }
+ 
++    private static void invalidateDeviceConfigCacheIfTooOld() {
++        final long now = SystemClock.elapsedRealtime();
++        if (sDeviceConfigCacheExpirationElapsedTime > now) {
++            return;
++        }
++        if (AbstractContactsProvider.VERBOSE_LOGGING) {
++            Log.v(TAG, "Invalidating device config cache");
++        }
++        sSimpleFieldMaxSizeCached = null;
++        sDeviceConfigCacheExpirationElapsedTime = now + DEVICE_CONFIG_CACHE_EXPIRATION_MS;
++    }
++
++    /**
++     * @return the max size for "simple" fields from the device config setting.
++     */
++    public static int getSimpleFieldMaxSize() {
++        invalidateDeviceConfigCacheIfTooOld();
++        final Integer cached = sSimpleFieldMaxSizeCached;
++        if (cached != null) {
++            return cached;
++        }
++        final long token = Binder.clearCallingIdentity();
++        try {
++            final int value = DeviceConfig.getInt(DeviceConfig.NAMESPACE_CONTACTS_PROVIDER,
++                    SIMPLE_FIELD_MAX_SIZE_KEY, SIMPLE_FIELD_MAX_SIZE_DEFAULT);
++            sSimpleFieldMaxSizeCached = value;
++            return value;
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
++    }
++
+     public void dump(PrintWriter pw) {
+         pw.print("CountryISO: ");
+         pw.println(getCurrentCountryIso());
+diff --git a/src/com/android/providers/contacts/DataRowHandler.java b/src/com/android/providers/contacts/DataRowHandler.java
+index 235edfed..6045ffd5 100644
+--- a/src/com/android/providers/contacts/DataRowHandler.java
++++ b/src/com/android/providers/contacts/DataRowHandler.java
+@@ -27,6 +27,8 @@ import android.provider.ContactsContract.CommonDataKinds.Phone;
+ import android.provider.ContactsContract.CommonDataKinds.StructuredName;
+ import android.provider.ContactsContract.Data;
+ import android.text.TextUtils;
++import android.util.Log;
++
+ import com.android.providers.contacts.ContactsDatabaseHelper.DataColumns;
+ import com.android.providers.contacts.ContactsDatabaseHelper.MimetypesColumns;
+ import com.android.providers.contacts.ContactsDatabaseHelper.PresenceColumns;
+@@ -37,6 +39,7 @@ import com.android.providers.contacts.aggregation.AbstractContactAggregator;
+  * Handles inserts and update for a specific Data type.
+  */
+ public abstract class DataRowHandler {
++    private static final String TAG = AbstractContactsProvider.TAG;
+ 
+     private static final String[] HASH_INPUT_COLUMNS = new String[] {
+             Data.DATA1, Data.DATA2};
+@@ -445,4 +448,33 @@ public abstract class DataRowHandler {
+         }
+         return false;
+     }
++
++    protected static void applySimpleFieldMaxSize(ContentValues cv, String column) {
++        applyFieldMaxSize(cv, column, ContactsDatabaseHelper.getSimpleFieldMaxSize());
++    }
++
++    protected static void applyFieldMaxSize(ContentValues cv, String column, int maxSize) {
++        final String key = findKey(cv, column);
++        final String v = cv.getAsString(key);
++        if (v == null || v.length() <= maxSize) {
++            return;
++        }
++        Log.w(TAG, "Truncating field " + column + ": length=" + v.length() + " max=" + maxSize);
++        cv.put(key, v.substring(0, maxSize));
++    }
++
++    /**
++     * Returns the key from {@code cv} matching {@code column}, ignoring case.
++     */
++    private static String findKey(ContentValues cv, String column) {
++        if (cv.containsKey(column)) {
++            return column;
++        }
++        for (String key : cv.keySet()) {
++            if (key.equalsIgnoreCase(column)) {
++                return key;
++            }
++        }
++        return column;
++    }
+ }
+diff --git a/src/com/android/providers/contacts/DataRowHandlerForEmail.java b/src/com/android/providers/contacts/DataRowHandlerForEmail.java
+index 3c7311f0..097b9b20 100644
+--- a/src/com/android/providers/contacts/DataRowHandlerForEmail.java
++++ b/src/com/android/providers/contacts/DataRowHandlerForEmail.java
+@@ -33,9 +33,15 @@ public class DataRowHandlerForEmail extends DataRowHandlerForCommonDataKind {
+         super(context, dbHelper, aggregator, Email.CONTENT_ITEM_TYPE, Email.TYPE, Email.LABEL);
+     }
+ 
++    private void applySimpleFieldMaxSize(ContentValues cv) {
++        applySimpleFieldMaxSize(cv, Email.DATA);
++    }
++
+     @Override
+     public long insert(SQLiteDatabase db, TransactionContext txContext, long rawContactId,
+             ContentValues values) {
++        applySimpleFieldMaxSize(values);
++
+         String email = values.getAsString(Email.DATA);
+ 
+         long dataId = super.insert(db, txContext, rawContactId, values);
+@@ -51,6 +57,7 @@ public class DataRowHandlerForEmail extends DataRowHandlerForCommonDataKind {
+     @Override
+     public boolean update(SQLiteDatabase db, TransactionContext txContext, ContentValues values,
+             Cursor c, boolean callerIsSyncAdapter, boolean callerIsMetadataSyncAdapter) {
++        applySimpleFieldMaxSize(values);
+         if (!super.update(db, txContext, values, c, callerIsSyncAdapter, callerIsMetadataSyncAdapter)) {
+             return false;
+         }
+diff --git a/src/com/android/providers/contacts/DataRowHandlerForNote.java b/src/com/android/providers/contacts/DataRowHandlerForNote.java
+index fc602f19..4e4d697c 100644
+--- a/src/com/android/providers/contacts/DataRowHandlerForNote.java
++++ b/src/com/android/providers/contacts/DataRowHandlerForNote.java
+@@ -17,6 +17,8 @@ package com.android.providers.contacts;
+ 
+ import android.content.ContentValues;
+ import android.content.Context;
++import android.database.Cursor;
++import android.database.sqlite.SQLiteDatabase;
+ import android.provider.ContactsContract.CommonDataKinds.Note;
+ import com.android.providers.contacts.SearchIndexManager.IndexBuilder;
+ import com.android.providers.contacts.aggregation.AbstractContactAggregator;
+@@ -26,11 +28,29 @@ import com.android.providers.contacts.aggregation.AbstractContactAggregator;
+  */
+ public class DataRowHandlerForNote extends DataRowHandler {
+ 
++    /** Far above any real note, but small enough that a contact can still be read. */
++    private static final int NOTE_MAX_SIZE = 200 * 1024;
++
+     public DataRowHandlerForNote(Context context, ContactsDatabaseHelper dbHelper,
+             AbstractContactAggregator aggregator) {
+         super(context, dbHelper, aggregator, Note.CONTENT_ITEM_TYPE);
+     }
+ 
++    @Override
++    public long insert(SQLiteDatabase db, TransactionContext txContext, long rawContactId,
++            ContentValues values) {
++        applyFieldMaxSize(values, Note.NOTE, NOTE_MAX_SIZE);
++        return super.insert(db, txContext, rawContactId, values);
++    }
++
++    @Override
++    public boolean update(SQLiteDatabase db, TransactionContext txContext, ContentValues values,
++            Cursor c, boolean callerIsSyncAdapter, boolean callerIsMetadataSyncAdapter) {
++        applyFieldMaxSize(values, Note.NOTE, NOTE_MAX_SIZE);
++        return super.update(db, txContext, values, c, callerIsSyncAdapter,
++                callerIsMetadataSyncAdapter);
++    }
++
+     @Override
+     public boolean hasSearchableData() {
+         return true;
+diff --git a/src/com/android/providers/contacts/DataRowHandlerForPhoneNumber.java b/src/com/android/providers/contacts/DataRowHandlerForPhoneNumber.java
+index 7bbac689..cecc3e90 100644
+--- a/src/com/android/providers/contacts/DataRowHandlerForPhoneNumber.java
++++ b/src/com/android/providers/contacts/DataRowHandlerForPhoneNumber.java
+@@ -38,9 +38,15 @@ public class DataRowHandlerForPhoneNumber extends DataRowHandlerForCommonDataKin
+         super(context, dbHelper, aggregator, Phone.CONTENT_ITEM_TYPE, Phone.TYPE, Phone.LABEL);
+     }
+ 
++    private void applySimpleFieldMaxSize(ContentValues cv) {
++        applySimpleFieldMaxSize(cv, Phone.NUMBER);
++        applySimpleFieldMaxSize(cv, Phone.NORMALIZED_NUMBER);
++    }
++
+     @Override
+     public long insert(SQLiteDatabase db, TransactionContext txContext, long rawContactId,
+             ContentValues values) {
++        applySimpleFieldMaxSize(values);
+         fillNormalizedNumber(values);
+ 
+         final long dataId = super.insert(db, txContext, rawContactId, values);
+@@ -59,6 +65,7 @@ public class DataRowHandlerForPhoneNumber extends DataRowHandlerForCommonDataKin
+     @Override
+     public boolean update(SQLiteDatabase db, TransactionContext txContext, ContentValues values,
+             Cursor c, boolean callerIsSyncAdapter, boolean callerIsMetadataSyncAdapter) {
++        applySimpleFieldMaxSize(values);
+         fillNormalizedNumber(values);
+ 
+         if (!super.update(db, txContext, values, c, callerIsSyncAdapter, callerIsMetadataSyncAdapter)) {
+diff --git a/src/com/android/providers/contacts/DataRowHandlerForStructuredName.java b/src/com/android/providers/contacts/DataRowHandlerForStructuredName.java
+index b80f759d..5f236727 100644
+--- a/src/com/android/providers/contacts/DataRowHandlerForStructuredName.java
++++ b/src/com/android/providers/contacts/DataRowHandlerForStructuredName.java
+@@ -43,9 +43,23 @@ public class DataRowHandlerForStructuredName extends DataRowHandler {
+         mNameLookupBuilder = nameLookupBuilder;
+     }
+ 
++    private void applySimpleFieldMaxSize(ContentValues cv) {
++        applySimpleFieldMaxSize(cv, StructuredName.DISPLAY_NAME);
++        applySimpleFieldMaxSize(cv, StructuredName.GIVEN_NAME);
++        applySimpleFieldMaxSize(cv, StructuredName.FAMILY_NAME);
++        applySimpleFieldMaxSize(cv, StructuredName.PREFIX);
++        applySimpleFieldMaxSize(cv, StructuredName.MIDDLE_NAME);
++        applySimpleFieldMaxSize(cv, StructuredName.SUFFIX);
++
++        applySimpleFieldMaxSize(cv, StructuredName.PHONETIC_GIVEN_NAME);
++        applySimpleFieldMaxSize(cv, StructuredName.PHONETIC_MIDDLE_NAME);
++        applySimpleFieldMaxSize(cv, StructuredName.PHONETIC_FAMILY_NAME);
++    }
++
+     @Override
+     public long insert(SQLiteDatabase db, TransactionContext txContext, long rawContactId,
+             ContentValues values) {
++        applySimpleFieldMaxSize(values);
+         fixStructuredNameComponents(values, values);
+ 
+         long dataId = super.insert(db, txContext, rawContactId, values);
+@@ -64,6 +78,7 @@ public class DataRowHandlerForStructuredName extends DataRowHandler {
+     @Override
+     public boolean update(SQLiteDatabase db, TransactionContext txContext, ContentValues values,
+             Cursor c, boolean callerIsSyncAdapter, boolean callerIsMetadataSyncAdapter) {
++        applySimpleFieldMaxSize(values);
+         final long dataId = c.getLong(DataUpdateQuery._ID);
+         final long rawContactId = c.getLong(DataUpdateQuery.RAW_CONTACT_ID);
+ 
+diff --git a/src/com/android/providers/contacts/util/SelectionBuilder.java b/src/com/android/providers/contacts/util/SelectionBuilder.java
+index 14499e8b..e21e2e29 100644
+--- a/src/com/android/providers/contacts/util/SelectionBuilder.java
++++ b/src/com/android/providers/contacts/util/SelectionBuilder.java
+@@ -16,6 +16,7 @@
+ 
+ package com.android.providers.contacts.util;
+ 
++import android.database.sqlite.SQLiteTokenizer;
+ import android.text.TextUtils;
+ 
+ import java.util.ArrayList;
+@@ -44,6 +45,7 @@ public class SelectionBuilder {
+      */
+     public SelectionBuilder addClause(String clause) {
+         if (!TextUtils.isEmpty(clause)) {
++            SQLiteTokenizer.tokenize(clause, SQLiteTokenizer.OPTION_CHECK_BRACKETS, null);
+             mWhereClauses.add(clause);
+         }
+         return this;
