@@ -54,11 +54,10 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `default-video-calling-off` | `frameworks/opt/net/ims` |
 | `dialer-declare-dialer-origin-permission` | `packages/apps/Dialer` |
 | `dont-assume-default-apps-are-whitelisted` | `frameworks/base` |
-| `dont-export-libm-libc-symbols` | `bionic` |
 | `fix_audit2allow` | `external/selinux` |
 | `fix-class-templates` | `libnativehelper` |
 | `fix-fallthrough-in-keymaster` | `system/keymaster` |
-| `fix-llvm-unwind-warning-and-findUnwindSections` | `external/libunwind_llvm` |
+| `fix-llvm-unwind-findUnwindSections` | `external/libunwind_llvm` |
 | `fix-messaging-doze` | `packages/apps/Messaging` |
 | `fix-native-vulkan` | `frameworks/native` |
 | `fix-netd-bpf-tcp-flag-size` | `system/netd` |
@@ -115,7 +114,6 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `networkstack-non-google-connectivity-check` | `packages/modules/NetworkStack` |
 | `ntp-ask-router-first-then-pool` | `frameworks/base` |
 | `power-menu-emergency-and-lockdown-lineageparts` | `packages/apps/LineageParts` |
-| `remove-fallthrough-warning` | `bionic` |
 | `recovery-always-adb-and-ask` | `bootable/recovery` |
 | `recovery-device-usb-ids` | `bootable/recovery` |
 | `recovery-lineage16-style-menus` | `bootable/recovery` |
@@ -142,7 +140,6 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `show-bars-in-fullscreen-apps-native` | `frameworks/native` |
 | `show-bars-in-fullscreen-apps-permissioncontroller` | `packages/apps/PermissionController` |
 | `show-bars-in-fullscreen-apps-settings` | `packages/apps/Settings` |
-| `suppress-bool-operation-warning` | `system/tools/hidl` |
 | `systemui-legacy-recents-builtin` | `frameworks/base` |
 | `systemui-skip-wallpaper-reveal-unless-display-sized` | `frameworks/base` |
 | `systemui-stock-size-unlock-pattern` | `frameworks/base` |
@@ -152,8 +149,6 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `telephony-single-sim-no-preferred-data-modem` | `frameworks/opt/telephony` |
 | `settings-apn-radio-hitbox` | `packages/apps/Settings` |
 | `telephonyprovider-reload-changed-apn-list` | `packages/providers/TelephonyProvider` |
-| `update-abi-dumps` | `prebuilts/abi-dumps/vndk` |
-| `update-clang` | `build/soong` |
 | `update-cpp-define-generator` | `art` |
 | `use-uxtw-instead-of-lsl-for-asm` | `art` |
 | `vold-skip-exfat-fsck-when-clean` | `system/vold` |
@@ -167,7 +162,6 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 |---|---|
 | `advanced-restart-on-lockscreen-lineage-sdk` | `lineage-sdk` |
 | `advanced-restart-on-lockscreen-Settings` | `packages/apps/Settings` |
-| `allow-newer-kernel-clang` | `vendor/lineage` |
 | `assist-key-double-tap-framework` | `frameworks/base` |
 | `assist-key-double-tap-lineage-sdk` | `lineage-sdk` |
 | `assist-key-double-tap-lineageparts` | `packages/apps/LineageParts` |
@@ -194,7 +188,6 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `settings-refresh-rate-ui-2-fixes` | `packages/apps/Settings` |
 | `settings-slider-for-animation-scales` | `packages/apps/Settings` |
 | `surfaceflinger-show-refresh-rate-query` | `frameworks/native` |
-| `update-kernel-clang-for-host-cc` | `vendor/lineage` |
 | `vendor-apn-list` | `vendor/lineage` |
 | `wifi-new-mac-every-time-framework` | `frameworks/base` |
 | `wifi-new-mac-every-time-settings` | `packages/apps/Settings` |
@@ -204,7 +197,6 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 
 | Patch | Repo |
 |---|---|
-| `allow-newer-kernel-clang` | `vendor/rr` |
 | `bar-colors-framework` | `frameworks/base` |
 | `bar-colors-settings` | `packages/apps/Settings` |
 | `classic-power-menu-rr-reboot` | `frameworks/base` |
@@ -259,7 +251,6 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `ui-radius-rectangle-overlays` | `packages/overlays/Resurrection` |
 | `text-style-everywhere-framework` | `frameworks/base` |
 | `text-style-everywhere-settings` | `packages/apps/Settings` |
-| `update-kernel-clang-for-host-cc` | `vendor/rr` |
 | `vendor-apn-list` | `vendor/rr` |
 
 ## `hardware/`
@@ -301,8 +292,8 @@ yourself if you want the string to move.
 From Alexander Grund's (Flamefire) [android_device_sony_lilac `patches/`](https://github.com/Flamefire/android_device_sony_lilac/tree/lineage-17.1/patches), in some cases
 updated or adapted since:
 
-- `base/`: add-missing-nothrow, add-network-stack-permission, allow-whitelisting-of-default-apps, dont-assume-default-apps-are-whitelisted, dont-export-libm-libc-symbols, fix_audit2allow, fix-class-templates, fix-fallthrough-in-keymaster, fix-llvm-unwind-warning-and-findUnwindSections, fix-messaging-doze, fix-native-vulkan, fix-RVO-in-bandwidthcontroller, fix-self-assign-in-libnetdbpf, fix-setLocked-signature, make-hidl_enum_values-inline, make-stub-symbols-visible, remove-fallthrough-warning, remove_log_check, show-adb-root-option, suppress-bool-operation-warning, update-abi-dumps, update-clang, update-cpp-define-generator, use-uxtw-instead-of-lsl-for-asm, workaround_egl_lib_symbols
-- `lineage/` and `rr/`: allow-newer-kernel-clang, fix_charge_sound_uri (17.1), fix-custom-apn-script, remove-updater, update-kernel-clang-for-host-cc
+- `base/`: add-missing-nothrow, add-network-stack-permission, allow-whitelisting-of-default-apps, dont-assume-default-apps-are-whitelisted, fix_audit2allow, fix-class-templates, fix-fallthrough-in-keymaster, fix-llvm-unwind-findUnwindSections, fix-messaging-doze, fix-native-vulkan, fix-RVO-in-bandwidthcontroller, fix-self-assign-in-libnetdbpf, fix-setLocked-signature, make-hidl_enum_values-inline, make-stub-symbols-visible, remove_log_check, show-adb-root-option, update-cpp-define-generator, use-uxtw-instead-of-lsl-for-asm, workaround_egl_lib_symbols
+- `lineage/` and `rr/`: fix_charge_sound_uri (17.1), fix-custom-apn-script, remove-updater
 - `rr-asb/`: all of them, from his `asb-2023-12` .. `asb-2025-05` folders (three re-anchored for RR-Q)
 - `applyPatches.sh`: based on his script of the same name (the `# PWD:` format, skip detection)
 

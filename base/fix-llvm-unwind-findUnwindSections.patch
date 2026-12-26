@@ -1,17 +1,5 @@
 # PWD: external/libunwind_llvm
 
-diff --git a/Android.bp b/Android.bp
-index 61709d6..f7c517f 100644
---- a/Android.bp
-+++ b/Android.bp
-@@ -46,6 +46,7 @@ LIBUNWIND_CPPFLAGS = [
-     "-Wno-unused-function",
-     "-Wno-unused-parameter",
-     "-Wno-unused-local-typedef",
-+    "-Wno-bitwise-conditional-parentheses", // in src/UnwindCursor.hpp:1437
- ]
- 
- cc_library_static {
 diff --git a/src/AddressSpace.hpp b/src/AddressSpace.hpp
 index fb370ad..18e7228 100644
 --- a/src/AddressSpace.hpp

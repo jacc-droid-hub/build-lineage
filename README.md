@@ -37,7 +37,6 @@ Both manifest sets hold the same files except for microG:
 | File | What |
 |---|---|
 | `roomservice.xml` | the device, kernel and vendor repos, XperiaModules (XperiaParts and the shared Sony code), Cromite, and this repo |
-| `clang-update-17.1.xml` | newer clang (r383902b1, r416183b1) next to the stock one, for the kernels |
 | `removal_manifest.xml` | drops the macOS prebuilts |
 | `microg.xml` (17.1) / `microg-pin.xml` (RR-Q) | microG `vendor/partner_gms` pinned to `0594cee`; newer revisions don't boot on Android 10 |
 
@@ -185,7 +184,7 @@ with a stale permissions file.
 ## Credits
 
 The patch set and `applyPatches.sh` started from Alexander Grund's (Flamefire)
-[LineageOS 17.1 patches for the Xperia XZ1 Compact](https://github.com/Flamefire/android_device_sony_lilac/tree/lineage-17.1/patches): most of `base/`, the kernel-clang,
+[LineageOS 17.1 patches for the Xperia XZ1 Compact](https://github.com/Flamefire/android_device_sony_lilac/tree/lineage-17.1/patches): most of `base/`, the
 updater and APN-script patches in `lineage/` and `rr/`, and the Android security bulletin
 backports that `rr-asb/` carries over to RR-Q all come from there. [PATCHES.md](PATCHES.md#credits)
 lists them. Thanks also to the LineageOS, ResurrectionRemix-Revived and microG projects.
