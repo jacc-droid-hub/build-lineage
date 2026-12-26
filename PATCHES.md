@@ -45,6 +45,11 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `add-network-stack-permission` | `packages/modules/NetworkStack` |
 | `allow-fsck-exfat-read-only-check` | `system/sepolicy` |
 | `allow-whitelisting-of-default-apps` | `packages/apps/Settings` |
+| `audiofx-car-preset` | `packages/apps/AudioFX` |
+| `audiofx-louder-limiter` | `frameworks/av` |
+| `audiofx-louder-switch` | `packages/apps/AudioFX` |
+| `audiofx-off-by-default` | `packages/apps/AudioFX` |
+| `audiofx-status-icon` | `packages/apps/AudioFX` |
 | `battery-usage-counted-charge` | `frameworks/base` |
 | `battery-usage-shares-of-100` | `packages/apps/Settings` |
 | `bluetooth-icon-when-on` | `frameworks/base` |

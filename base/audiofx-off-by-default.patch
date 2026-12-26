@@ -1,0 +1,59 @@
+# PWD: packages/apps/AudioFX
+#
+# Leave AudioFX off until the user turns it on. By default it was on for the speaker (equalizer) and
+# for wired headphones (15% bass boost, 20% surround), which made headphones 6 dB quieter with up to
+# 1.6% distortion (measured on the XZ1 Compact). Bass and surround start at 0 too. Phones that are
+# already set up keep their settings.
+#
+diff --git a/src/org/lineageos/audiofx/service/DevicePreferenceManager.java b/src/org/lineageos/audiofx/service/DevicePreferenceManager.java
+index 173e46e..4a7e32a 100644
+--- a/src/org/lineageos/audiofx/service/DevicePreferenceManager.java
++++ b/src/org/lineageos/audiofx/service/DevicePreferenceManager.java
+@@ -244,7 +244,7 @@ public class DevicePreferenceManager
+             // MaxxAudio defaults for builtin speaker:
+             // maxxvolume: on  maxxbass: 40%  maxxtreble: 32%
+             speakerPrefs.edit()
+-                    .putBoolean(DEVICE_AUDIOFX_GLOBAL_ENABLE, true)
++                    .putBoolean(DEVICE_AUDIOFX_GLOBAL_ENABLE, false)
+                     .putBoolean(DEVICE_AUDIOFX_MAXXVOLUME_ENABLE, true)
+                     .putBoolean(DEVICE_AUDIOFX_BASS_ENABLE, true)
+                     .putString(DEVICE_AUDIOFX_BASS_STRENGTH, "400")
+@@ -255,7 +255,7 @@ public class DevicePreferenceManager
+             // Defaults for headphones
+             // maxxvolume: on  maxxbass: 20%  maxxtreble: 40%  maxxspace: 20%
+             prefsFor(DEVICE_HEADSET).edit()
+-                    .putBoolean(DEVICE_AUDIOFX_GLOBAL_ENABLE, true)
++                    .putBoolean(DEVICE_AUDIOFX_GLOBAL_ENABLE, false)
+                     .putBoolean(DEVICE_AUDIOFX_MAXXVOLUME_ENABLE, true)
+                     .putBoolean(DEVICE_AUDIOFX_BASS_ENABLE, true)
+                     .putString(DEVICE_AUDIOFX_BASS_STRENGTH, "200")
+@@ -266,14 +266,14 @@ public class DevicePreferenceManager
+                     .commit();
+         } else {
+             // Defaults for headphones
+-            // bass boost: 15%  virtualizer: 20%  preset: FLAT
++            // bass boost: 0%  virtualizer: 0%  preset: FLAT
+             int flat = findInList(getNonLocalizedString(R.string.flat), presetNames);
+             prefsFor(DEVICE_HEADSET).edit()
+-                    .putBoolean(DEVICE_AUDIOFX_GLOBAL_ENABLE, true)
+-                    .putBoolean(DEVICE_AUDIOFX_BASS_ENABLE, true)
+-                    .putString(DEVICE_AUDIOFX_BASS_STRENGTH, "150")
+-                    .putBoolean(DEVICE_AUDIOFX_VIRTUALIZER_ENABLE, true)
+-                    .putString(DEVICE_AUDIOFX_VIRTUALIZER_STRENGTH, "200")
++                    .putBoolean(DEVICE_AUDIOFX_GLOBAL_ENABLE, false)
++                    .putBoolean(DEVICE_AUDIOFX_BASS_ENABLE, false)
++                    .putString(DEVICE_AUDIOFX_BASS_STRENGTH, "0")
++                    .putBoolean(DEVICE_AUDIOFX_VIRTUALIZER_ENABLE, false)
++                    .putString(DEVICE_AUDIOFX_VIRTUALIZER_STRENGTH, "0")
+                     .putString(DEVICE_AUDIOFX_EQ_PRESET, (flat >= 0 ? String.valueOf(flat) : "0"))
+                     .commit();
+         }
+@@ -300,7 +300,7 @@ public class DevicePreferenceManager
+         int idx = findInList(smallSpeakers, presetNames);
+         if (idx >= 0) {
+             speakerPrefs.edit()
+-                .putBoolean(DEVICE_AUDIOFX_GLOBAL_ENABLE, true)
++                .putBoolean(DEVICE_AUDIOFX_GLOBAL_ENABLE, false)
+                 .putString(DEVICE_AUDIOFX_EQ_PRESET, String.valueOf(idx))
+                 .commit();
+         }

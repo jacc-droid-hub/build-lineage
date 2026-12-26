@@ -1,0 +1,236 @@
+# PWD: packages/apps/AudioFX
+#
+# Add a "Louder" switch next to Reverb: 6 dB more through the limiter in audiofx-louder-limiter.
+# Saved per output (headphones, Bluetooth, ...), off by default and not offered for the speaker.
+# While it's off the effect isn't loaded at all.
+#
+# Also leave the equalizer off while all its bands are at 0: it lowers everything by 4 dB to make room
+# for them, so AudioFX with a flat equalizer was quieter than without AudioFX.
+#
+diff --git a/res/layout-land/controls_generic.xml b/res/layout-land/controls_generic.xml
+index d4524e7..079703f 100644
+--- a/res/layout-land/controls_generic.xml
++++ b/res/layout-land/controls_generic.xml
+@@ -11,7 +11,7 @@
+ 
+     <LinearLayout
+         android:layout_width="match_parent"
+-        android:layout_height="64dp"
++        android:layout_height="wrap_content"
+         android:gravity="center"
+         android:orientation="vertical">
+ 
+@@ -34,6 +34,25 @@
+             android:layout_height="wrap_content"
+             android:layout_gravity="center" />
+ 
++        <TextView
++            android:id="@+id/volume_boost_label"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:layout_gravity="center"
++            android:layout_margin="@dimen/preset_text_padding"
++            android:ellipsize="end"
++            android:fontFamily="sans-serif"
++            android:maxLines="1"
++            android:text="@string/volume_boost"
++            android:textColor="@color/white"
++            android:textSize="@dimen/reverb_switch_label_size" />
++
++        <Switch
++            android:id="@+id/maxx_volume_switch"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:layout_gravity="center" />
++
+     </LinearLayout>
+ 
+     <org.lineageos.audiofx.knobs.KnobContainer
+diff --git a/res/layout/controls_generic.xml b/res/layout/controls_generic.xml
+index d87b5e8..221e43b 100644
+--- a/res/layout/controls_generic.xml
++++ b/res/layout/controls_generic.xml
+@@ -35,6 +35,26 @@
+             android:layout_height="wrap_content"
+             android:layout_gravity="center" />
+ 
++        <TextView
++            android:id="@+id/volume_boost_label"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:layout_gravity="center"
++            android:layout_margin="@dimen/preset_text_padding"
++            android:ellipsize="end"
++            android:fontFamily="sans-serif"
++            android:maxLines="1"
++            android:paddingRight="4dp"
++            android:text="@string/volume_boost"
++            android:textColor="@color/white"
++            android:textSize="@dimen/reverb_switch_label_size" />
++
++        <Switch
++            android:id="@+id/maxx_volume_switch"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:layout_gravity="center" />
++
+     </LinearLayout>
+ 
+     <org.lineageos.audiofx.knobs.KnobContainer
+diff --git a/res/values/cm_strings.xml b/res/values/cm_strings.xml
+index 469038f..4475649 100644
+--- a/res/values/cm_strings.xml
++++ b/res/values/cm_strings.xml
+@@ -59,6 +59,7 @@
+     <string name="device_line_out">Line out</string>
+ 
+     <string name="reverb">Reverb</string>
++    <string name="volume_boost">Louder</string>
+     <string name="eq_preset">Equalizer preset</string>
+ 
+     <string name="devices">Devices</string>
+diff --git a/src/org/lineageos/audiofx/backends/AndroidEffects.java b/src/org/lineageos/audiofx/backends/AndroidEffects.java
+index 74c312b..857681c 100644
+--- a/src/org/lineageos/audiofx/backends/AndroidEffects.java
++++ b/src/org/lineageos/audiofx/backends/AndroidEffects.java
+@@ -18,6 +18,7 @@ package org.lineageos.audiofx.backends;
+ import android.media.AudioDeviceInfo;
+ import android.media.audiofx.AudioEffect;
+ import android.media.audiofx.BassBoost;
++import android.media.audiofx.LoudnessEnhancer;
+ import android.media.audiofx.PresetReverb;
+ import android.media.audiofx.Virtualizer;
+ import android.util.Log;
+@@ -44,6 +45,21 @@ class AndroidEffects extends EffectSetWithAndroidEq {
+      */
+     private PresetReverb mPresetReverb;
+ 
++    /**
++     * Private parameter of our loudness effect: use the limiter that never clips
++     */
++    private static final int PARAM_LOOKAHEAD_LIMITER = 0x1000;
++
++    /**
++     * How much louder the volume boost makes things, in millibels
++     */
++    private static final int VOLUME_BOOST_GAIN = 600;
++
++    /**
++     * Session-specific volume boost, only exists while it's switched on
++     */
++    private LoudnessEnhancer mVolumeBoost;
++
+     public AndroidEffects(int sessionId, AudioDeviceInfo deviceInfo) {
+         super(sessionId, deviceInfo);
+     }
+@@ -82,6 +98,7 @@ class AndroidEffects extends EffectSetWithAndroidEq {
+         } catch (Exception e) {
+             // ignored
+         }
++        enableVolumeBoost(false);
+         mBassBoost = null;
+         mVirtualizer = null;
+         mPresetReverb = null;
+@@ -120,6 +137,7 @@ class AndroidEffects extends EffectSetWithAndroidEq {
+             } catch (Exception e) {
+                 Log.e(TAG, "Unable to disable reverb!", e);
+             }
++            enableVolumeBoost(false);
+         }
+     }
+ 
+@@ -187,6 +205,41 @@ class AndroidEffects extends EffectSetWithAndroidEq {
+         setParameterSafe(mPresetReverb, PresetReverb.PARAM_PRESET, preset);
+     }
+ 
++    @Override
++    public boolean hasVolumeBoost() {
++        return true;
++    }
++
++    /**
++     * The effect is created last, after the others, so that the limiter also
++     * catches what the equalizer and the bass boost add.
++     */
++    @Override
++    public synchronized void enableVolumeBoost(boolean enable) {
++        if (enable == (mVolumeBoost != null)) {
++            return;
++        }
++        if (!enable) {
++            mVolumeBoost.release();
++            mVolumeBoost = null;
++            return;
++        }
++        try {
++            mVolumeBoost = new LoudnessEnhancer(mSessionId);
++            if (mVolumeBoost.setParameter(PARAM_LOOKAHEAD_LIMITER, 1) != AudioEffect.SUCCESS) {
++                Log.w(TAG, "No limiter in the loudness effect, loud sounds may distort");
++            }
++            mVolumeBoost.setTargetGain(VOLUME_BOOST_GAIN);
++            mVolumeBoost.setEnabled(true);
++        } catch (Exception e) {
++            Log.e(TAG, "Unable to enable volume boost!", e);
++            if (mVolumeBoost != null) {
++                mVolumeBoost.release();
++                mVolumeBoost = null;
++            }
++        }
++    }
++
+     @Override
+     public int getBrand() {
+         return Constants.EFFECT_TYPE_ANDROID;
+diff --git a/src/org/lineageos/audiofx/fragment/ControlsFragment.java b/src/org/lineageos/audiofx/fragment/ControlsFragment.java
+index 22c7ac7..ebffe23 100644
+--- a/src/org/lineageos/audiofx/fragment/ControlsFragment.java
++++ b/src/org/lineageos/audiofx/fragment/ControlsFragment.java
+@@ -106,7 +106,10 @@ public class ControlsFragment extends AudioFxBaseFragment {
+ 
+         if (mMaxxVolumeSwitch != null) {
+             mMaxxVolumeSwitch.setChecked(mConfig.getMaxxVolumeEnabled());
+-            mMaxxVolumeSwitch.setEnabled(currentDeviceEnabled);
++            // Not for the speaker, it's too small for the extra power
++            mMaxxVolumeSwitch.setEnabled(currentDeviceEnabled && (mConfig.hasMaxxAudio()
++                    || device == null
++                    || device.getType() != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER));
+         }
+ 
+         if (mReverbSwitch != null) {
+diff --git a/src/org/lineageos/audiofx/service/SessionManager.java b/src/org/lineageos/audiofx/service/SessionManager.java
+index 203de37..6fda1d6 100644
+--- a/src/org/lineageos/audiofx/service/SessionManager.java
++++ b/src/org/lineageos/audiofx/service/SessionManager.java
+@@ -216,12 +216,18 @@ class SessionManager implements AudioOutputChangeListener.AudioOutputChangedCall
+             // equalizer
+             try {
+                 if ((flags & EQ_CHANGED) > 0) {
+-                    // equalizer is always on unless bypassed
+-                    session.enableEqualizer(true);
++                    // The equalizer lowers everything by 4 dB to make room for its bands, so
++                    // leave it off while all of them are at 0
+                     String savedPreset = prefs.getString(DEVICE_AUDIOFX_EQ_PRESET_LEVELS, null);
++                    boolean flat = true;
+                     if (savedPreset != null) {
+-                        session.setEqualizerLevelsDecibels(EqUtils.stringBandsToFloats(savedPreset));
++                        final float[] levels = EqUtils.stringBandsToFloats(savedPreset);
++                        for (float level : levels) {
++                            flat &= level == 0;
++                        }
++                        session.setEqualizerLevelsDecibels(levels);
+                     }
++                    session.enableEqualizer(!flat);
+                 }
+             } catch (Exception e) {
+                 Log.e(TAG, "Error enabling equalizer!", e);
+@@ -394,6 +400,10 @@ class SessionManager implements AudioOutputChangeListener.AudioOutputChangedCall
+                             sessionId = mAudioSessionsL.keyAt(i);
+                             session = mAudioSessionsL.get(sessionId);
+                             if (session != null) {
++                                if (session.isGlobalEnabled()) {
++                                    // may be off because it was flat until now
++                                    session.enableEqualizer(true);
++                                }
+                                 session.setEqualizerBandLevel((short) msg.arg1, (float) msg.obj);
+                             }
+                         }

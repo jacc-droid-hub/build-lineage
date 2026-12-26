@@ -1,0 +1,292 @@
+# PWD: packages/apps/AudioFX
+#
+# Show an icon in the status bar while the sound effects are on for the current output, as a reminder
+# to turn them off where they aren't wanted (the "Car" preset on headphones, for example). The
+# notification names the preset and the output, and has a button to turn the effects off.
+#
+diff --git a/res/drawable/ic_stat_effects.xml b/res/drawable/ic_stat_effects.xml
+new file mode 100644
+index 0000000..c4fe54a
+--- /dev/null
++++ b/res/drawable/ic_stat_effects.xml
+@@ -0,0 +1,9 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="#FFFFFFFF"
++        android:pathData="M4,4h4v16h-4zM10,12h4v8h-4zM16,8h4v12h-4z" />
++</vector>
+diff --git a/res/values/cm_strings.xml b/res/values/cm_strings.xml
+index ac176a5..3f55172 100644
+--- a/res/values/cm_strings.xml
++++ b/res/values/cm_strings.xml
+@@ -61,6 +61,9 @@
+ 
+     <string name="reverb">Reverb</string>
+     <string name="volume_boost">Louder</string>
++    <string name="effects_channel">Effects are on</string>
++    <string name="effects_on">Sound effects are on</string>
++    <string name="effects_turn_off">Turn off</string>
+     <string name="eq_preset">Equalizer preset</string>
+ 
+     <string name="devices">Devices</string>
+diff --git a/src/org/lineageos/audiofx/activity/EqualizerManager.java b/src/org/lineageos/audiofx/activity/EqualizerManager.java
+index acac747..53e83d1 100644
+--- a/src/org/lineageos/audiofx/activity/EqualizerManager.java
++++ b/src/org/lineageos/audiofx/activity/EqualizerManager.java
+@@ -550,10 +550,10 @@ public class EqualizerManager {
+ 
+     public String getLocalizedPresetName(int index) {
+         // already localized
+-        return localizePresetName(mEqPresets.get(index).getName());
++        return localizePresetName(mContext, mEqPresets.get(index).getName());
+     }
+ 
+-    private final String localizePresetName(final String name) {
++    public static String localizePresetName(final Context context, final String name) {
+         // missing electronic, multimedia, small speakers, custom
+         final String[] names = {
+                 "Normal", "Classical", "Dance", "Flat", "Folk",
+@@ -571,7 +571,7 @@ public class EqualizerManager {
+ 
+         for (int i = names.length - 1; i >= 0; --i) {
+             if (names[i].equalsIgnoreCase(name)) {
+-                return mContext.getString(ids[i]);
++                return context.getString(ids[i]);
+             }
+         }
+         return name;
+diff --git a/src/org/lineageos/audiofx/service/AudioFxService.java b/src/org/lineageos/audiofx/service/AudioFxService.java
+index a9e71ea..8d181c6 100644
+--- a/src/org/lineageos/audiofx/service/AudioFxService.java
++++ b/src/org/lineageos/audiofx/service/AudioFxService.java
+@@ -17,6 +17,7 @@ package org.lineageos.audiofx.service;
+ 
+ import android.app.Service;
+ import android.content.Intent;
++import android.content.SharedPreferences;
+ import android.content.res.Configuration;
+ import android.media.AudioDeviceInfo;
+ import android.media.AudioManager;
+@@ -29,6 +30,7 @@ import android.util.Log;
+ 
+ import androidx.localbroadcastmanager.content.LocalBroadcastManager;
+ 
++import org.lineageos.audiofx.Constants;
+ import org.lineageos.audiofx.R;
+ import org.lineageos.audiofx.activity.MasterConfigControl;
+ import org.lineageos.audiofx.backends.EffectSet;
+@@ -58,6 +60,8 @@ public class AudioFxService extends Service
+ 
+     public static final String EXTRA_DEVICE = "device";
+ 
++    static final String ACTION_TURN_OFF = "org.lineageos.audiofx.ACTION_TURN_OFF";
++
+     // flags for updateService to minimize DSP traffic
+     public static final int EQ_CHANGED              = 0x1;
+     public static final int BASS_BOOST_CHANGED      = 0x2;
+@@ -79,6 +83,14 @@ public class AudioFxService extends Service
+ 
+     private AudioDeviceInfo mCurrentDevice;
+ 
++    private EffectsNotification mNotification;
++    private final Runnable mUpdateNotification = new Runnable() {
++        @Override
++        public void run() {
++            mNotification.update(mDevicePrefs.getCurrentDevicePrefs(), mCurrentDevice);
++        }
++    };
++
+     public static class LocalBinder extends Binder {
+ 
+         final WeakReference<AudioFxService> mService;
+@@ -142,6 +154,9 @@ public class AudioFxService extends Service
+         for (AudioSessionInfo asi : lam.listAudioSessions(AudioManager.STREAM_MUSIC)) {
+             mSessionManager.addSession(asi);
+         }
++
++        mNotification = new EffectsNotification(getApplicationContext());
++        mHandler.post(mUpdateNotification);
+     }
+ 
+     @Override
+@@ -184,6 +199,8 @@ public class AudioFxService extends Service
+                         mSessionManager.removeSession(info);
+                     }
+                 }
++            } else if (action.equals(ACTION_TURN_OFF)) {
++                turnOff();
+             }
+         }
+         return START_STICKY;
+@@ -222,6 +239,27 @@ public class AudioFxService extends Service
+         Intent intent = new Intent(ACTION_DEVICE_OUTPUT_CHANGED);
+         intent.putExtra("device", outputDevice.getId());
+         LocalBroadcastManager.getInstance(getApplicationContext()).sendBroadcast(intent);
++
++        // posted, because the preferences learn about the new device after us
++        if (mNotification != null) {
++            mHandler.post(mUpdateNotification);
++        }
++    }
++
++    /**
++     * Turns the effects off for the device that is playing now.
++     */
++    private void turnOff() {
++        final SharedPreferences prefs = mDevicePrefs.getCurrentDevicePrefs();
++        prefs.edit().putBoolean(Constants.DEVICE_AUDIOFX_GLOBAL_ENABLE, false).apply();
++        update(ALL_CHANGED);
++
++        // The app may be open, make it read the switch again
++        if (mCurrentDevice != null) {
++            Intent intent = new Intent(ACTION_DEVICE_OUTPUT_CHANGED);
++            intent.putExtra(EXTRA_DEVICE, mCurrentDevice.getId());
++            LocalBroadcastManager.getInstance(getApplicationContext()).sendBroadcast(intent);
++        }
+     }
+ 
+     @Override
+@@ -229,6 +267,9 @@ public class AudioFxService extends Service
+         if (DEBUG) Log.i(TAG, "Stopping service.");
+ 
+         mOutputListener.removeCallback(this, mSessionManager, mDevicePrefs);
++        if (mNotification != null) {
++            mNotification.cancel();
++        }
+         if (mSessionManager != null) {
+             mSessionManager.onDestroy();
+         }
+@@ -253,7 +294,9 @@ public class AudioFxService extends Service
+                 mHandler.postDelayed(new Runnable() {
+                     @Override
+                     public void run() {
+-                        if (!mSessionManager.hasActiveSessions()) {
++                        // keep running while the icon is shown, so that it stays right
++                        if (!mSessionManager.hasActiveSessions()
++                                && !mDevicePrefs.isGlobalEnabled()) {
+                             stopSelf();
+                             Log.w(TAG, "self destructing, no sessions active and nothing to do.");
+                         }
+@@ -268,5 +311,6 @@ public class AudioFxService extends Service
+      */
+     private void update(int flags) {
+         mSessionManager.update(flags);
++        mHandler.post(mUpdateNotification);
+     }
+ }
+diff --git a/src/org/lineageos/audiofx/service/EffectsNotification.java b/src/org/lineageos/audiofx/service/EffectsNotification.java
+new file mode 100644
+index 0000000..31d9e44
+--- /dev/null
++++ b/src/org/lineageos/audiofx/service/EffectsNotification.java
+@@ -0,0 +1,106 @@
++package org.lineageos.audiofx.service;
++
++import android.app.Notification;
++import android.app.NotificationChannel;
++import android.app.NotificationManager;
++import android.app.PendingIntent;
++import android.content.Context;
++import android.content.Intent;
++import android.content.SharedPreferences;
++import android.media.AudioDeviceInfo;
++
++import org.lineageos.audiofx.Constants;
++import org.lineageos.audiofx.Preset;
++import org.lineageos.audiofx.R;
++import org.lineageos.audiofx.activity.ActivityMusic;
++import org.lineageos.audiofx.activity.EqualizerManager;
++import org.lineageos.audiofx.activity.MasterConfigControl;
++
++import java.util.List;
++
++/**
++ * Shows an icon in the status bar while the effects are on for the current output, as a reminder
++ * to turn them off again where they aren't wanted.
++ */
++class EffectsNotification {
++
++    private static final String CHANNEL = "effects_on";
++    private static final int ID = 1;
++
++    private final Context mContext;
++    private final NotificationManager mManager;
++    private String mShown;
++
++    EffectsNotification(Context context) {
++        mContext = context;
++        mManager = context.getSystemService(NotificationManager.class);
++        // Left over if we were killed
++        mManager.cancel(ID);
++    }
++
++    void update(SharedPreferences prefs, AudioDeviceInfo device) {
++        if (!prefs.getBoolean(Constants.DEVICE_AUDIOFX_GLOBAL_ENABLE, false)) {
++            cancel();
++            return;
++        }
++
++        String text = getPresetName(prefs);
++        if (prefs.getBoolean(Constants.DEVICE_AUDIOFX_MAXXVOLUME_ENABLE, false)
++                && device != null && device.getType() != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
++            text += " + " + mContext.getString(R.string.volume_boost);
++        }
++        text += " \u2022 " + MasterConfigControl.getDeviceDisplayString(mContext, device);
++        if (text.equals(mShown)) {
++            return;
++        }
++        mShown = text;
++
++        // Low: an icon, but no sound
++        final NotificationChannel channel = new NotificationChannel(CHANNEL,
++                mContext.getString(R.string.effects_channel), NotificationManager.IMPORTANCE_LOW);
++        channel.setShowBadge(false);
++        mManager.createNotificationChannel(channel);
++
++        final PendingIntent open = PendingIntent.getActivity(mContext, 0,
++                new Intent(mContext, ActivityMusic.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
++                PendingIntent.FLAG_UPDATE_CURRENT);
++        final PendingIntent off = PendingIntent.getService(mContext, 0,
++                new Intent(mContext, AudioFxService.class)
++                        .setAction(AudioFxService.ACTION_TURN_OFF),
++                PendingIntent.FLAG_UPDATE_CURRENT);
++        mManager.notify(ID, new Notification.Builder(mContext, CHANNEL)
++                .setSmallIcon(R.drawable.ic_stat_effects)
++                .setContentTitle(mContext.getString(R.string.effects_on))
++                .setContentText(text)
++                .setContentIntent(open)
++                .addAction(new Notification.Action.Builder(null,
++                        mContext.getString(R.string.effects_turn_off), off).build())
++                .setOngoing(true)
++                .setShowWhen(false)
++                .setVisibility(Notification.VISIBILITY_PUBLIC)
++                .build());
++    }
++
++    void cancel() {
++        mShown = null;
++        mManager.cancel(ID);
++    }
++
++    /**
++     * The list is: our presets, "Custom", then the ones the user saved.
++     */
++    private String getPresetName(SharedPreferences prefs) {
++        final SharedPreferences global = Constants.getGlobalPrefs(mContext);
++        final String[] names = global.getString(Constants.EQUALIZER_PRESET_NAMES, "").split("\\|");
++        final int chosen = Integer.parseInt(
++                prefs.getString(Constants.DEVICE_AUDIOFX_EQ_PRESET, "0"));
++        if (chosen < names.length) {
++            return EqualizerManager.localizePresetName(mContext, names[chosen]);
++        }
++        final List<Preset> saved = Constants.getCustomPresets(mContext, Integer.parseInt(
++                global.getString(Constants.EQUALIZER_NUMBER_OF_BANDS, "0")));
++        final int index = chosen - names.length - 1;
++        return index >= 0 && index < saved.size()
++                ? saved.get(index).getName() : mContext.getString(R.string.custom);
++    }
++}

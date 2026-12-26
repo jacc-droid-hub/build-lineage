@@ -1,0 +1,214 @@
+# PWD: frameworks/av
+#
+# Give the loudness effect a second mode: a limiter that looks 5 ms ahead, so loud peaks are turned
+# down before they play and never clip. The effect's own compressor makes sound that is already loud
+# quieter and distorts bass (6% at 60 Hz, measured). Only used when AudioFX asks for it, other apps
+# keep the usual compressor.
+#
+diff --git a/media/libeffects/loudness/EffectLoudnessEnhancer.cpp b/media/libeffects/loudness/EffectLoudnessEnhancer.cpp
+index d61efd36a..56e216243 100644
+--- a/media/libeffects/loudness/EffectLoudnessEnhancer.cpp
++++ b/media/libeffects/loudness/EffectLoudnessEnhancer.cpp
+@@ -29,6 +29,7 @@
+ 
+ #include <audio_effects/effect_loudnessenhancer.h>
+ #include "dsp/core/dynamic_range_compression.h"
++#include "dsp/core/lookahead_limiter.h"
+ 
+ // BUILD_FLOAT targets building a float effect instead of the legacy int16_t effect.
+ #define BUILD_FLOAT
+@@ -67,6 +68,10 @@ const effect_descriptor_t gLEDescriptor = {
+         "The Android Open Source Project",
+ };
+ 
++// Private parameter, used by AudioFX: a value other than 0 replaces the compressor with a
++// peak limiter that never clips. Apps that don't set it get the usual compressor.
++#define LOUDNESS_ENHANCER_PARAM_LOOKAHEAD_LIMITER 0x1000
++
+ enum le_state_e {
+     LOUDNESS_ENHANCER_STATE_UNINITIALIZED,
+     LOUDNESS_ENHANCER_STATE_INITIALIZED,
+@@ -81,6 +86,8 @@ struct LoudnessEnhancerContext {
+     // in this implementation, there is no coupling between the compression on the left and right
+     // channels
+     le_fx::AdaptiveDynamicRangeCompression* mCompressor;
++    bool mUseLimiter;
++    le_fx::LookaheadLimiter mLimiter;
+ };
+ 
+ //
+@@ -129,6 +136,7 @@ int LE_setConfig(LoudnessEnhancerContext *pContext, effect_config_t *pConfig)
+     pContext->mConfig = *pConfig;
+ 
+     LE_reset(pContext);
++    pContext->mLimiter.Initialize(pConfig->inputCfg.samplingRate);
+ 
+     return 0;
+ }
+@@ -226,6 +234,7 @@ int LELib_Create(const effect_uuid_t *uuid,
+     pContext->mState = LOUDNESS_ENHANCER_STATE_UNINITIALIZED;
+ 
+     pContext->mCompressor = NULL;
++    pContext->mUseLimiter = false;
+     ret = LE_init(pContext);
+     if (ret < 0) {
+         ALOGW("LELib_Create() init failed");
+@@ -305,6 +314,11 @@ int LE_process(
+     float inputAmp = pow(10, pContext->mTargetGainmB/2000.0f);
+ #endif
+     float leftSample, rightSample;
++#ifdef BUILD_FLOAT
++    if (pContext->mUseLimiter) {
++        pContext->mLimiter.Process(inBuffer->f32, inBuffer->frameCount, inputAmp * inverseScale);
++    } else
++#endif // BUILD_FLOAT
+     for (inIdx = 0 ; inIdx < inBuffer->frameCount ; inIdx++) {
+         // makeup gain is applied on the input of the compressor
+ #ifdef BUILD_FLOAT
+@@ -381,6 +395,7 @@ int LE_command(effect_handle_t self, uint32_t cmdCode, uint32_t cmdSize,
+         break;
+     case EFFECT_CMD_RESET:
+         LE_reset(pContext);
++        pContext->mLimiter.Clear();
+         break;
+     case EFFECT_CMD_ENABLE:
+         if (pReplyData == NULL || replySize == NULL || *replySize != sizeof(int)) {
+@@ -390,6 +405,7 @@ int LE_command(effect_handle_t self, uint32_t cmdCode, uint32_t cmdSize,
+             return -ENOSYS;
+         }
+         pContext->mState = LOUDNESS_ENHANCER_STATE_ACTIVE;
++        pContext->mLimiter.Clear();
+         ALOGV("EFFECT_CMD_ENABLE() OK");
+         *(int *)pReplyData = 0;
+         break;
+@@ -448,6 +464,10 @@ int LE_command(effect_handle_t self, uint32_t cmdCode, uint32_t cmdSize,
+             ALOGV("set target gain(mB) = %d", pContext->mTargetGainmB);
+             LE_reset(pContext); // apply parameter update
+             break;
++        case LOUDNESS_ENHANCER_PARAM_LOOKAHEAD_LIMITER:
++            pContext->mUseLimiter = *((int32_t *)p->data + 1) != 0;
++            pContext->mLimiter.Clear();
++            break;
+         default:
+             *(int32_t *)pReplyData = -EINVAL;
+         }
+diff --git a/media/libeffects/loudness/dsp/core/lookahead_limiter.h b/media/libeffects/loudness/dsp/core/lookahead_limiter.h
+new file mode 100644
+index 000000000..812aa657d
+--- /dev/null
++++ b/media/libeffects/loudness/dsp/core/lookahead_limiter.h
+@@ -0,0 +1,114 @@
++#ifndef LE_FX_ENGINE_DSP_CORE_LOOKAHEAD_LIMITER_H_
++#define LE_FX_ENGINE_DSP_CORE_LOOKAHEAD_LIMITER_H_
++
++#include <math.h>
++#include <stddef.h>
++#include <stdint.h>
++
++#include <algorithm>
++#include <vector>
++
++namespace le_fx {
++
++// Stereo peak limiter that sees peaks before they are played, so the gain is
++// already down when they arrive and nothing is clipped. Quieter sound passes
++// with only the gain applied. Delays the sound by kLookaheadSec.
++//
++// The gain each frame needs is held over a sliding window and then averaged
++// over the look-ahead time. Every value in that average is low enough for the
++// frame being played, so the output can't go over the ceiling.
++class LookaheadLimiter {
++public:
++    void Initialize(float samplingRate) {
++        mLookahead = std::max<size_t>(1, lrintf(samplingRate * kLookaheadSec));
++        // The hold keeps the gain still between the peaks of low notes.
++        mWindow = mLookahead + lrintf(samplingRate * kHoldSec);
++        mRelease = 1.0f - expf(-1.0f / (samplingRate * kReleaseSec));
++        mDelay.resize(2 * mLookahead);
++        mGains.resize(mLookahead);
++        mMinValue.resize(mWindow);
++        mMinFrame.resize(mWindow);
++        Clear();
++    }
++
++    void Clear() {
++        std::fill(mDelay.begin(), mDelay.end(), 0.0f);
++        std::fill(mGains.begin(), mGains.end(), kUnity);
++        mSum = (int64_t)kUnity * mLookahead;
++        mPos = 0;
++        mFrame = 0;
++        mHead = 0;
++        mCount = 0;
++        mEnvelope = 1.0f;
++    }
++
++    // Interleaved stereo floats, in place.
++    void Process(float *buffer, size_t frames, float gain) {
++        for (size_t i = 0; i < frames; i++, buffer += 2) {
++            const float left = buffer[0] * gain;
++            const float right = buffer[1] * gain;
++            const float peak = std::max(fabsf(left), fabsf(right));
++            const float held = HoldMinimum(peak > kCeiling ? kCeiling / peak : 1.0f);
++
++            // Down at once (the average below makes it smooth), up slowly.
++            mEnvelope = std::min(held, mEnvelope + (held - mEnvelope) * mRelease);
++
++            // Whole numbers, so that the running sum never drifts.
++            const int32_t fixed = (int32_t)(mEnvelope * kUnity);
++            mSum += fixed - mGains[mPos];
++            mGains[mPos] = fixed;
++
++            float *delayed = &mDelay[2 * mPos];
++            if (++mPos == mLookahead) mPos = 0;
++            // The oldest frame in the delay line is the one played now.
++            const float *oldest = &mDelay[2 * mPos];
++            const float applied = (float)((double)mSum / ((double)kUnity * mLookahead));
++            delayed[0] = left;
++            delayed[1] = right;
++            buffer[0] = Clamp(oldest[0] * applied);
++            buffer[1] = Clamp(oldest[1] * applied);
++        }
++    }
++
++private:
++    static constexpr float kLookaheadSec = 0.005f;
++    static constexpr float kHoldSec = 0.012f;
++    static constexpr float kReleaseSec = 0.15f;
++    // -0.5 dB, leaves room for peaks that fall between two samples.
++    static constexpr float kCeiling = 0.944f;
++    static constexpr int32_t kUnity = 1 << 30;
++
++    static float Clamp(float v) { return std::min(std::max(v, -kCeiling), kCeiling); }
++
++    // Smallest of the last mWindow values, in constant time on average.
++    float HoldMinimum(float value) {
++        if (mCount > 0 && mFrame - mMinFrame[mHead] >= mWindow) {
++            if (++mHead == mWindow) mHead = 0;
++            mCount--;
++        }
++        while (mCount > 0 && mMinValue[(mHead + mCount - 1) % mWindow] >= value) mCount--;
++        const size_t tail = (mHead + mCount) % mWindow;
++        mMinValue[tail] = value;
++        mMinFrame[tail] = mFrame++;
++        mCount++;
++        return mMinValue[mHead];
++    }
++
++    std::vector<float> mDelay;
++    std::vector<int32_t> mGains;
++    std::vector<float> mMinValue;
++    std::vector<uint32_t> mMinFrame;
++    size_t mLookahead = 1;
++    size_t mWindow = 1;
++    size_t mPos = 0;
++    size_t mHead = 0;
++    size_t mCount = 0;
++    uint32_t mFrame = 0;
++    int64_t mSum = 0;
++    float mRelease = 0.0f;
++    float mEnvelope = 1.0f;
++};
++
++}  // namespace le_fx
++
++#endif  // LE_FX_ENGINE_DSP_CORE_LOOKAHEAD_LIMITER_H_

@@ -1,0 +1,134 @@
+# PWD: packages/apps/AudioFX
+#
+# Add a "Car" equalizer preset. Road noise is mostly low and hides the bass, so it raises 60 Hz by
+# 7 dB and 230 Hz by 3 dB, plus 1-2 dB of treble. Android's equalizer makes everything else quieter
+# instead of the bass louder, so use it with "Louder" on: 60 Hz is then 5 dB up and the middle 1.5 dB
+# down, without clipping (measured). Phones that are already set up get the preset too, and the
+# presets chosen before stay chosen.
+#
+diff --git a/res/values/cm_strings.xml b/res/values/cm_strings.xml
+index 4475649..ac176a5 100644
+--- a/res/values/cm_strings.xml
++++ b/res/values/cm_strings.xml
+@@ -36,6 +36,7 @@
+     <string name="rock">Rock</string>
+     <string name="electronic">Electronic</string>
+     <string name="small_speakers">Small speakers</string>
++    <string name="car">Car</string>
+     <string name="multimedia">Multimedia</string>
+     <string name="custom">Custom</string>
+     <string name="custom_n">Custom <xliff:g id="preset_num">%1$d</xliff:g></string>
+diff --git a/src/org/lineageos/audiofx/activity/EqualizerManager.java b/src/org/lineageos/audiofx/activity/EqualizerManager.java
+index 0ec055d..acac747 100644
+--- a/src/org/lineageos/audiofx/activity/EqualizerManager.java
++++ b/src/org/lineageos/audiofx/activity/EqualizerManager.java
+@@ -558,13 +558,14 @@ public class EqualizerManager {
+         final String[] names = {
+                 "Normal", "Classical", "Dance", "Flat", "Folk",
+                 "Heavy Metal", "Hip Hop", "Jazz", "Pop", "Rock",
+-                "Electronic", "Small speakers", "Multimedia",
++                "Electronic", "Small speakers", "Car", "Multimedia",
+                 "Custom"
+         };
+         final int[] ids = {
+                 R.string.normal, R.string.classical, R.string.dance, R.string.flat, R.string.folk,
+                 R.string.heavy_metal, R.string.hip_hop, R.string.jazz, R.string.pop, R.string.rock,
+-                R.string.electronic, R.string.small_speakers, R.string.multimedia,
++                R.string.electronic, R.string.small_speakers, R.string.car,
++                R.string.multimedia,
+                 R.string.custom
+         };
+ 
+diff --git a/src/org/lineageos/audiofx/service/DevicePreferenceManager.java b/src/org/lineageos/audiofx/service/DevicePreferenceManager.java
+index 4a7e32a..f0c6d6d 100644
+--- a/src/org/lineageos/audiofx/service/DevicePreferenceManager.java
++++ b/src/org/lineageos/audiofx/service/DevicePreferenceManager.java
+@@ -64,6 +64,9 @@ public class DevicePreferenceManager
+     // Current pref version, bump to rebuild prefs
+     public static final int CURRENT_PREFS_INT_VERSION = 4;
+ 
++    // 60 Hz, 230 Hz, 910 Hz, 3.6 kHz and 14 kHz, in millibels
++    private static final String CAR_PRESET_LEVELS = "700;300;0;100;200";
++
+     private static final String TAG = AudioFxService.TAG;
+     private static final boolean DEBUG = Log.isLoggable(TAG, Log.DEBUG);
+ 
+@@ -122,6 +125,7 @@ public class DevicePreferenceManager
+                     "[" + overridePrevious + "]");
+         }
+         SharedPreferences prefs = Constants.getGlobalPrefs(mContext);
++        final boolean hadCarPreset = findCarPreset(prefs) >= 0;
+ 
+         final int currentPrefVer = prefs.getInt(Constants.AUDIOFX_GLOBAL_PREFS_VERSION_INT, 0);
+         boolean needsPrefsUpdate = currentPrefVer < CURRENT_PREFS_INT_VERSION
+@@ -136,6 +140,8 @@ public class DevicePreferenceManager
+             if (DEBUG) {
+                 Log.e(TAG, "we've already saved defaults and don't need a pref update. aborting.");
+             }
++            // but phones set up by an older version don't have this one yet
++            addCarPreset(prefs, hadCarPreset);
+             return;
+         }
+         EffectSet temp = new EffectsFactory().createEffectSet(mContext, 0, null);
+@@ -195,6 +201,7 @@ public class DevicePreferenceManager
+         temp.release();
+ 
+         applyDefaults(needsPrefsUpdate);
++        addCarPreset(prefs, hadCarPreset);
+ 
+         prefs
+                 .edit()
+@@ -306,6 +313,53 @@ public class DevicePreferenceManager
+         }
+     }
+ 
++    private int findCarPreset(SharedPreferences globalPrefs) {
++        return findInList(getNonLocalizedString(R.string.car), Arrays.asList(
++                globalPrefs.getString(EQUALIZER_PRESET_NAMES, "").split("\\|")));
++    }
++
++    /**
++     * Adds a preset for listening in a car. Road noise is mostly low, so it hides the bass
++     * first: this raises the bass a lot and the highest notes a little.
++     *
++     * @param hadCarPreset whether the saved choices were made with this preset in the list
++     */
++    private void addCarPreset(SharedPreferences globalPrefs, boolean hadCarPreset) {
++        if (Integer.parseInt(globalPrefs.getString(EQUALIZER_NUMBER_OF_BANDS, "0")) != 5
++                || findCarPreset(globalPrefs) >= 0) {
++            return;
++        }
++        final int presets = Integer.parseInt(
++                globalPrefs.getString(EQUALIZER_NUMBER_OF_PRESETS, "0"));
++
++        if (!hadCarPreset) {
++            // The user's own presets come after ours, so they move up by one
++            final String[] files = mContext.getSharedPrefsFile(AUDIOFX_GLOBAL_FILE)
++                    .getParentFile().list();
++            for (String file : files != null ? files : new String[0]) {
++                if (!file.endsWith(".xml")) {
++                    continue;
++                }
++                final SharedPreferences devicePrefs = prefsFor(
++                        file.substring(0, file.length() - ".xml".length()));
++                final int chosen = Integer.parseInt(
++                        devicePrefs.getString(DEVICE_AUDIOFX_EQ_PRESET, "0"));
++                if (chosen >= presets) {
++                    devicePrefs.edit()
++                            .putString(DEVICE_AUDIOFX_EQ_PRESET, String.valueOf(chosen + 1))
++                            .commit();
++                }
++            }
++        }
++
++        globalPrefs.edit()
++                .putString(EQUALIZER_PRESET + presets, CAR_PRESET_LEVELS)
++                .putString(EQUALIZER_PRESET_NAMES, globalPrefs.getString(
++                        EQUALIZER_PRESET_NAMES, "") + "|" + getNonLocalizedString(R.string.car))
++                .putString(EQUALIZER_NUMBER_OF_PRESETS, String.valueOf(presets + 1))
++                .commit();
++    }
++
+     private String getNonLocalizedString(int res) {
+         Configuration config = new Configuration(mContext.getResources().getConfiguration());
+         config.setLocale(Locale.ROOT);
