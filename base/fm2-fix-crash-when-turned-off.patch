@@ -1,0 +1,49 @@
+# PWD: vendor/qcom/opensource/fm-commonsys
+# FM2: Fix the crash when the radio is turned off
+#
+# The app deleted its notification channel while its foreground service still used it. The
+# framework refuses that since a security update, so the app died each time the radio was turned
+# off or the headphones were unplugged. Remove the notification instead. Also set the mute state
+# on each start (the audio HAL kept it when the app died while muted), and ignore a tune event
+# that arrives after the radio was turned off.
+diff --git a/fmapp2/src/com/caf/fmradio/FMRadioService.java b/fmapp2/src/com/caf/fmradio/FMRadioService.java
+index e10fcae..24b748e 100644
+--- a/fmapp2/src/com/caf/fmradio/FMRadioService.java
++++ b/fmapp2/src/com/caf/fmradio/FMRadioService.java
+@@ -596,6 +596,8 @@ public class FMRadioService extends Service
+             mIsFMDeviceLoopbackActive = true;
+             /*or with DEVICE_OUT_FM to support backward compatiblity*/
+             mAudioDeviceType = mAudioDevice | AudioSystem.DEVICE_OUT_FM;
++            /* The audio HAL keeps its mute state when the app dies while muted */
++            audioManager.setParameters("fm_mute=" + (mMuted ? 1 : 0));
+             int mCurrentVolumeIndex = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
+             setFMVolume(mCurrentVolumeIndex);
+         } else if (mIsFMDeviceLoopbackActive == false) {
+@@ -1985,6 +1987,10 @@ public class FMRadioService extends Service
+       Log.d(LOGTAG,"startNotification");
+ 
+       synchronized (mNotificationLock) {
++          // A tune event can still arrive after the radio was turned off
++          if (mReceiver == null) {
++              return;
++          }
+           Context context = getApplicationContext();
+           Notification notification;
+           NotificationManager notificationManager =
+@@ -2015,13 +2021,9 @@ public class FMRadioService extends Service
+       Log.d(LOGTAG,"stopNotification");
+ 
+       synchronized (mNotificationLock) {
+-          Context context = getApplicationContext();
+-          NotificationManager notificationManager =
+-              (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+-          if((notificationManager != null)
+-            && (notificationManager.getNotificationChannel(FMRADIO_NOTIFICATION_CHANNEL) != null)) {
+-             notificationManager.deleteNotificationChannel(FMRADIO_NOTIFICATION_CHANNEL);
+-          }
++          // Don't delete the channel: the framework throws a SecurityException while a
++          // foreground service uses it, and the app died each time the radio was turned off
++          stopForeground(true);
+       }
+    }
+ 
