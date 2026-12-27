@@ -1,0 +1,508 @@
+# PWD: vendor/qcom/opensource/fm-commonsys
+# FM2: Say why there is no station info, and don't scroll the text
+#
+# Without station data the app showed only the frequency. Say whether it is still looking, the
+# signal is too weak or only good enough for slow reception, or the station sends nothing. A tap
+# on the message checks again. The SNR limits were chosen on a Silicon Labs chip.
+#
+# The station's text lost one letter after the other, also when it fit on the screen. Show all of
+# it, on more lines if needed.
+diff --git a/fmapp2/res/layout-land-finger/station_info.xml b/fmapp2/res/layout-land-finger/station_info.xml
+index 8f0bdab..95a3db5 100644
+--- a/fmapp2/res/layout-land-finger/station_info.xml
++++ b/fmapp2/res/layout-land-finger/station_info.xml
+@@ -107,7 +107,8 @@
+                 android:layout_height="wrap_content"
+                 android:textAppearance="?android:attr/textAppearanceMedium"
+                 android:textSize="15sp"
+-                android:singleLine="true"
++                android:gravity="center"
++                android:minHeight="48dp"
+                 android:textStyle="bold"
+                 android:layout_centerInParent="true"
+                 android:text="@string/default_blank"/>
+diff --git a/fmapp2/res/layout/station_info.xml b/fmapp2/res/layout/station_info.xml
+index 0bee765..b9d0994 100644
+--- a/fmapp2/res/layout/station_info.xml
++++ b/fmapp2/res/layout/station_info.xml
+@@ -144,7 +144,8 @@
+             android:layout_width="wrap_content"
+             android:layout_height="wrap_content"
+             android:textSize="16sp"
+-            android:singleLine="true"
++            android:gravity="center"
++            android:minHeight="48dp"
+             android:textStyle="bold"
+             android:paddingLeft="10dp"
+             android:paddingRight="10dp"
+diff --git a/fmapp2/res/values/strings.xml b/fmapp2/res/values/strings.xml
+index 788e744..fbe8e0c 100644
+--- a/fmapp2/res/values/strings.xml
++++ b/fmapp2/res/values/strings.xml
+@@ -172,6 +172,12 @@
+ 
+     <!-- Off messages -->
+     <string name="fm_off">FM is turned off.</string>
++    <!-- Shown in place of the station's own text -->
++    <string name="station_info_looking">Looking for station info\u2026</string>
++    <string name="station_info_weak">Signal too weak for station info\nTap to check again</string>
++    <string name="station_info_slow">Weak signal, station info can take a while\nMoving the phone or cable may help</string>
++    <string name="station_info_none">This station sends no info\nTap to check again</string>
++    <string name="station_info_no_text">This station sends no text</string>
+     <string name="fm_call">FM can\'t be used while calling.</string>
+ 
+ 
+diff --git a/fmapp2/src/com/caf/fmradio/FMRadio.java b/fmapp2/src/com/caf/fmradio/FMRadio.java
+index 4da879c..d294a2a 100644
+--- a/fmapp2/src/com/caf/fmradio/FMRadio.java
++++ b/fmapp2/src/com/caf/fmradio/FMRadio.java
+@@ -215,6 +215,18 @@ public class FMRadio extends Activity
+    private TextView mStationCallSignTV;
+    private TextView mProgramTypeTV;
+ 
++   /* How long to wait for station data after tuning, and how often to look at the signal again */
++   private static final int STATION_INFO_WAIT_MS = 10000;
++   /* SNR in dB: below the first no station data gets through, between them it comes slowly or
++      not at all, and only from the second on does no data mean that the station sends none */
++   private static final int STATION_INFO_MIN_SNR = 12;
++   private static final int STATION_INFO_GOOD_SNR = 20;
++   private boolean mStationInfoWaitOver = false;
++   private int mStationSnr = 0;
++   /* How many checks in a row had a good signal */
++   private int mGoodSignalChecks = 0;
++   private boolean mResumed = false;
++
+    /* Bottom row in the station info layout */
+    private TextView mRadioTextTV;
+    private TextView mERadioTextTV;
+@@ -242,8 +254,6 @@ public class FMRadio extends Activity
+    private static int mScanPty = 0;
+    private static int mScanPtyIndex = 0;
+    private Animation mAnimation = null;
+-   private ScrollerText mRadioTextScroller = null;
+-   private ScrollerText mERadioTextScroller = null;
+ 
+    private PresetStation mTunedStation = new PresetStation("", 102100);
+    private PresetStation mPresetButtonStation = null;
+@@ -392,6 +402,15 @@ public class FMRadio extends Activity
+       mProgramTypeTV = (TextView)findViewById(R.id.pty_tv);
+ 
+       mRadioTextTV = (TextView)findViewById(R.id.radio_text_tv);
++      if (mRadioTextTV != null) {
++          /* Don't tune again: that would throw away the station data collected so far */
++          mRadioTextTV.setOnClickListener(v -> {
++              if (isFmOn() && !isSeekOrSearchActive()) {
++                  waitForStationInfo();
++                  showRadioText();
++              }
++          });
++      }
+       mERadioTextTV = (TextView)findViewById(R.id.eradio_text_tv);
+       mSleepMsgTV = (TextView)findViewById(R.id.sleep_msg_tv);
+       mRecordingMsgTV = (TextView)findViewById(R.id.record_msg_tv);
+@@ -404,13 +423,6 @@ public class FMRadio extends Activity
+           mRSSI.setVisibility(View.INVISIBLE);
+       }
+ 
+-      if ((mRadioTextScroller == null) && (mRadioTextTV != null)) {
+-          mRadioTextScroller = new ScrollerText(mRadioTextTV);
+-      }
+-
+-      if ((mERadioTextScroller == null) && (mERadioTextTV != null)) {
+-          mERadioTextScroller = new ScrollerText(mERadioTextTV);
+-      }
+       mBTsoc = SystemProperties.get("vendor.bluetooth.soc");
+    }
+ 
+@@ -508,6 +520,8 @@ public class FMRadio extends Activity
+    protected void onPause() {
+       Log.d(LOGTAG, "FMRadio: onPause");
+       super.onPause();
++      mResumed = false;
++      mHandler.removeCallbacks(mStationInfoCheck);
+       if (isSleepTimerActive()) {
+           Log.d(LOGTAG, "FMRadio: Sleep Timer active");
+           mSleepUpdateHandlerThread.interrupt();
+@@ -517,8 +531,6 @@ public class FMRadio extends Activity
+               e.printStackTrace();
+           }
+       }
+-      mRadioTextScroller.stopScroll();
+-      mERadioTextScroller.stopScroll();
+       FmSharedPreferences.setTunedFrequency(mTunedStation.getFrequency());
+       mPrefs.Save();
+       if (mService != null) {
+@@ -548,6 +560,7 @@ public class FMRadio extends Activity
+       Log.d(LOGTAG, "FMRadio: onResume");
+ 
+       super.onResume();
++      mResumed = true;
+       syncScanState();
+ 
+       if (mService == null) {
+@@ -612,6 +625,7 @@ public class FMRadio extends Activity
+       }
+ 
+       mStereo = FmSharedPreferences.getLastAudioMode();
++      waitForStationInfo();
+       mHandler.post(mUpdateProgramService);
+       mHandler.post(mUpdateRadioText);
+       mHandler.post(mOnStereo);
+@@ -1843,12 +1857,6 @@ public class FMRadio extends Activity
+       }
+       if (bEnable) {
+          mFmSeeker.setVisibility(View.VISIBLE);
+-         if (mRadioTextScroller != null) {
+-             mRadioTextScroller.startScroll();
+-         }
+-         if (mERadioTextScroller != null) {
+-             mERadioTextScroller.startScroll();
+-         }
+          if (mTuneStationFrequencyTV != null) {
+             mTuneStationFrequencyTV.setOnLongClickListener(mFrequencyViewClickListener);
+          }
+@@ -1868,12 +1876,6 @@ public class FMRadio extends Activity
+         }
+       }else {
+          mFmSeeker.setVisibility(View.INVISIBLE);
+-         if (mRadioTextScroller != null) {
+-             mRadioTextScroller.stopScroll();
+-         }
+-         if (mERadioTextScroller != null) {
+-             mERadioTextScroller.stopScroll();
+-         }
+          for (int nButton = 0; nButton < MAX_PRESETS_PER_PAGE; nButton++) {
+              if (mPresetButtons[nButton] != null) {
+                   mPresetButtons[nButton].setTextColor(Color.WHITE);
+@@ -1925,7 +1927,6 @@ public class FMRadio extends Activity
+          if (mRadioTextTV != null) {
+             mRadioTextTV.setVisibility(View.VISIBLE);
+             mRadioTextTV.setText(getString(R.string.msg_noantenna));
+-            mRadioTextScroller.mOriginalString = getString(R.string.msg_noantenna);
+          }
+          if (mOnOffButton != null) {
+             mOnOffButton.setEnabled(false);
+@@ -1933,12 +1934,10 @@ public class FMRadio extends Activity
+       }else if (isCallActive()) {
+          if (mRadioTextTV != null) {
+             mRadioTextTV.setText(getString(R.string.fm_call));
+-            mRadioTextScroller.mOriginalString = getString(R.string.fm_call);
+          }
+          if (mERadioTextTV != null) {
+              mERadioTextTV.setText("");
+              mERadioTextTV.setVisibility(View.GONE);
+-             mERadioTextScroller.mOriginalString = "";
+          }
+          if (mOnOffButton != null) {
+             mOnOffButton.setEnabled(false);
+@@ -1946,16 +1945,14 @@ public class FMRadio extends Activity
+       }else {
+          if (mRadioTextTV != null) {
+              if (bEnable) {
+-                 mRadioTextTV.setText("");
++                 showRadioText();
+              } else {
+                  mRadioTextTV.setText(getString(R.string.fm_off));
+              }
+-             mRadioTextScroller.mOriginalString = "";
+          }
+          if (mERadioTextTV != null) {
+              mERadioTextTV.setText("");
+              mERadioTextTV.setVisibility(View.GONE);
+-             mERadioTextScroller.mOriginalString = "";
+          }
+          if (mOnOffButton != null) {
+              mOnOffButton.setEnabled(true);
+@@ -2090,12 +2087,6 @@ public class FMRadio extends Activity
+       mRadioTextTV.setText("");
+       mERadioTextTV.setText("");
+       mERadioTextTV.setVisibility(View.GONE);
+-      mRadioTextScroller.mOriginalString = "";
+-      mRadioTextScroller.mStringlength = 0;
+-      mRadioTextScroller.mIteration = 0;
+-      mERadioTextScroller.mOriginalString = "";
+-      mERadioTextScroller.mStringlength = 0;
+-      mERadioTextScroller.mIteration = 0;
+       mProgramServiceTV.setText("");
+       mStereoTV.setText("");
+       setupPresetLayout();
+@@ -2587,11 +2578,7 @@ public class FMRadio extends Activity
+       mTunedStation.setPty(0);
+       mRadioTextTV.setText(getString(R.string.fm_off));
+       mERadioTextTV.setText("");
+-      mRadioTextScroller.mOriginalString = "";
+       mProgramServiceTV.setText("");
+-      mRadioTextScroller.stopScroll();
+-      mERadioTextScroller.mOriginalString = "";
+-      mERadioTextScroller.stopScroll();
+       mUpdatePickerValue = true;
+       updateStationInfoToUI();
+       enableRadioOnOffUI();
+@@ -2633,6 +2620,7 @@ public class FMRadio extends Activity
+              mTunedStation.Copy(station);
+          }
+          updateSearchProgress();
++         waitForStationInfo();
+          resetFMStationInfoUI();
+       }
+    };
+@@ -2646,6 +2634,7 @@ public class FMRadio extends Activity
+          mIsSeeking = false;
+          mIsSearching = false;
+          updateSearchProgress();
++         waitForStationInfo();
+          resetFMStationInfoUI();
+          invalidateOptionsMenu();
+          saveStations();
+@@ -2682,6 +2671,76 @@ public class FMRadio extends Activity
+       }
+    };
+ 
++   private boolean isSeekOrSearchActive() {
++      return mIsScaning || mIsSeeking || mIsSearching;
++   }
++
++   private void waitForStationInfo() {
++      mStationInfoWaitOver = false;
++      mGoodSignalChecks = 0;
++      mHandler.removeCallbacks(mStationInfoCheck);
++      mHandler.postDelayed(mStationInfoCheck, STATION_INFO_WAIT_MS);
++   }
++
++   Runnable mStationInfoCheck = new Runnable() {
++      public void run() {
++         if ((mService == null) || !isFmOn()) {
++            return;
++         }
++         /* Not on this thread: getSINR can wait for an event that some radio chips never send */
++         final IFMRadioService service = mService;
++         new Thread(() -> {
++            try {
++               final int snr = service.getSINR();
++               mHandler.post(() -> {
++                  mStationSnr = snr;
++                  /* Still waiting to run again means the station was changed meanwhile */
++                  if (!mHandler.hasCallbacks(mStationInfoCheck)) {
++                     mStationInfoWaitOver = true;
++                     mGoodSignalChecks = (snr >= STATION_INFO_GOOD_SNR) ? mGoodSignalChecks + 1 : 0;
++                     showRadioText();
++                     if (mResumed) {
++                        mHandler.postDelayed(mStationInfoCheck, STATION_INFO_WAIT_MS);
++                     }
++                  }
++               });
++            } catch (RemoteException e) {
++               e.printStackTrace();
++            }
++         }).start();
++      }
++   };
++
++   /* Shows the radio text, or why there is none */
++   private void showRadioText() {
++      if ((mService == null) || (mRadioTextTV == null) || isCallActive()
++              || !isAntennaAvailable()) {
++         return;
++      }
++      try {
++         String str = mService.getRadioText();
++         if (!TextUtils.isEmpty(str) && !str.trim().isEmpty()) {
++            if (TextUtils.isPrintableAsciiOnly(str)) {
++               mRadioTextTV.setText(str.trim());
++            }
++         } else if (isSeekOrSearchActive()) {
++            mRadioTextTV.setText("");
++         } else if (!mStationInfoWaitOver || (mGoodSignalChecks == 1)) {
++            mRadioTextTV.setText(R.string.station_info_looking);
++         } else if (mStationSnr < STATION_INFO_MIN_SNR) {
++            mRadioTextTV.setText(R.string.station_info_weak);
++         } else if (mGoodSignalChecks == 0) {
++            mRadioTextTV.setText(R.string.station_info_slow);
++         } else if (mService.getProgramID() > 0) {
++            mRadioTextTV.setText(R.string.station_info_no_text);
++         } else {
++            mRadioTextTV.setText(R.string.station_info_none);
++         }
++      } catch (RemoteException e) {
++         e.printStackTrace();
++      }
++   }
++
+    Runnable mUpdateRadioText = new Runnable() {
+       public void run() {
+          String str = "";
+@@ -2693,11 +2752,9 @@ public class FMRadio extends Activity
+                /* Update only if all the characters are printable */
+                if (TextUtils.isPrintableAsciiOnly(str)) {
+                   Log.d(LOGTAG, "mUpdateRadioText: Updatable string: [" + str + "]");
+-                  mRadioTextTV.setText(str);
+-                  mRadioTextScroller.mOriginalString = str;
++                  showRadioText();
+                }else if(TextUtils.isEmpty(str)) { /* Rest the string to empty*/
+                   mRadioTextTV.setText("");
+-                  mRadioTextScroller.mOriginalString = getString(R.string.fm_off);
+                }else {
+                   Log.v(LOGTAG, "mUpdateRadioText: Leaving old string " + mRadioTextTV.getText());
+                }
+@@ -2715,7 +2772,6 @@ public class FMRadio extends Activity
+                /* For non-Empty, non-Printable string, just leave the
+                   existing old string
+                */
+-               mRadioTextScroller.startScroll();
+             }catch (RemoteException e) {
+                e.printStackTrace();
+             }
+@@ -2739,13 +2795,10 @@ public class FMRadio extends Activity
+                str = mService.getExtenRadioText();
+                if (TextUtils.isEmpty(str)) {
+                    mERadioTextTV.setText("");
+-                   mERadioTextScroller.mOriginalString = "";
+                }else {
+                    mERadioTextTV.setVisibility(View.GONE);
+                    mERadioTextTV.setText(str);
+-                   mERadioTextScroller.mOriginalString = str;
+                }
+-               mERadioTextScroller.startScroll();
+             }catch (RemoteException e) {
+                e.printStackTrace();
+             }
+@@ -2764,8 +2817,6 @@ public class FMRadio extends Activity
+                str = Integer.toString(value);
+                Log.d(LOGTAG, "mUpdateExtenCountryCode: Updatable string: [" + str + "]");
+                mERadioTextTV.setText(str);
+-               mERadioTextScroller.mOriginalString = str;
+-               mERadioTextScroller.startScroll();
+             }catch (RemoteException e) {
+                e.printStackTrace();
+             }
+@@ -2817,130 +2868,6 @@ public class FMRadio extends Activity
+       Log.d(LOGTAG, "Debug:" + str);
+    }
+ 
+-   /**
+-    * This Handler will scroll the text view.
+-    * On startScroll, the scrolling starts after SCROLLER_START_DELAY_MS
+-    * The Text View is scrolled left one character after every
+-    * SCROLLER_UPDATE_DELAY_MS
+-    * When the entire text is scrolled, the scrolling will restart
+-    * after SCROLLER_RESTART_DELAY_MS
+-    */
+-   private final class ScrollerText extends Handler {
+-      private static final byte SCROLLER_STOPPED = 0x51;
+-      private static final byte SCROLLER_STARTING = 0x52;
+-      private static final byte SCROLLER_RUNNING = 0x53;
+-
+-      private static final int SCROLLER_MSG_START   = 0xF1;
+-      private static final int SCROLLER_MSG_TICK    = 0xF2;
+-      private static final int SCROLLER_MSG_RESTART = 0xF3;
+-
+-      private static final int SCROLLER_START_DELAY_MS = 1000;
+-      private static final int SCROLLER_RESTART_DELAY_MS = 3000;
+-      private static final int SCROLLER_UPDATE_DELAY_MS = 200;
+-
+-      private final WeakReference<TextView> mView;
+-
+-      private byte mStatus = SCROLLER_STOPPED;
+-      String mOriginalString;
+-      int mStringlength = 0;
+-      int mIteration = 0;
+-
+-      ScrollerText(TextView v) {
+-         mView = new WeakReference<TextView>(v);
+-      }
+-
+-      /**
+-       * Scrolling Message Handler
+-       */
+-      @Override
+-      public void handleMessage(Message msg) {
+-         switch (msg.what) {
+-         case SCROLLER_MSG_START:
+-            mStatus = SCROLLER_RUNNING;
+-            updateText();
+-            break;
+-         case SCROLLER_MSG_TICK:
+-            updateText();
+-            break;
+-         case SCROLLER_MSG_RESTART:
+-            if (mStatus == SCROLLER_RUNNING) {
+-               startScroll();
+-            }
+-            break;
+-         }
+-      }
+-
+-      /**
+-       * Moves the text left by one character and posts a
+-       * delayed message for next update after SCROLLER_UPDATE_DELAY_MS.
+-       * If the entire string is scrolled, then it displays the entire string
+-       * and waits for SCROLLER_RESTART_DELAY_MS for scrolling restart
+-       */
+-      void updateText() {
+-         if (mStatus != SCROLLER_RUNNING) {
+-            return;
+-         }
+-         removeMessages(SCROLLER_MSG_TICK);
+-         TextView textView = mView.get();
+-         if (textView != null)  {
+-            mStringlength = mOriginalString.length();
+-            String szStr2 = "";
+-            if (mStringlength > 0) {
+-               mIteration++;
+-               if (mIteration >= mStringlength) {
+-                  mIteration = 0;
+-                  sendEmptyMessageDelayed(SCROLLER_MSG_RESTART, SCROLLER_RESTART_DELAY_MS);
+-               }else {
+-                  sendEmptyMessageDelayed(SCROLLER_MSG_TICK, SCROLLER_UPDATE_DELAY_MS);
+-               }
+-               if ((mOriginalString !=null) && (mOriginalString.length() >= mIteration))
+-                  szStr2 = mOriginalString.substring(mIteration);
+-            }
+-            textView.setText(szStr2);
+-         }
+-      }
+-
+-      /**
+-       * Stops the scrolling
+-       * The textView will be set to the original string.
+-       */
+-      void stopScroll() {
+-         mStatus = SCROLLER_STOPPED;
+-         removeMessages(SCROLLER_MSG_TICK);
+-         removeMessages(SCROLLER_MSG_RESTART);
+-         removeMessages(SCROLLER_MSG_START);
+-         resetScroll();
+-      }
+-
+-      /**
+-       * Resets the scroll to display the original string.
+-       */
+-      private void resetScroll() {
+-         mIteration = 0;
+-         TextView textView = mView.get();
+-         if (textView != null) {
+-            textView.setText(mOriginalString);
+-         }
+-      }
+-
+-      /** Starts the Scrolling of the TextView after a
+-       * delay of SCROLLER_START_DELAY_MS
+-       * Starts only if Length > 0
+-       */
+-      void startScroll() {
+-         TextView textView = mView.get();
+-         if (textView != null) {
+-            mOriginalString = textView.getText().toString();
+-            mStringlength = mOriginalString.length();
+-            if (mStringlength > 0) {
+-               mStatus = SCROLLER_STARTING;
+-               sendEmptyMessageDelayed(SCROLLER_MSG_START, SCROLLER_START_DELAY_MS);
+-            }
+-         }
+-      }
+-   }
+-
+-
+    public  IFMRadioService sService = null;
+    private  HashMap<Context, ServiceBinder> sConnectionMap = new HashMap<Context, ServiceBinder>();
+ 

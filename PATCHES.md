@@ -72,6 +72,7 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `fix-setLocked-signature` | `system/libhidl` |
 | `fix-veritykeyid-with-openssl3` | `build/make` |
 | `fm2-fix-crash-when-turned-off` | `vendor/qcom/opensource/fm-commonsys` |
+| `fm2-station-info-messages` | `vendor/qcom/opensource/fm-commonsys` |
 | `full-username-in-build-number` | `build/make` |
 | `global-unknown-sources-framework` | `frameworks/base` |
 | `global-unknown-sources-settings` | `packages/apps/Settings` |
