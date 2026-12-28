@@ -57,6 +57,7 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `battery-usage-shares-of-100` | `packages/apps/Settings` |
 | `bluetooth-find-media-metrics-sepolicy` | `system/sepolicy` |
 | `bluetooth-icon-when-on` | `frameworks/base` |
+| `bluetooth-learn-formats-when-peer-connects` | `system/bt` |
 | `bluetooth-receive-music-app` | `packages/apps/Bluetooth` |
 | `bluetooth-receive-music-ldac-decoder` | `external/libldac` |
 | `bluetooth-receive-music-settings` | `packages/apps/Settings` |

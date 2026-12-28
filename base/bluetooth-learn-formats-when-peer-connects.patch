@@ -1,0 +1,74 @@
+# PWD: system/bt
+# Bluetooth: Learn all codecs of headphones that connect by themselves
+#
+# Only the codec they chose was known, so no other could be selected until the phone connected
+# to them itself. Ask for their list with SBC too, tell the request what to ask for, don't drop
+# an answer that comes after the stream opened, and tell the settings about it.
+
+diff --git a/bta/av/bta_av_aact.cc b/bta/av/bta_av_aact.cc
+index 73ffa666d..1aef056a8 100644
+--- a/bta/av/bta_av_aact.cc
++++ b/bta/av/bta_av_aact.cc
+@@ -1154,19 +1154,17 @@ void bta_av_setconfig_rsp(tBTA_AV_SCB* p_scb, tBTA_AV_DATA* p_data) {
+     if (p_scb->cur_psc_mask & AVDT_PSC_DELAY_RPT)
+       p_scb->SetAvdtpVersion(AVDT_VERSION_1_3);
+ 
+-    if (A2DP_GetCodecType(p_scb->cfg.codec_info) == A2DP_MEDIA_CT_SBC ||
++    if ((A2DP_GetCodecType(p_scb->cfg.codec_info) == A2DP_MEDIA_CT_SBC &&
++         local_sep != AVDT_TSEP_SRC) ||
+         num > 1) {
+-      /* if SBC is used by the SNK as INT, discover req is not sent in
+-       * bta_av_config_ind.
+-       * call disc_res now */
+       /* this is called in A2DP SRC path only, In case of SINK we don't need it
+        */
+       if (local_sep == AVDT_TSEP_SRC)
+         p_scb->p_cos->disc_res(p_scb->hndl, p_scb->PeerAddress(), num, num, 0,
+                                UUID_SERVCLASS_AUDIO_SOURCE);
+     } else {
+-      /* we do not know the peer device and it is using non-SBC codec
+-       * we need to know all the SEPs on SNK */
++      /* we do not know the peer device, we need to know all the SEPs on SNK.
++       * With SBC too, or the other codecs could not be selected */
+       bta_av_discover_req(p_scb, NULL);
+       return;
+     }
+@@ -1500,6 +1498,11 @@ void bta_av_disc_res_as_acp(tBTA_AV_SCB* p_scb, tBTA_AV_DATA* p_data) {
+   /* store number of stream endpoints returned */
+   p_scb->num_seps = p_data->str_msg.msg.discover_cfm.num_seps;
+ 
++  /* The peer connected, so there is no UUID from an open request. Without it,
++   * bta_av_next_getcap() does not ask for the capabilities of any SEP. */
++  if (p_scb->seps[p_scb->sep_idx].tsep == AVDT_TSEP_SRC)
++    p_scb->uuid_int = UUID_SERVCLASS_AUDIO_SOURCE;
++
+   for (i = 0; i < p_scb->num_seps; i++) {
+     /* steam is a sink, and is audio */
+     if ((p_scb->sep_info[i].tsep == AVDT_TSEP_SNK) &&
+diff --git a/bta/av/bta_av_ssm.cc b/bta/av/bta_av_ssm.cc
+index 80effa372..a730547e9 100644
+--- a/bta/av/bta_av_ssm.cc
++++ b/bta/av/bta_av_ssm.cc
+@@ -306,7 +306,8 @@ static const uint8_t bta_av_sst_open[][BTA_AV_NUM_COLS] = {
+     {BTA_AV_SIGNORE, BTA_AV_SIGNORE, BTA_AV_OPEN_SST},
+     /* SDP_DISC_OK_EVT */ {BTA_AV_FREE_SDB, BTA_AV_SIGNORE, BTA_AV_OPEN_SST},
+     /* SDP_DISC_FAIL_EVT */ {BTA_AV_FREE_SDB, BTA_AV_SIGNORE, BTA_AV_OPEN_SST},
+-    /* STR_DISC_OK_EVT */ {BTA_AV_SIGNORE, BTA_AV_SIGNORE, BTA_AV_OPEN_SST},
++    /* STR_DISC_OK_EVT: the peer opened the stream before it answered */
++    {BTA_AV_DISC_RES_AS_ACP, BTA_AV_SIGNORE, BTA_AV_OPEN_SST},
+     /* STR_DISC_FAIL_EVT */ {BTA_AV_SIGNORE, BTA_AV_SIGNORE, BTA_AV_OPEN_SST},
+     /* STR_GETCAP_OK_EVT */ {BTA_AV_SAVE_CAPS, BTA_AV_SIGNORE, BTA_AV_OPEN_SST},
+     /* STR_GETCAP_FAIL_EVT */ {BTA_AV_SIGNORE, BTA_AV_SIGNORE, BTA_AV_OPEN_SST},
+diff --git a/btif/co/bta_av_co.cc b/btif/co/bta_av_co.cc
+index 9f17d4aaf..f6be46db7 100644
+--- a/btif/co/bta_av_co.cc
++++ b/btif/co/bta_av_co.cc
+@@ -972,6 +972,8 @@ tA2DP_STATUS BtaAvCo::ProcessSourceGetConfig(
+                        __func__, p_peer->addr.ToString().c_str());
+       return A2DP_FAIL;
+     }
++    // Only the peer's own choice was known until now
++    ReportSourceCodecState(p_peer);
+   } else {
+     p_sink = SelectSourceCodec(p_peer);
+     if (p_sink == nullptr) {
