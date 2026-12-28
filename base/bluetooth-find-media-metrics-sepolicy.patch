@@ -1,0 +1,29 @@
+# PWD: system/sepolicy
+#
+# Let Bluetooth find media.metrics. Every AudioTrack reports there when it is deleted, and the refused
+# lookup made received music wait 5 seconds when its output was changed.
+
+diff --git a/prebuilts/api/29.0/private/bluetooth.te b/prebuilts/api/29.0/private/bluetooth.te
+index b96fc58..311f244 100644
+--- a/prebuilts/api/29.0/private/bluetooth.te
++++ b/prebuilts/api/29.0/private/bluetooth.te
+@@ -49,6 +49,7 @@ set_prop(bluetooth, pan_result_prop)
+ allow bluetooth audioserver_service:service_manager find;
+ allow bluetooth bluetooth_service:service_manager find;
+ allow bluetooth drmserver_service:service_manager find;
++allow bluetooth mediametrics_service:service_manager find;
+ allow bluetooth mediaserver_service:service_manager find;
+ allow bluetooth radio_service:service_manager find;
+ allow bluetooth app_api_service:service_manager find;
+diff --git a/private/bluetooth.te b/private/bluetooth.te
+index b96fc58..311f244 100644
+--- a/private/bluetooth.te
++++ b/private/bluetooth.te
+@@ -49,6 +49,7 @@ set_prop(bluetooth, pan_result_prop)
+ allow bluetooth audioserver_service:service_manager find;
+ allow bluetooth bluetooth_service:service_manager find;
+ allow bluetooth drmserver_service:service_manager find;
++allow bluetooth mediametrics_service:service_manager find;
+ allow bluetooth mediaserver_service:service_manager find;
+ allow bluetooth radio_service:service_manager find;
+ allow bluetooth app_api_service:service_manager find;

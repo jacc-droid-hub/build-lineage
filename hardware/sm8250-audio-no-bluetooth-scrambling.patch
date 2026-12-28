@@ -1,0 +1,24 @@
+# PWD: hardware/qcom-caf/sm8250/audio
+# a2dp: Do not scramble audio for the QCA6390 Bluetooth chip
+#
+# With scrambling, the chip accepts the start of the stream but sends nothing.
+
+diff --git a/hal/audio_extn/a2dp.c b/hal/audio_extn/a2dp.c
+index 7394e1451..ed4140d85 100644
+--- a/hal/audio_extn/a2dp.c
++++ b/hal/audio_extn/a2dp.c
+@@ -1118,6 +1118,14 @@ static void a2dp_check_and_set_scrambler()
+ {
+     bool scrambler_mode = false;
+     struct mixer_ctl *ctrl_scrambler_mode = NULL;
++    char soc[PROPERTY_VALUE_MAX] = {0};
++
++    // QCA6390 takes the encoded audio as it is. Scrambled audio is dropped
++    // without any error.
++    property_get("vendor.qcom.bluetooth.soc", soc, "");
++    if (!strcmp(soc, "hastings"))
++        return;
++
+     if (a2dp.audio_is_source_scrambling_enabled && (a2dp.bt_state_source != A2DP_STATE_DISCONNECTED))
+         scrambler_mode = a2dp.audio_is_source_scrambling_enabled();
+ 

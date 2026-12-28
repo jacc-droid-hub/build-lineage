@@ -1,0 +1,355 @@
+# PWD: system/bt
+# Bluetooth: Send Opus from software while other codecs are encoded in hardware
+#
+# Android 10 decides once for all codecs. This decides for each codec, like Android 11 does.
+# Needs an audio policy file with both the encodedFormats devices and the bluetooth module.
+# Belongs to bluetooth-send-opus-beside-offload-framework.
+
+diff --git a/audio_hal_interface/a2dp_encoding.cc b/audio_hal_interface/a2dp_encoding.cc
+index fc61128..35d0e8f 100644
+--- a/audio_hal_interface/a2dp_encoding.cc
++++ b/audio_hal_interface/a2dp_encoding.cc
+@@ -200,9 +200,17 @@ class A2dpTransport : public ::bluetooth::audio::IBluetoothTransportInstance {
+   timespec data_position_;
+ };
+ 
++// Common interfaces to call-out into Bluetooth Audio HAL, one for each way to
++// encode. The one in use depends on the codec, see setup_codec().
++A2dpTransport* software_sink = nullptr;
++A2dpTransport* offloading_sink = nullptr;
++bluetooth::audio::BluetoothAudioClientInterface* software_hal_clientif =
++    nullptr;
++bluetooth::audio::BluetoothAudioClientInterface* offloading_hal_clientif =
++    nullptr;
++
++// The pair in use
+ A2dpTransport* a2dp_sink = nullptr;
+-
+-// Common interface to call-out into Bluetooth Audio HAL
+ bluetooth::audio::BluetoothAudioClientInterface* a2dp_hal_clientif = nullptr;
+ auto session_type = SessionType::UNKNOWN;
+ 
+@@ -590,6 +598,36 @@ namespace a2dp {
+ // Checking if new bluetooth_audio is enabled
+ bool is_hal_2_0_enabled() { return a2dp_hal_clientif != nullptr; }
+ 
++// Checking if the audio is encoded by the hardware
++bool is_hal_2_0_offloading() {
++  return session_type == SessionType::A2DP_HARDWARE_OFFLOAD_DATAPATH;
++}
++
++static bool open_hal(SessionType type,
++                     bluetooth::common::MessageLoopThread* message_loop,
++                     A2dpTransport** sink,
++                     bluetooth::audio::BluetoothAudioClientInterface** clientif) {
++  *sink = new A2dpTransport(type);
++  *clientif =
++      new bluetooth::audio::BluetoothAudioClientInterface(*sink, message_loop);
++  if ((*clientif)->IsValid()) return true;
++  LOG(WARNING) << __func__ << ": BluetoothAudio HAL for A2DP session="
++               << toString(type) << " is invalid?!";
++  delete *clientif;
++  *clientif = nullptr;
++  delete *sink;
++  *sink = nullptr;
++  return false;
++}
++
++static void use_hal(bool offloading) {
++  a2dp_sink = offloading ? offloading_sink : software_sink;
++  a2dp_hal_clientif =
++      offloading ? offloading_hal_clientif : software_hal_clientif;
++  session_type = offloading ? SessionType::A2DP_HARDWARE_OFFLOAD_DATAPATH
++                            : SessionType::A2DP_SOFTWARE_ENCODING_DATAPATH;
++}
++
+ // Initialize BluetoothAudio HAL: openProvider
+ bool init(bluetooth::common::MessageLoopThread* message_loop) {
+   LOG(INFO) << __func__;
+@@ -600,20 +638,20 @@ bool init(bluetooth::common::MessageLoopThread* message_loop) {
+   }
+ 
+   if (btif_av_is_a2dp_offload_enabled()) {
+-    session_type = SessionType::A2DP_HARDWARE_OFFLOAD_DATAPATH;
++    if (!open_hal(SessionType::A2DP_HARDWARE_OFFLOAD_DATAPATH, message_loop,
++                  &offloading_sink, &offloading_hal_clientif)) {
++      return false;
++    }
++    // For the codecs that the hardware does not have
++    open_hal(SessionType::A2DP_SOFTWARE_ENCODING_DATAPATH, message_loop,
++             &software_sink, &software_hal_clientif);
++    use_hal(true);
+   } else {
+-    session_type = SessionType::A2DP_SOFTWARE_ENCODING_DATAPATH;
+-  }
+-  a2dp_sink = new A2dpTransport(session_type);
+-  a2dp_hal_clientif = new bluetooth::audio::BluetoothAudioClientInterface(
+-      a2dp_sink, message_loop);
+-  if (!a2dp_hal_clientif->IsValid()) {
+-    LOG(WARNING) << __func__ << ": BluetoothAudio HAL for A2DP session=" << toString(session_type) << " is invalid?!";
+-    delete a2dp_hal_clientif;
+-    a2dp_hal_clientif = nullptr;
+-    delete a2dp_sink;
+-    a2dp_sink = nullptr;
+-    return false;
++    if (!open_hal(SessionType::A2DP_SOFTWARE_ENCODING_DATAPATH, message_loop,
++                  &software_sink, &software_hal_clientif)) {
++      return false;
++    }
++    use_hal(false);
+   }
+ 
+   if (remote_delay != 0) {
+@@ -629,10 +667,16 @@ bool init(bluetooth::common::MessageLoopThread* message_loop) {
+ void cleanup() {
+   if (!is_hal_2_0_enabled()) return;
+   end_session();
+-  delete a2dp_hal_clientif;
+   a2dp_hal_clientif = nullptr;
+-  delete a2dp_sink;
+   a2dp_sink = nullptr;
++  delete offloading_hal_clientif;
++  offloading_hal_clientif = nullptr;
++  delete offloading_sink;
++  offloading_sink = nullptr;
++  delete software_hal_clientif;
++  software_hal_clientif = nullptr;
++  delete software_sink;
++  software_sink = nullptr;
+   session_type = SessionType::UNKNOWN;
+   remote_delay = 0;
+ }
+@@ -643,6 +687,17 @@ bool setup_codec() {
+     LOG(ERROR) << __func__ << ": BluetoothAudio HAL is not enabled";
+     return false;
+   }
++  A2dpCodecConfig* current_codec = bta_av_get_a2dp_current_codec();
++  if (current_codec != nullptr && offloading_hal_clientif != nullptr &&
++      software_hal_clientif != nullptr &&
++      current_codec->isOffloaded() != is_hal_2_0_offloading()) {
++    LOG(INFO) << __func__ << ": " << current_codec->name() << " is encoded in "
++              << (current_codec->isOffloaded() ? "hardware" : "software");
++    end_session();
++    a2dp_sink->ResetPendingCmd();
++    use_hal(current_codec->isOffloaded());
++    a2dp_sink->ResetPendingCmd();
++  }
+   AudioConfiguration audio_config{};
+   if (session_type == SessionType::A2DP_HARDWARE_OFFLOAD_DATAPATH) {
+     CodecConfiguration codec_config{};
+diff --git a/audio_hal_interface/a2dp_encoding.h b/audio_hal_interface/a2dp_encoding.h
+index 7b104ff..ff0a044 100644
+--- a/audio_hal_interface/a2dp_encoding.h
++++ b/audio_hal_interface/a2dp_encoding.h
+@@ -26,6 +26,9 @@ namespace a2dp {
+ // Check if new bluetooth_audio is enabled
+ bool is_hal_2_0_enabled();
+ 
++// Check if the audio is encoded by the hardware
++bool is_hal_2_0_offloading();
++
+ // Initialize BluetoothAudio HAL: openProvider
+ bool init(bluetooth::common::MessageLoopThread* message_loop);
+ 
+diff --git a/btif/include/btif_av.h b/btif/include/btif_av.h
+index e42f056..800d028 100644
+--- a/btif/include/btif_av.h
++++ b/btif/include/btif_av.h
+@@ -187,6 +187,12 @@ void btif_av_src_disconnect_sink(const RawAddress& peer_address);
+  */
+ bool btif_av_is_a2dp_offload_enabled(void);
+ 
++/**
++ * Check whether the current codec is encoded by the hardware.
++ * With A2DP Offload enabled, some codecs are still encoded in software.
++ */
++bool btif_av_is_a2dp_offload_running(void);
++
+ /**
+  * Check whether peer device is silenced
+  *
+diff --git a/btif/src/btif_a2dp.cc b/btif/src/btif_a2dp.cc
+index e2d6132..d947b44 100644
+--- a/btif/src/btif_a2dp.cc
++++ b/btif/src/btif_a2dp.cc
+@@ -75,7 +75,7 @@ bool btif_a2dp_on_started(const RawAddress& peer_addr, tBTA_AV_START* p_av_start
+       LOG(WARNING) << __func__ << ": peer " << peer_addr << " A2DP is suspending and ignores the started event";
+       return false;
+     }
+-    if (btif_av_is_a2dp_offload_enabled()) {
++    if (btif_av_is_a2dp_offload_running()) {
+       btif_av_stream_start_offload();
+     } else if (bluetooth::audio::a2dp::is_hal_2_0_enabled()) {
+       if (btif_av_get_peer_sep() == AVDT_TSEP_SNK) {
+@@ -159,7 +159,7 @@ void btif_a2dp_on_offload_started(const RawAddress& peer_addr,
+       ack = A2DP_CTRL_ACK_FAILURE;
+       break;
+   }
+-  if (btif_av_is_a2dp_offload_enabled()) {
++  if (btif_av_is_a2dp_offload_running()) {
+     if (ack != BTA_AV_SUCCESS && btif_av_stream_started_ready()) {
+       // Offload request will return with failure from btif_av sm if
+       // suspend is triggered for remote start. Disconnect only if SoC
+diff --git a/btif/src/btif_a2dp_source.cc b/btif/src/btif_a2dp_source.cc
+index 9951ce1..7fc8d70 100644
+--- a/btif/src/btif_a2dp_source.cc
++++ b/btif/src/btif_a2dp_source.cc
+@@ -598,6 +598,14 @@ static void btif_a2dp_source_setup_codec_delayed(
+   if (bluetooth::audio::a2dp::is_hal_2_0_enabled()) {
+     bluetooth::audio::a2dp::setup_codec();
+   }
++
++  if (btif_av_is_a2dp_offload_running() &&
++      btif_a2dp_source_cb.media_alarm.IsScheduled()) {
++    // Changed from software to hardware while playing: nothing else stops this
++    btif_a2dp_source_cb.media_alarm.CancelAndWait();
++    wakelock_release();
++    fixed_queue_flush(btif_a2dp_source_cb.tx_audio_queue, osi_free);
++  }
+ }
+ 
+ void btif_a2dp_source_start_audio_req(void) {
+@@ -689,7 +697,9 @@ void btif_a2dp_source_on_stopped(tBTA_AV_SUSPEND* p_av_suspend) {
+       return;
+     }
+   }
+-  if (btif_av_is_a2dp_offload_enabled()) {
++  if (btif_av_is_a2dp_offload_running()) {
++    // The next codec may be encoded in software, and nothing else resets this
++    btif_a2dp_source_cb.tx_flush = false;
+     bluetooth::audio::a2dp::ack_stream_suspended(A2DP_CTRL_ACK_SUCCESS);
+     return;
+   }
+@@ -721,7 +731,9 @@ void btif_a2dp_source_on_suspended(tBTA_AV_SUSPEND* p_av_suspend) {
+       }
+     }
+   }
+-  if (btif_av_is_a2dp_offload_enabled()) {
++  if (btif_av_is_a2dp_offload_running()) {
++    // The next codec may be encoded in software, and nothing else resets this
++    btif_a2dp_source_cb.tx_flush = false;
+     bluetooth::audio::a2dp::ack_stream_suspended(A2DP_CTRL_ACK_SUCCESS);
+     return;
+   }
+@@ -748,7 +760,7 @@ static void btif_a2dp_source_audio_tx_start_event(void) {
+            btif_a2dp_source_is_streaming() ? "true" : "false",
+            btif_a2dp_source_cb.StateStr().c_str());
+ 
+-  if (btif_av_is_a2dp_offload_enabled()) return;
++  if (btif_av_is_a2dp_offload_running()) return;
+ 
+   /* Reset the media feeding state */
+   CHECK(btif_a2dp_source_cb.encoder_interface != nullptr);
+@@ -788,7 +800,7 @@ static void btif_a2dp_source_audio_tx_stop_event(void) {
+            btif_a2dp_source_is_streaming() ? "true" : "false",
+            btif_a2dp_source_cb.StateStr().c_str());
+ 
+-  if (btif_av_is_a2dp_offload_enabled()) return;
++  if (btif_av_is_a2dp_offload_running()) return;
+ 
+   btif_a2dp_source_cb.stats.session_end_us =
+       bluetooth::common::time_get_os_boottime_us();
+@@ -842,7 +854,7 @@ static void btif_a2dp_source_audio_tx_stop_event(void) {
+ }
+ 
+ static void btif_a2dp_source_audio_handle_timer(void) {
+-  if (btif_av_is_a2dp_offload_enabled()) return;
++  if (btif_av_is_a2dp_offload_running()) return;
+ 
+   uint64_t timestamp_us = bluetooth::common::time_get_os_boottime_us();
+   log_tstamps_us("A2DP Source tx timer", timestamp_us);
+@@ -995,7 +1007,7 @@ static void btif_a2dp_source_audio_tx_flush_event(void) {
+   /* Flush all enqueued audio buffers (encoded) */
+   LOG_INFO(LOG_TAG, "%s: state=%s", __func__,
+            btif_a2dp_source_cb.StateStr().c_str());
+-  if (btif_av_is_a2dp_offload_enabled()) return;
++  if (btif_av_is_a2dp_offload_running()) return;
+ 
+   if (btif_a2dp_source_cb.encoder_interface != nullptr)
+     btif_a2dp_source_cb.encoder_interface->feeding_flush();
+@@ -1255,7 +1267,7 @@ static void btif_a2dp_source_update_metrics(void) {
+   SchedulingStats enqueue_stats = stats.tx_queue_enqueue_stats;
+   A2dpSessionMetrics metrics;
+   metrics.codec_index = stats.codec_index;
+-  metrics.is_a2dp_offload = btif_av_is_a2dp_offload_enabled();
++  metrics.is_a2dp_offload = btif_av_is_a2dp_offload_running();
+   // session_start_us is 0 when btif_a2dp_source_start_audio_req() is not called
+   // mark the metric duration as invalid (-1) in this case
+   if (stats.session_start_us != 0) {
+diff --git a/btif/src/btif_av.cc b/btif/src/btif_av.cc
+index 8cd7f2d..abd59ec 100644
+--- a/btif/src/btif_av.cc
++++ b/btif/src/btif_av.cc
+@@ -3232,6 +3232,12 @@ bool btif_av_is_a2dp_offload_enabled() {
+   return btif_av_source.A2dpOffloadEnabled();
+ }
+ 
++bool btif_av_is_a2dp_offload_running() {
++  return btif_av_is_a2dp_offload_enabled() &&
++         (!bluetooth::audio::a2dp::is_hal_2_0_enabled() ||
++          bluetooth::audio::a2dp::is_hal_2_0_offloading());
++}
++
+ bool btif_av_is_peer_silenced(const RawAddress& peer_address) {
+   return btif_av_source.IsPeerSilenced(peer_address);
+ }
+diff --git a/stack/a2dp/a2dp_codec_config.cc b/stack/a2dp/a2dp_codec_config.cc
+index f559494..a68edef 100644
+--- a/stack/a2dp/a2dp_codec_config.cc
++++ b/stack/a2dp/a2dp_codec_config.cc
+@@ -42,6 +42,11 @@
+ /* A2DP Offload enabled in stack */
+ static bool a2dp_offload_status;
+ 
++/* Codecs that no hardware encodes. They stay available in software. */
++static bool is_software_only(btav_a2dp_codec_index_t codec_index) {
++  return codec_index == BTAV_A2DP_CODEC_INDEX_SOURCE_OPUS;
++}
++
+ // Initializes the codec config.
+ // |codec_config| is the codec config to initialize.
+ // |codec_index| and |codec_priority| are the codec type and priority to use
+@@ -187,6 +192,10 @@ int A2dpCodecConfig::getTrackBitRate() const {
+   return -1;
+ }
+ 
++bool A2dpCodecConfig::isOffloaded() const {
++  return a2dp_offload_status && !is_software_only(codec_index_);
++}
++
+ bool A2dpCodecConfig::getCodecSpecificConfig(tBT_A2DP_OFFLOAD* p_a2dp_offload) {
+   std::lock_guard<std::recursive_mutex> lock(codec_mutex_);
+ 
+@@ -399,7 +408,7 @@ bool A2dpCodecConfig::setCodecUserConfig(
+   bool encoder_restart_output = *p_restart_output;
+   bool encoder_config_updated = *p_config_updated;
+ 
+-  if (!a2dp_offload_status) {
++  if (!isOffloaded()) {
+     if (updateEncoderUserConfig(p_peer_params, &encoder_restart_input,
+                                 &encoder_restart_output,
+                                 &encoder_config_updated)) {
+@@ -624,7 +633,8 @@ bool A2dpCodecs::init() {
+ 
+     // In offload mode, disable the codecs based on the property
+     if ((codec_index < BTAV_A2DP_CODEC_INDEX_SOURCE_MAX) &&
+-        a2dp_offload_status && (offload_codec_support[i] != true)) {
++        a2dp_offload_status && (offload_codec_support[i] != true) &&
++        !is_software_only(codec_index)) {
+       codec_priority = BTAV_A2DP_CODEC_PRIORITY_DISABLED;
+     }
+ 
+diff --git a/stack/include/a2dp_codec_api.h b/stack/include/a2dp_codec_api.h
+index 45cbf9c..2d6a675 100644
+--- a/stack/include/a2dp_codec_api.h
++++ b/stack/include/a2dp_codec_api.h
+@@ -62,6 +62,9 @@ class A2dpCodecConfig {
+   // Gets the pre-defined codec index.
+   btav_a2dp_codec_index_t codecIndex() const { return codec_index_; }
+ 
++  // Checks whether the hardware encodes this codec
++  bool isOffloaded() const;
++
+   // Gets the codec name.
+   const std::string& name() const { return name_; }
+ 

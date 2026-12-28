@@ -1,0 +1,72 @@
+# PWD: frameworks/av
+# audioflinger: Let only one effect apply the volume
+#
+# With more than one effect switched on (AudioFX: equaliser and reverb), the last one applies the
+# volume. The one that did it before kept its volume too, so it was applied twice: at a low volume
+# there was no sound left. Set the others back to full volume, and don't let the equaliser fade
+# down from there when it gets the volume back, as that would be a loud burst.
+
+diff --git a/media/libeffects/lvm/wrapper/Bundle/EffectBundle.cpp b/media/libeffects/lvm/wrapper/Bundle/EffectBundle.cpp
+index 10dda19..c88c889 100644
+--- a/media/libeffects/lvm/wrapper/Bundle/EffectBundle.cpp
++++ b/media/libeffects/lvm/wrapper/Bundle/EffectBundle.cpp
+@@ -256,6 +256,7 @@ extern "C" int EffectCreate(const effect_uuid_t *uuid,
+         pContext->pBundledContext->NumberEffectsEnabled     = 0;
+         pContext->pBundledContext->NumberEffectsCalled      = 0;
+         pContext->pBundledContext->firstVolume              = LVM_TRUE;
++        pContext->pBundledContext->atUnityVolume            = LVM_FALSE;
+         pContext->pBundledContext->volume                   = 0;
+ 
+         #ifdef LVM_PCM
+@@ -3901,6 +3902,15 @@ int Effect_command(effect_handle_t  self,
+             leftVolume  = ((*(uint32_t *)pCmdData));
+             rightVolume = ((*((uint32_t *)pCmdData + 1)));
+ 
++            // The framework sets the volume to 1.0 while another effect applies it. Do not fade
++            // down from there when the volume comes back here: that would be a loud burst.
++            if (leftVolume == 0x1000000 && rightVolume == 0x1000000) {
++                pContext->pBundledContext->atUnityVolume = LVM_TRUE;
++            } else if (pContext->pBundledContext->atUnityVolume == LVM_TRUE) {
++                pContext->pBundledContext->atUnityVolume = LVM_FALSE;
++                pContext->pBundledContext->firstVolume = LVM_TRUE;
++            }
++
+             if(leftVolume == 0x1000000){
+                 leftVolume -= 1;
+             }
+diff --git a/media/libeffects/lvm/wrapper/Bundle/EffectBundle.h b/media/libeffects/lvm/wrapper/Bundle/EffectBundle.h
+index e4aacd0..a7f372e 100644
+--- a/media/libeffects/lvm/wrapper/Bundle/EffectBundle.h
++++ b/media/libeffects/lvm/wrapper/Bundle/EffectBundle.h
+@@ -78,6 +78,7 @@ struct BundledEffectContext{
+     int                             NumberEffectsEnabled;     /* Effects in this session */
+     int                             NumberEffectsCalled;      /* Effects called so far */
+     bool                            firstVolume;              /* No smoothing on first Vol change */
++    LVM_INT16                       atUnityVolume;                    /* Another effect applies the volume, or it is at maximum */
+     // Saved parameters for each effect */
+     // Bass Boost
+     int                             BassStrengthSaved;        /* Conversion between Get/Set */
+diff --git a/services/audioflinger/Effects.cpp b/services/audioflinger/Effects.cpp
+index 8c2e170..372d6c8 100644
+--- a/services/audioflinger/Effects.cpp
++++ b/services/audioflinger/Effects.cpp
+@@ -2346,6 +2346,19 @@ bool AudioFlinger::EffectChain::setVolume_l(uint32_t *left, uint32_t *right, boo
+         return hasControl;
+     }
+ 
++    // An effect that had the control before still applies the volume it was given then. Set it back
++    // to 1.0, or the volume is applied twice. This goes before the new controller gets its volume,
++    // because effects can share an engine.
++    if (hasControl && (force || ctrlIdx != mVolumeCtrlIdx)) {
++        for (size_t i = 0; i < size; i++) {
++            if ((int)i != ctrlIdx && mEffects[i]->isVolumeControlEnabled()) {
++                uint32_t unityLeft = 1 << 24;
++                uint32_t unityRight = 1 << 24;
++                mEffects[i]->setVolume(&unityLeft, &unityRight, true);
++            }
++        }
++    }
++
+     mVolumeCtrlIdx = ctrlIdx;
+     mLeftVolume = newLeft;
+     mRightVolume = newRight;

@@ -1,0 +1,100 @@
+# PWD: packages/apps/Bluetooth
+# Bluetooth: Tell the receiver whether the equaliser is on
+#
+# Goes with bluetooth-receive-through-fast-output. Follows the audiofx_enabled setting of AudioFX.
+
+diff --git a/jni/com_android_bluetooth_a2dp_sink.cpp b/jni/com_android_bluetooth_a2dp_sink.cpp
+index 3bb20e3..5abe111 100644
+--- a/jni/com_android_bluetooth_a2dp_sink.cpp
++++ b/jni/com_android_bluetooth_a2dp_sink.cpp
+@@ -219,6 +219,12 @@ static void informAudioTrackGainNative(JNIEnv* env, jobject object,
+   sBluetoothA2dpInterface->set_audio_track_gain((float)gain);
+ }
+ 
++static void informAudioEffectsNative(JNIEnv* env, jobject object,
++                                     jboolean enabled) {
++  if (!sBluetoothA2dpInterface) return;
++  sBluetoothA2dpInterface->set_audio_effects(enabled == JNI_TRUE);
++}
++
+ static const JNINativeMethod sMethods[] = {
+     {"classInitNative", "()V", (void*)classInitNative},
+     {"initNative", "()V", (void*)initNative},
+@@ -227,6 +233,7 @@ static const JNINativeMethod sMethods[] = {
+     {"disconnectA2dpNative", "([B)Z", (void*)disconnectA2dpNative},
+     {"informAudioFocusStateNative", "(I)V", (void*)informAudioFocusStateNative},
+     {"informAudioTrackGainNative", "(F)V", (void*)informAudioTrackGainNative},
++    {"informAudioEffectsNative", "(Z)V", (void*)informAudioEffectsNative},
+ };
+ 
+ int register_com_android_bluetooth_a2dp_sink(JNIEnv* env) {
+diff --git a/src/com/android/bluetooth/a2dpsink/A2dpSinkService.java b/src/com/android/bluetooth/a2dpsink/A2dpSinkService.java
+index 5271cc7..21e32ba 100644
+--- a/src/com/android/bluetooth/a2dpsink/A2dpSinkService.java
++++ b/src/com/android/bluetooth/a2dpsink/A2dpSinkService.java
+@@ -20,6 +20,10 @@ import android.bluetooth.BluetoothAudioConfig;
+ import android.bluetooth.BluetoothDevice;
+ import android.bluetooth.BluetoothProfile;
+ import android.bluetooth.IBluetoothA2dpSink;
++import android.database.ContentObserver;
++import android.os.Handler;
++import android.os.Looper;
++import android.provider.Settings;
+ import android.util.Log;
+ 
+ import com.android.bluetooth.Utils;
+@@ -48,6 +52,10 @@ public class A2dpSinkService extends ProfileService {
+             new ConcurrentHashMap<>(1);
+ 
+     private A2dpSinkStreamHandler mA2dpSinkStreamHandler;
++
++    /* AudioFX' setting: whether the effects are on for the current output */
++    private static final String EFFECTS_ENABLED = "audiofx_enabled";
++    private ContentObserver mEffectsObserver = null;
+     private static A2dpSinkService sService;
+ 
+     static {
+@@ -59,11 +67,24 @@ public class A2dpSinkService extends ProfileService {
+         initNative();
+         sService = this;
+         mA2dpSinkStreamHandler = new A2dpSinkStreamHandler(this, this);
++        mEffectsObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
++            @Override
++            public void onChange(boolean selfChange) {
++                informAudioEffects();
++            }
++        };
++        getContentResolver().registerContentObserver(
++                Settings.System.getUriFor(EFFECTS_ENABLED), false, mEffectsObserver);
++        informAudioEffects();
+         return true;
+     }
+ 
+     @Override
+     protected boolean stop() {
++        if (mEffectsObserver != null) {
++            getContentResolver().unregisterContentObserver(mEffectsObserver);
++            mEffectsObserver = null;
++        }
+         for (A2dpSinkStateMachine stateMachine : mDeviceStateMap.values()) {
+             stateMachine.quitNow();
+         }
+@@ -403,6 +424,18 @@ public class A2dpSinkService extends ProfileService {
+     @VisibleForTesting
+     public native void informAudioTrackGainNative(float gain);
+ 
++    /**
++     * inform A2DP decoder whether audio effects are on
++     *
++     * @param enabled music has to go through Android's mixer, which takes longer
++     */
++    native void informAudioEffectsNative(boolean enabled);
++
++    private void informAudioEffects() {
++        informAudioEffectsNative(Settings.System.getInt(
++                getContentResolver(), EFFECTS_ENABLED, 0) != 0);
++    }
++
+     private void onConnectionStateChanged(byte[] address, int state) {
+         StackEvent event = StackEvent.connectionStateChanged(getDevice(address), state);
+         A2dpSinkStateMachine stateMachine = getOrCreateStateMachine(event.mDevice);

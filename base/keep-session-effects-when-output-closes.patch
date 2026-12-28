@@ -1,0 +1,85 @@
+# PWD: frameworks/av
+#
+# Keep a song's effects when it restarts. Switching an effect on makes a song on the offloaded
+# output start again on the normal one, because the effects can't run on the audio chip. But:
+# - Closing the offloaded output made the audio policy forget the effects, although AudioFlinger
+#   keeps them, so the song went straight back there. Move them to the primary output instead.
+# - The old track could be released after the new one was opened. That dropped the record of the
+#   session, so AudioFX heard that the song had stopped but not that it had started again.
+# An equalizer was never heard on such phones. AudioFX needs audiofx-survive-song-restart too.
+diff --git a/services/audiopolicy/managerdefault/AudioPolicyManager.cpp b/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
+index 9d98f898d..b6361dc04 100644
+--- a/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
++++ b/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
+@@ -4952,6 +4952,17 @@ void AudioPolicyManager::closeOutput(audio_io_handle_t output)
+         }
+     }
+ 
++    // AudioFlinger saves the effects of a closed output on its default thread. Follow it instead of
++    // forgetting them: an enabled effect must still keep the track that is about to be recreated
++    // off the offloaded output, or the effect is never heard.
++    if (hasPrimaryOutput() && mPrimaryOutput->mIoHandle != output) {
++        std::vector<int> ids;
++        EffectDescriptorCollection effects = mEffects.getEffectsForIo(output);
++        for (size_t i = 0; i < effects.size(); i++) {
++            ids.push_back(effects.keyAt(i));
++        }
++        mEffects.moveEffects(ids, mPrimaryOutput->mIoHandle);
++    }
+     cleanUpEffectsForIo(output);
+ }
+ 
+diff --git a/services/audiopolicy/service/AudioPolicyEffects.cpp b/services/audiopolicy/service/AudioPolicyEffects.cpp
+index cc32133fc..45397f7c3 100644
+--- a/services/audiopolicy/service/AudioPolicyEffects.cpp
++++ b/services/audiopolicy/service/AudioPolicyEffects.cpp
+@@ -317,6 +317,20 @@ status_t AudioPolicyEffects::releaseOutputAudioSessionInfo(audio_io_handle_t /*
+ 
+     Mutex::Autolock _l(mLock);
+ 
++    if (stream != AUDIO_STREAM_MUSIC) {
++        return NO_ERROR;
++    }
++
++    // A player that restarts can get its new output before the old one is released. The info must
++    // stay for the new output, or its start is never reported.
++    auto clients = mOutputAudioSessionClients.find(session);
++    if (clients != mOutputAudioSessionClients.end()) {
++        if (--clients->second > 0) {
++            return NO_ERROR;
++        }
++        mOutputAudioSessionClients.erase(clients);
++    }
++
+     ssize_t idx = mOutputAudioSessionInfo.indexOfKey(session);
+     if (idx >= 0) {
+         sp<AudioSessionInfo> info = mOutputAudioSessionInfo.valueAt(idx);
+@@ -354,6 +368,7 @@ status_t AudioPolicyEffects::updateOutputAudioSessionInfo(audio_io_handle_t /* o
+     // a particular stream. This is independent of the current
+     // output_session_processing feature which forcibly attaches a
+     // static list of effects to a stream.
++    mOutputAudioSessionClients[session]++;
+     ssize_t idx = mOutputAudioSessionInfo.indexOfKey(session);
+     sp<AudioSessionInfo> info;
+     if (idx < 0) {
+diff --git a/services/audiopolicy/service/AudioPolicyEffects.h b/services/audiopolicy/service/AudioPolicyEffects.h
+index d99576cea..67671de67 100644
+--- a/services/audiopolicy/service/AudioPolicyEffects.h
++++ b/services/audiopolicy/service/AudioPolicyEffects.h
+@@ -17,6 +17,7 @@
+ #ifndef ANDROID_AUDIOPOLICYEFFECTS_H
+ #define ANDROID_AUDIOPOLICYEFFECTS_H
+ 
++#include <map>
+ #include <stdlib.h>
+ #include <stdio.h>
+ #include <string.h>
+@@ -254,6 +255,8 @@ private:
+     KeyedVector< audio_session_t, EffectVector* > mOutputSessions;
+     // Stream info for session events
+     KeyedVector< audio_session_t, sp<AudioSessionInfo> > mOutputAudioSessionInfo;
++    // Number of outputs handed out and not yet released, per session
++    std::map<audio_session_t, int> mOutputAudioSessionClients;
+ 
+     AudioPolicyService *mAudioPolicyService;
+ };

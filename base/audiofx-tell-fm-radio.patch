@@ -1,0 +1,114 @@
+# PWD: packages/apps/AudioFX
+#
+# Keep the system setting "audiofx_enabled" at 1 while the effects are on for the current output,
+# so that the FM radio app knows when to play through them (fm2-play-through-effects). The service
+# now keeps running while any output has the effects on, so that a change of output is noticed.
+#
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index f959b02..9bc8c9d 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -27,6 +27,7 @@
+     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+     <uses-permission android:name="android.permission.VIBRATE" />
++    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+ 
+     <uses-permission android:name="lineageos.permission.OBSERVE_AUDIO_SESSIONS" />
+ 
+diff --git a/src/org/lineageos/audiofx/service/AudioFxService.java b/src/org/lineageos/audiofx/service/AudioFxService.java
+index 8d181c6..a2d5e97 100644
+--- a/src/org/lineageos/audiofx/service/AudioFxService.java
++++ b/src/org/lineageos/audiofx/service/AudioFxService.java
+@@ -26,6 +26,7 @@ import android.os.Binder;
+ import android.os.Handler;
+ import android.os.HandlerThread;
+ import android.os.IBinder;
++import android.provider.Settings;
+ import android.util.Log;
+ 
+ import androidx.localbroadcastmanager.content.LocalBroadcastManager;
+@@ -62,6 +63,9 @@ public class AudioFxService extends Service
+ 
+     static final String ACTION_TURN_OFF = "org.lineageos.audiofx.ACTION_TURN_OFF";
+ 
++    // Whether the effects are on for the current output
++    private static final String SETTING_ENABLED = "audiofx_enabled";
++
+     // flags for updateService to minimize DSP traffic
+     public static final int EQ_CHANGED              = 0x1;
+     public static final int BASS_BOOST_CHANGED      = 0x2;
+@@ -88,6 +92,7 @@ public class AudioFxService extends Service
+         @Override
+         public void run() {
+             mNotification.update(mDevicePrefs.getCurrentDevicePrefs(), mCurrentDevice);
++            shareState();
+         }
+     };
+ 
+@@ -246,6 +251,17 @@ public class AudioFxService extends Service
+         }
+     }
+ 
++    /**
++     * The FM radio app reads this: FM only goes through the effects when it has to, because playing
++     * it without them takes less power.
++     */
++    private void shareState() {
++        final int enabled = mDevicePrefs.isGlobalEnabled() ? 1 : 0;
++        if (Settings.System.getInt(getContentResolver(), SETTING_ENABLED, -1) != enabled) {
++            Settings.System.putInt(getContentResolver(), SETTING_ENABLED, enabled);
++        }
++    }
++
+     /**
+      * Turns the effects off for the device that is playing now.
+      */
+@@ -294,9 +310,10 @@ public class AudioFxService extends Service
+                 mHandler.postDelayed(new Runnable() {
+                     @Override
+                     public void run() {
+-                        // keep running while the icon is shown, so that it stays right
++                        // keep running while an output has the effects on, so that the icon
++                        // and the setting stay right when the output changes
+                         if (!mSessionManager.hasActiveSessions()
+-                                && !mDevicePrefs.isGlobalEnabled()) {
++                                && !mDevicePrefs.isEnabledAnywhere()) {
+                             stopSelf();
+                             Log.w(TAG, "self destructing, no sessions active and nothing to do.");
+                         }
+diff --git a/src/org/lineageos/audiofx/service/DevicePreferenceManager.java b/src/org/lineageos/audiofx/service/DevicePreferenceManager.java
+index f0c6d6d..14f9635 100644
+--- a/src/org/lineageos/audiofx/service/DevicePreferenceManager.java
++++ b/src/org/lineageos/audiofx/service/DevicePreferenceManager.java
+@@ -53,6 +53,7 @@ import org.lineageos.audiofx.activity.MasterConfigControl;
+ import org.lineageos.audiofx.backends.EffectSet;
+ import org.lineageos.audiofx.backends.EffectsFactory;
+ 
++import java.io.File;
+ import java.util.ArrayList;
+ import java.util.Arrays;
+ import java.util.List;
+@@ -113,6 +114,22 @@ public class DevicePreferenceManager
+         return getCurrentDevicePrefs().getBoolean(DEVICE_AUDIOFX_GLOBAL_ENABLE, false);
+     }
+ 
++    /**
++     * Whether any output has the effects on, connected or not.
++     */
++    public boolean isEnabledAnywhere() {
++        final String[] files = new File(mContext.getDataDir(), "shared_prefs").list();
++        if (files != null) {
++            for (String file : files) {
++                if (file.endsWith(".xml") && prefsFor(file.substring(0, file.length() - 4))
++                        .getBoolean(DEVICE_AUDIOFX_GLOBAL_ENABLE, false)) {
++                    return true;
++                }
++            }
++        }
++        return false;
++    }
++
+     /**
+      * This method sets some sane defaults for presets, device defaults, etc
+      * <p/>

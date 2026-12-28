@@ -45,14 +45,31 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `add-network-stack-permission` | `packages/modules/NetworkStack` |
 | `allow-fsck-exfat-read-only-check` | `system/sepolicy` |
 | `allow-whitelisting-of-default-apps` | `packages/apps/Settings` |
+| `audioflinger-volume-by-one-effect` | `frameworks/av` |
 | `audiofx-car-preset` | `packages/apps/AudioFX` |
 | `audiofx-louder-limiter` | `frameworks/av` |
 | `audiofx-louder-switch` | `packages/apps/AudioFX` |
 | `audiofx-off-by-default` | `packages/apps/AudioFX` |
 | `audiofx-status-icon` | `packages/apps/AudioFX` |
+| `audiofx-survive-song-restart` | `packages/apps/AudioFX` |
+| `audiofx-tell-fm-radio` | `packages/apps/AudioFX` |
 | `battery-usage-counted-charge` | `frameworks/base` |
 | `battery-usage-shares-of-100` | `packages/apps/Settings` |
+| `bluetooth-find-media-metrics-sepolicy` | `system/sepolicy` |
 | `bluetooth-icon-when-on` | `frameworks/base` |
+| `bluetooth-receive-music-app` | `packages/apps/Bluetooth` |
+| `bluetooth-receive-music-ldac-decoder` | `external/libldac` |
+| `bluetooth-receive-music-settings` | `packages/apps/Settings` |
+| `bluetooth-receive-music-stack` | `system/bt` |
+| `bluetooth-receive-music-stack-ldac` | `system/bt` |
+| `bluetooth-receive-music-with-aptx-opus` | `system/bt` |
+| `bluetooth-receive-through-fast-output` | `system/bt` |
+| `bluetooth-send-opus-beside-offload-framework` | `frameworks/base` |
+| `bluetooth-send-opus-beside-offload-stack` | `system/bt` |
+| `bluetooth-shorter-audio-queue` | `hardware/interfaces` |
+| `bluetooth-with-opus-app` | `packages/apps/Bluetooth` |
+| `bluetooth-with-opus-framework` | `frameworks/base` |
+| `bluetooth-with-opus-settings` | `packages/apps/Settings` |
 | `classic-power-menu-framework` | `frameworks/base` |
 | `classic-power-menu-lineage-sdk` | `lineage-sdk` |
 | `classic-power-menu-lineageparts` | `packages/apps/LineageParts` |
@@ -71,8 +88,11 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `fix-self-assign-in-libnetdbpf` | `system/netd` |
 | `fix-setLocked-signature` | `system/libhidl` |
 | `fix-veritykeyid-with-openssl3` | `build/make` |
+| `fm2-dark-mode` | `vendor/qcom/opensource/fm-commonsys` |
 | `fm2-fix-crash-when-turned-off` | `vendor/qcom/opensource/fm-commonsys` |
+| `fm2-play-through-effects` | `vendor/qcom/opensource/fm-commonsys` |
 | `fm2-station-info-messages` | `vendor/qcom/opensource/fm-commonsys` |
+| `fm2-use-measured-signal` | `vendor/qcom/opensource/fm-commonsys` |
 | `full-username-in-build-number` | `build/make` |
 | `global-unknown-sources-framework` | `frameworks/base` |
 | `global-unknown-sources-settings` | `packages/apps/Settings` |
@@ -106,6 +126,7 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `hardening-review-new-apps-permissioncontroller` | `packages/apps/PermissionController` |
 | `hardening-review-new-apps-settings` | `packages/apps/Settings` |
 | `iptables-wait-for-xtables-lock-by-default` | `external/iptables` |
+| `keep-session-effects-when-output-closes` | `frameworks/av` |
 | `lineageparts-seekbar-step-buttons` | `packages/apps/LineageParts` |
 | `livedisplay-sdm-reconnect-until-ready` | `hardware/lineage/livedisplay` |
 | `livedisplay-sdm-saturation-threshold` | `hardware/lineage/livedisplay` |
@@ -119,6 +140,7 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `more-battery-light-colors-lineage-sdk` | `lineage-sdk` |
 | `more-battery-light-colors-lineageparts` | `packages/apps/LineageParts` |
 | `more-battery-light-full-when-not-charging` | `lineage-sdk` |
+| `more-battery-light-red-rule` | `lineage-sdk` |
 | `netd-fall-back-to-iptables-without-bpf` | `system/netd` |
 | `network-switch-timeout-30s` | `frameworks/base` |
 | `networkstack-non-google-connectivity-check` | `packages/modules/NetworkStack` |
@@ -127,6 +149,7 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `nfc-sleep-cards-for-cxd224x` | `packages/apps/Nfc` |
 | `ntp-ask-router-first-then-pool` | `frameworks/base` |
 | `power-menu-emergency-and-lockdown-lineageparts` | `packages/apps/LineageParts` |
+| `receive-music-follow-equaliser` | `packages/apps/Bluetooth` |
 | `recovery-always-adb-and-ask` | `bootable/recovery` |
 | `recovery-device-usb-ids` | `bootable/recovery` |
 | `recovery-lineage16-style-menus` | `bootable/recovery` |
@@ -232,8 +255,10 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 
 | Patch | Repo |
 |---|---|
+| `audiofx-android-4x-switches` | `packages/apps/AudioFX` |
 | `bar-colors-framework` | `frameworks/base` |
 | `bar-colors-settings` | `packages/apps/Settings` |
+| `battery-current-from-battery` | `system/core` |
 | `classic-power-menu-rr-reboot` | `frameworks/base` |
 | `classic-power-menu-rr-settings` | `packages/apps/Settings` |
 | `classic-power-menu-rr-switches` | `frameworks/base` |
@@ -263,6 +288,7 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `qs-system-info-sepolicy-yoshino-common` | `device/sony/yoshino-common` |
 | `recents-style-framework` | `frameworks/base` |
 | `recents-style-settings` | `packages/apps/Settings` |
+| `remove-face-unlock` | `vendor/rr` |
 | `remove-updater` | `vendor/rr` |
 | `security-fixes-bluetooth` | `system/bt` |
 | `security-fixes-bluetooth-qti` | `vendor/qcom/opensource/commonsys/system/bt` |
@@ -329,6 +355,7 @@ is added to only one of the ROMs.
 | `edo-resend-screen-brightness-at-boot` | `frameworks/base` |
 | `sdm845-display-fix-newer-clang-compile-error` | `hardware/qcom-caf/sdm845/display` |
 | `sdm845-display-signal-default-mode` | `hardware/qcom-caf/sdm845/display` |
+| `sm8250-audio-no-bluetooth-scrambling` | `hardware/qcom-caf/sm8250/audio` |
 | `sm8250-display-colormetadata-size-for-sony-blobs` | `hardware/qcom-caf/sm8250/display` |
 | `sm8250-display-fix-newer-clang-compile-error` | `hardware/qcom-caf/sm8250/display` |
 | `sony-modemconfig-fall-back-to-generic-ims` | `hardware/sony/SonyOpenTelephony` |

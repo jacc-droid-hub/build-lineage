@@ -1,0 +1,82 @@
+# PWD: packages/apps/Bluetooth
+# Bluetooth: Let the phone receive music
+#
+# With persist.vendor.service.bt.a2dp.sink set, start A2dpSinkService instead of A2dpService: the
+# phone then works as a Bluetooth speaker for other phones. Same property as Qualcomm's Bluetooth
+# app. Off by default; the switch is in Settings.
+
+diff --git a/res/values/config.xml b/res/values/config.xml
+index 711993e..ff003af 100644
+--- a/res/values/config.xml
++++ b/res/values/config.xml
+@@ -14,7 +14,8 @@
+ -->
+ <resources>
+     <bool name="profile_supported_a2dp">true</bool>
+-    <bool name="profile_supported_a2dp_sink">false</bool>
++    <!-- Only started when persist.vendor.service.bt.a2dp.sink is true, see Config.java -->
++    <bool name="profile_supported_a2dp_sink">true</bool>
+     <bool name="profile_supported_hs_hfp">true</bool>
+     <bool name="profile_supported_hfpclient">false</bool>
+     <bool name="profile_supported_hid_host">true</bool>
+@@ -70,7 +71,7 @@
+     <!-- For A2DP sink ducking volume feature. -->
+     <integer name="a2dp_sink_duck_percent">25</integer>
+     <!-- If true, device requests audio focus and start avrcp updates on source start or play -->
+-    <bool name="a2dp_sink_automatically_request_audio_focus">false</bool>
++    <bool name="a2dp_sink_automatically_request_audio_focus">true</bool>
+ 
+     <!-- For enabling the hfp client connection service -->
+     <bool name="hfp_client_connection_service_enabled">false</bool>
+diff --git a/src/com/android/bluetooth/avrcp/AvrcpTargetService.java b/src/com/android/bluetooth/avrcp/AvrcpTargetService.java
+index 91d577c..4923556 100644
+--- a/src/com/android/bluetooth/avrcp/AvrcpTargetService.java
++++ b/src/com/android/bluetooth/avrcp/AvrcpTargetService.java
+@@ -367,7 +367,12 @@ public class AvrcpTargetService extends ProfileService {
+         if (device == null) {
+             Log.wtfStack(TAG, "setActiveDevice: could not find device " + device);
+         }
+-        A2dpService.getA2dpService().setActiveDevice(device);
++        A2dpService a2dpService = A2dpService.getA2dpService();
++        if (a2dpService == null) {  // this phone receives music, see btservice/Config.java
++            Log.w(TAG, "setActiveDevice: no A2dpService");
++            return;
++        }
++        a2dpService.setActiveDevice(device);
+     }
+ 
+     /**
+diff --git a/src/com/android/bluetooth/btservice/Config.java b/src/com/android/bluetooth/btservice/Config.java
+index 2b1f46c..2ef576b 100644
+--- a/src/com/android/bluetooth/btservice/Config.java
++++ b/src/com/android/bluetooth/btservice/Config.java
+@@ -20,6 +20,7 @@ import android.bluetooth.BluetoothProfile;
+ import android.content.ContentResolver;
+ import android.content.Context;
+ import android.content.res.Resources;
++import android.os.SystemProperties;
+ import android.provider.Settings;
+ import android.util.FeatureFlagUtils;
+ import android.util.Log;
+@@ -113,6 +114,8 @@ public class Config {
+             return;
+         }
+ 
++        final boolean isA2dpSink = resources.getBoolean(R.bool.profile_supported_a2dp_sink)
++                && SystemProperties.getBoolean("persist.vendor.service.bt.a2dp.sink", false);
+         ArrayList<Class> profiles = new ArrayList<>(PROFILE_SERVICES_AND_FLAGS.length);
+         for (ProfileConfig config : PROFILE_SERVICES_AND_FLAGS) {
+             boolean supported = resources.getBoolean(config.mSupported);
+@@ -123,6 +126,12 @@ public class Config {
+                 supported = true;
+             }
+ 
++            // Either send music (the default) or receive it: the stack can't do both at once
++            if ((config.mClass == A2dpSinkService.class && !isA2dpSink)
++                    || (config.mClass == A2dpService.class && isA2dpSink)) {
++                supported = false;
++            }
++
+             if (supported && !isProfileDisabled(ctx, config.mMask)) {
+                 Log.v(TAG, "Adding " + config.mClass.getSimpleName());
+                 profiles.add(config.mClass);

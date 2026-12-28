@@ -1,0 +1,55 @@
+# PWD: vendor/qcom/opensource/fm-commonsys
+# FM2: Use the signal quality the chip measured
+#
+# Newer chips (Cherokee) send the signal quality as an event. getSINR() returned a value that was
+# never set instead, which counted as a perfect signal, so a weak station was said to send no info.
+
+diff --git a/fmapp2/src/com/caf/fmradio/FMRadioService.java b/fmapp2/src/com/caf/fmradio/FMRadioService.java
+index f574294..b00192e 100644
+--- a/fmapp2/src/com/caf/fmradio/FMRadioService.java
++++ b/fmapp2/src/com/caf/fmradio/FMRadioService.java
+@@ -2510,6 +2510,9 @@ public class FMRadioService extends Service
+        return status;
+    }
+ 
++   /* The value in the last station parameter event, -1 if there was none */
++   private volatile int mStationParam = -1;
++
+    private boolean waitForFWEvent() {
+        boolean status = false;
+ 
+@@ -3858,6 +3861,7 @@ public class FMRadioService extends Service
+ 
+       public void FmRxGetStationParam(int val, int status)
+       {
++          mStationParam = (status == 0) ? val : -1;
+           if (mCallbacks != null) {
+               try {
+                   mCallbacks.getStationParamCb(val, status);
+@@ -4133,9 +4137,11 @@ public class FMRadioService extends Service
+    public int getSINR() {
+       if (mReceiver != null) {
+           mEventReceived = false;
+-          int sinr = mReceiver.getSINR();;
++          mStationParam = -1;
++          int sinr = mReceiver.getSINR();
+           waitForFWEvent();
+-          return sinr;
++          /* These chips answer with an event, what the call itself returns is no value */
++          return mReceiver.isCherokeeChip() ? mStationParam : sinr;
+       } else
+           return Integer.MAX_VALUE;
+    }
+diff --git a/jni/android_hardware_fm.cpp b/jni/android_hardware_fm.cpp
+index 93459fc..4959ac5 100644
+--- a/jni/android_hardware_fm.cpp
++++ b/jni/android_hardware_fm.cpp
+@@ -805,7 +805,7 @@ static jint android_hardware_fmradio_FmReceiverJNI_getControlNative
+     (JNIEnv * env __unused, jobject thiz __unused, jint fd __unused, jint id)
+ {
+     int err;
+-    long val;
++    long val = 0;
+ 
+     ALOGE("id(%x)\n", id);
+     if (is_soc_cherokee())

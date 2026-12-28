@@ -1,0 +1,75 @@
+# PWD: frameworks/base
+# Bluetooth: Know Opus
+#
+# Name, number and list entries for the Opus codec. Belongs to bluetooth-receive-music-with-aptx-opus.
+
+diff --git a/core/java/android/bluetooth/BluetoothCodecConfig.java b/core/java/android/bluetooth/BluetoothCodecConfig.java
+index e411200..5e2ba3d 100644
+--- a/core/java/android/bluetooth/BluetoothCodecConfig.java
++++ b/core/java/android/bluetooth/BluetoothCodecConfig.java
+@@ -48,7 +48,9 @@ public final class BluetoothCodecConfig implements Parcelable {
+     @UnsupportedAppUsage
+     public static final int SOURCE_CODEC_TYPE_APTX_TWSP = 6;
+     @UnsupportedAppUsage
+-    public static final int SOURCE_CODEC_TYPE_MAX = 7;
++    public static final int SOURCE_CODEC_TYPE_OPUS = 7;
++    @UnsupportedAppUsage
++    public static final int SOURCE_CODEC_TYPE_MAX = 8;
+     /* CELT is not an A2DP Codec and only used to fetch encoder
+     ** format for BA usecase, moving out of a2dp codec value list
+     */
+@@ -316,6 +318,8 @@ public final class BluetoothCodecConfig implements Parcelable {
+                 return "aptX Adaptive";
+             case SOURCE_CODEC_TYPE_APTX_TWSP:
+                 return "aptX TWS+";
++            case SOURCE_CODEC_TYPE_OPUS:
++                return "Opus";
+             case SOURCE_CODEC_TYPE_INVALID:
+                 return "INVALID CODEC";
+             default:
+diff --git a/packages/SettingsLib/res/values/arrays.xml b/packages/SettingsLib/res/values/arrays.xml
+index 8cb665d..3d1f18d 100644
+--- a/packages/SettingsLib/res/values/arrays.xml
++++ b/packages/SettingsLib/res/values/arrays.xml
+@@ -156,6 +156,7 @@
+         <item>6</item>
+         <item>7</item>
+         <item>8</item>
++        <item>9</item>
+     </string-array>
+ 
+     <!-- Summaries for Bluetooth Audio Codec selection preference. [CHAR LIMIT=50]-->
+diff --git a/packages/SettingsLib/res/values/cm_arrays.xml b/packages/SettingsLib/res/values/cm_arrays.xml
+index a27e41c..aee7839 100644
+--- a/packages/SettingsLib/res/values/cm_arrays.xml
++++ b/packages/SettingsLib/res/values/cm_arrays.xml
+@@ -28,6 +28,7 @@
+         <item>LDAC</item>
+         <item><xliff:g id="qualcomm">Qualcomm®</xliff:g> <xliff:g id="aptx_adaptive">aptX™ Adaptive</xliff:g> audio</item>
+         <item><xliff:g id="qualcomm">Qualcomm®</xliff:g> <xliff:g id="aptx_twsp">aptX™ TWS+</xliff:g> audio</item>
++        <item>Opus</item>
+         <item>Enable Optional Codecs</item>
+         <item>Disable Optional Codecs</item>
+     </string-array>
+@@ -42,6 +43,7 @@
+         <item>LDAC</item>
+         <item><xliff:g id="qualcomm">Qualcomm®</xliff:g> <xliff:g id="aptx_adaptive">aptX™ Adaptive</xliff:g> audio</item>
+         <item><xliff:g id="qualcomm">Qualcomm®</xliff:g> <xliff:g id="aptx_twsp">aptX™ TWS+</xliff:g> audio</item>
++        <item>Opus</item>
+         <item>Enable Optional Codecs</item>
+         <item>Disable Optional Codecs</item>
+     </string-array>
+diff --git a/packages/SettingsLib/src/com/android/settingslib/bluetooth/A2dpProfile.java b/packages/SettingsLib/src/com/android/settingslib/bluetooth/A2dpProfile.java
+index 0d64c2b..f2154ce 100644
+--- a/packages/SettingsLib/src/com/android/settingslib/bluetooth/A2dpProfile.java
++++ b/packages/SettingsLib/src/com/android/settingslib/bluetooth/A2dpProfile.java
+@@ -314,6 +314,9 @@ public class A2dpProfile implements LocalBluetoothProfile {
+            case BluetoothCodecConfig.SOURCE_CODEC_TYPE_APTX_TWSP:
+                index = 7;
+                break;
++           case BluetoothCodecConfig.SOURCE_CODEC_TYPE_OPUS:
++               index = 8;
++               break;
+            }
+ 
+         if (index < 0) {

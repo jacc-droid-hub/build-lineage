@@ -1,0 +1,31 @@
+# PWD: frameworks/base
+# AudioService: Tell the audio policy about Opus over Bluetooth
+#
+# Without a format of its own, Opus goes to the output for codecs encoded in hardware.
+# Belongs to bluetooth-send-opus-beside-offload-stack.
+
+diff --git a/media/java/android/media/AudioSystem.java b/media/java/android/media/AudioSystem.java
+index 8edc1ad7a7a..e355a96cb69 100644
+--- a/media/java/android/media/AudioSystem.java
++++ b/media/java/android/media/AudioSystem.java
+@@ -154,6 +154,7 @@ public class AudioSystem
+     public static final int AUDIO_FORMAT_CELT           = 0x26000000;
+     public static final int AUDIO_FORMAT_APTX_ADAPTIVE  = 0x27000000;
+     public static final int AUDIO_FORMAT_APTX_TWSP      = 0x2A000000;
++    public static final int AUDIO_FORMAT_OPUS           = 0x08000000;
+ 
+     /**
+      * Convert audio format enum values to Bluetooth codec values
+diff --git a/services/core/java/com/android/server/audio/BtHelper.java b/services/core/java/com/android/server/audio/BtHelper.java
+index 3fd43a4b030..9237bc643d8 100644
+--- a/services/core/java/com/android/server/audio/BtHelper.java
++++ b/services/core/java/com/android/server/audio/BtHelper.java
+@@ -1031,6 +1031,8 @@ public class BtHelper {
+                 return AudioSystem.AUDIO_FORMAT_APTX_ADAPTIVE;
+             case BluetoothCodecConfig.SOURCE_CODEC_TYPE_APTX_TWSP:
+                 return AudioSystem.AUDIO_FORMAT_APTX_TWSP;
++            case BluetoothCodecConfig.SOURCE_CODEC_TYPE_OPUS:
++                return AudioSystem.AUDIO_FORMAT_OPUS;
+             default:
+                 return AudioSystem.AUDIO_FORMAT_DEFAULT;
+         }

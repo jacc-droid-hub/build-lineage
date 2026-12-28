@@ -1,0 +1,52 @@
+# PWD: lineage-sdk
+#
+# Blink red only while losing charge more than 5% below the charge limit, or below 95% without one,
+# and stop at once when charging again: battery updates can be a minute apart.
+# Apply after more-battery-light-full-when-not-charging.
+diff --git a/sdk/src/java/org/lineageos/internal/notification/LineageBatteryLights.java b/sdk/src/java/org/lineageos/internal/notification/LineageBatteryLights.java
+--- a/sdk/src/java/org/lineageos/internal/notification/LineageBatteryLights.java
++++ b/sdk/src/java/org/lineageos/internal/notification/LineageBatteryLights.java
+@@ -81,6 +81,8 @@
+     private static final int DRAIN_MIN_MA = 30;
+     private static final int DRAIN_END_MA = 10;
+     private static final long DRAIN_SETTLE_MS = 10 * 1000;
++    // Only warn about it this far below the charge limit, or below 100% without one
++    private static final int DRAIN_WARN_BELOW_LIMIT = 5;
+     private boolean mDraining;
+     private long mDrainChangeTime;
+ 
+@@ -153,6 +155,10 @@
+         final boolean draining = currentMa <= (mDraining ? -DRAIN_END_MA : -DRAIN_MIN_MA);
+         if (draining == mDraining) {
+             mDrainChangeTime = 0;
++        } else if (currentMa >= DRAIN_MIN_MA) {
++            // Clearly charging again. Updates can be a minute apart, don't wait for another one
++            mDraining = false;
++            mDrainChangeTime = 0;
+         } else {
+             final long now = SystemClock.elapsedRealtime();
+             if (mDrainChangeTime == 0) {
+@@ -166,6 +172,14 @@
+     }
+ 
+     /**
++     * Losing a bit of charge while nearly full or around the charge limit is nothing to warn about
++     */
++    private static boolean isDrainWorthWarning(int level) {
++        final int limit = SystemProperties.getInt(CHARGE_LIMIT_PROP, 0);
++        return level < (limit > 0 ? limit : 100) - DRAIN_WARN_BELOW_LIMIT;
++    }
++
++    /**
+      * Not charging because of the charge limit, not because of heat or cold
+      */
+     private static boolean isAtChargeLimit(int level, int health) {
+@@ -264,7 +278,7 @@
+         }
+         ledValues.setBrightness(brightness);
+ 
+-        if (mMultiColorBatteryLed && draining) {
++        if (mMultiColorBatteryLed && draining && isDrainWorthWarning(level)) {
+             // Plugged in, but the battery is discharging.
+             ledValues.setColor(mBatteryDischargingARGB);
+             ledValues.setPulsed(WARNING_ON_MS, WARNING_OFF_MS);

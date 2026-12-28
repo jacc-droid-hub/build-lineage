@@ -9,6 +9,125 @@
 #   10% larger than KitKat's so it matches the other packs' size.
 # The navbar style is picked by rr/styles-android-4x-framework; built by rr/styles-android-4x-vendor.
 
+diff --git a/themes/HoloOledSystemOverlay/Android.mk b/themes/HoloOledSystemOverlay/Android.mk
+new file mode 100644
+index 0000000..c1b7f04
+--- /dev/null
++++ b/themes/HoloOledSystemOverlay/Android.mk
+@@ -0,0 +1,15 @@
++LOCAL_PATH:= $(call my-dir)
++include $(CLEAR_VARS)
++
++LOCAL_RRO_THEME := HoloOledSystem
++
++LOCAL_PRODUCT_MODULE := true
++
++LOCAL_SRC_FILES := $(call all-subdir-java-files)
++
++LOCAL_RESOURCE_DIR := $(LOCAL_PATH)/res
++
++LOCAL_PACKAGE_NAME := HoloOledSystemOverlay
++LOCAL_SDK_VERSION := current
++
++include $(BUILD_RRO_PACKAGE)
+diff --git a/themes/HoloOledSystemOverlay/AndroidManifest.xml b/themes/HoloOledSystemOverlay/AndroidManifest.xml
+new file mode 100644
+index 0000000..0e5ef36
+--- /dev/null
++++ b/themes/HoloOledSystemOverlay/AndroidManifest.xml
+@@ -0,0 +1,8 @@
++<manifest xmlns:android="http://schemas.android.com/apk/res/android"
++          package="com.android.theme.holooled.system"
++          android:versionCode="1"
++          android:versionName="1.0">
++    <overlay android:targetPackage="android" android:category="android.theme.customization.accent_color" android:priority="1"/>
++
++    <application android:label="HoloOledSystem" android:hasCode="false"/>
++</manifest>
+diff --git a/themes/HoloOledSystemOverlay/res/values-night/colors.xml b/themes/HoloOledSystemOverlay/res/values-night/colors.xml
+new file mode 100644
+index 0000000..d60a1be
+--- /dev/null
++++ b/themes/HoloOledSystemOverlay/res/values-night/colors.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- The Holo gradient style with black dialogs, power menu and notification panel. Window
++     backgrounds are left alone: DecorView draws the gradient over those -->
++<resources>
++    <color name="background_floating_device_default_dark">#ff000000</color>
++    <color name="background_floating_material_dark">#ff000000</color>
++    <color name="notification_material_background_color">#ff000000</color>
++</resources>
+diff --git a/themes/HoloOledSystemOverlay/res/values-night/values.xml b/themes/HoloOledSystemOverlay/res/values-night/values.xml
+new file mode 100644
+index 0000000..657d67b
+--- /dev/null
++++ b/themes/HoloOledSystemOverlay/res/values-night/values.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <style name="Theme.DeviceDefault.QuickSettings" parent="android:Theme.DeviceDefault">
++        <!-- QS panel background, as the notifications -->
++        <item name="android:colorBackgroundFloating">#ff000000</item>
++        <!-- volume background -->
++        <item name="android:panelColorBackground">#ff000000</item>
++    </style>
++</resources>
+diff --git a/themes/HoloOledSystemUIOverlay/Android.mk b/themes/HoloOledSystemUIOverlay/Android.mk
+new file mode 100644
+index 0000000..b77b1bf
+--- /dev/null
++++ b/themes/HoloOledSystemUIOverlay/Android.mk
+@@ -0,0 +1,17 @@
++LOCAL_PATH:= $(call my-dir)
++include $(CLEAR_VARS)
++
++LOCAL_RRO_THEME := HoloOledSystemUI
++
++LOCAL_PRODUCT_MODULE := true
++
++LOCAL_SRC_FILES := $(call all-subdir-java-files)
++
++LOCAL_RESOURCE_DIR := $(LOCAL_PATH)/res
++
++LOCAL_PACKAGE_NAME := HoloOledSystemUIOverlay
++LOCAL_SDK_VERSION := current
++
++include $(BUILD_RRO_PACKAGE)
++
++
+diff --git a/themes/HoloOledSystemUIOverlay/AndroidManifest.xml b/themes/HoloOledSystemUIOverlay/AndroidManifest.xml
+new file mode 100644
+index 0000000..879dc2e
+--- /dev/null
++++ b/themes/HoloOledSystemUIOverlay/AndroidManifest.xml
+@@ -0,0 +1,8 @@
++<manifest xmlns:android="http://schemas.android.com/apk/res/android"
++          package="com.android.theme.holooled.systemui"
++          android:versionCode="1"
++          android:versionName="1.0">
++    <overlay android:targetPackage="com.android.systemui" android:category="android.theme.customization.accent_color" android:priority="1"/>
++
++    <application android:label="HoloOledSystemUI" android:hasCode="false"/>
++</manifest>
+diff --git a/themes/HoloOledSystemUIOverlay/res/values-night/colors.xml b/themes/HoloOledSystemUIOverlay/res/values-night/colors.xml
+new file mode 100644
+index 0000000..65ab233
+--- /dev/null
++++ b/themes/HoloOledSystemUIOverlay/res/values-night/colors.xml
+@@ -0,0 +1,12 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- The Holo gradient style with black dialogs, power menu and notification panel. Window
++     backgrounds are left alone: DecorView draws the gradient over those -->
++<resources>
++    <color name="notification_material_background_color">#ff000000</color>
++    <color name="notification_legacy_background_color">#ff000000</color>
++    <color name="notification_material_background_dimmed_color">#ff000000</color>
++    <color name="qs_customize_background">#ff000000</color>
++    <color name="qs_customize_decoration">#ff000000</color>
++    <color name="global_actions_grid_background">#ff000000</color>
++    <color name="volume_background_tint">#ff000000</color>
++</resources>
 diff --git a/themes/HoloSystemOverlay/Android.mk b/themes/HoloSystemOverlay/Android.mk
 new file mode 100644
 index 0000000..0bb0e4d

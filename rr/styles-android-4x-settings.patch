@@ -1,13 +1,13 @@
 # PWD: packages/apps/Settings
 #
 # Settings half of rr/styles-android-4x-framework: "Android 4.x" navbar style and the
-# "Android 4.x (Holo gradient)" system theme; the Settings home list goes transparent under that
-# theme so the gradient shows. Also fixes the system theme summary, which used the value as an
+# "Android 4.x (Holo gradient)" and "(Holo OLED)" system themes; the Settings home list goes transparent under those
+# themes so the gradient shows. Also fixes the system theme summary, which used the value as an
 # index (values 8/9 are swapped). The KitKat status bar icons are picked under Statusbar icon
 # shape (an icon pack, rr/styles-android-4x-overlays).
 
 diff --git a/res/values/rr_arrays.xml b/res/values/rr_arrays.xml
-index aaf8836c17..aceb685761 100644
+index aaf8836..463f3b6 100644
 --- a/res/values/rr_arrays.xml
 +++ b/res/values/rr_arrays.xml
 @@ -193,6 +193,7 @@
@@ -58,37 +58,40 @@ index aaf8836c17..aceb685761 100644
      </string-array>
  
      <string-array name="rr_config_style_entries" translatable="false">
-@@ -2910,6 +2916,7 @@
+@@ -2910,6 +2916,8 @@
          <item>@string/theme_type_rr_clear</item>
          <item>@string/theme_type_rr_clear2</item>
          <item>@string/theme_type_charcoal_black</item>
 +        <item>@string/theme_type_holo_gradient</item>
++        <item>@string/theme_type_holo_oled</item>
      </string-array>
  
      <string-array name="theme_type_values">
-@@ -2923,6 +2930,7 @@
+@@ -2923,6 +2931,8 @@
          <item>7</item>
          <item>9</item>
          <item>8</item>
 +        <item>10</item>
++        <item>11</item>
      </string-array>
  
      <!-- QS header styles -->
 diff --git a/res/values/rr_retro_style_strings.xml b/res/values/rr_retro_style_strings.xml
 new file mode 100644
-index 0000000000..bf48fa6e23
+index 0000000..d54b2fd
 --- /dev/null
 +++ b/res/values/rr_retro_style_strings.xml
-@@ -0,0 +1,7 @@
+@@ -0,0 +1,8 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <!-- Android 4.x styles: the Holo gradient theme (the KitKat status bar icons are an icon
 +         pack under Statusbar icon shape) -->
 +    <string name="theme_type_holo_gradient">Android 4.x (Holo gradient)</string>
++    <string name="theme_type_holo_oled">Android 4.x (Holo OLED)</string>
 +
 +</resources>
 diff --git a/res/values/rr_strings.xml b/res/values/rr_strings.xml
-index 5de1e561ba..464c61314c 100644
+index 5de1e56..464c613 100644
 --- a/res/values/rr_strings.xml
 +++ b/res/values/rr_strings.xml
 @@ -1026,6 +1026,7 @@
@@ -108,15 +111,17 @@ index 5de1e561ba..464c61314c 100644
      <!-- Clipboard toast info -->
      <string name="clipboard_toast_info_title">Clipboard access alerts</string>
 diff --git a/src/com/android/settings/homepage/SettingsHomepageActivity.java b/src/com/android/settings/homepage/SettingsHomepageActivity.java
-index 2dc51991ef..e5c93e6b19 100644
+index 2dc5199..643761e 100644
 --- a/src/com/android/settings/homepage/SettingsHomepageActivity.java
 +++ b/src/com/android/settings/homepage/SettingsHomepageActivity.java
-@@ -131,6 +131,13 @@ public class SettingsHomepageActivity extends FragmentActivity {
+@@ -131,6 +131,15 @@ public class SettingsHomepageActivity extends FragmentActivity {
          showFragment(new TopLevelSettings(), R.id.main_content);
          ((FrameLayout) findViewById(R.id.main_content))
                  .getLayoutTransition().enableTransitionType(LayoutTransition.CHANGING);
-+        // Android 4.x (Holo gradient) system theme: let the window's gradient show through
-+        if (Settings.System.getInt(getContentResolver(), Settings.System.SYSTEM_THEME, 0) == 10
++        // Android 4.x (Holo) system themes: let the window's gradient show through
++        final int systemTheme = Settings.System.getInt(getContentResolver(),
++                Settings.System.SYSTEM_THEME, 0);
++        if ((systemTheme == 10 || systemTheme == 11)
 +                && (getResources().getConfiguration().uiMode
 +                        & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
 +                        == android.content.res.Configuration.UI_MODE_NIGHT_YES) {
@@ -126,7 +131,7 @@ index 2dc51991ef..e5c93e6b19 100644
          SettingsObserver observer = new SettingsObserver(new Handler(Looper.getMainLooper()));
          observer.observe();
 diff --git a/src/com/android/settings/rr/ThemeSettings.java b/src/com/android/settings/rr/ThemeSettings.java
-index 7b88c889e5..3c0a079833 100644
+index 7b88c88..3c0a079 100644
 --- a/src/com/android/settings/rr/ThemeSettings.java
 +++ b/src/com/android/settings/rr/ThemeSettings.java
 @@ -314,7 +314,8 @@ public class ThemeSettings extends DashboardFragment implements
@@ -140,7 +145,7 @@ index 7b88c889e5..3c0a079833 100644
          } else if (preference == mQsTileStyle) {
               int qsTileStyleValue = Integer.valueOf((String) newValue);
 diff --git a/src/com/android/settings/widget/SwitchBar.java b/src/com/android/settings/widget/SwitchBar.java
-index f8743d1fa4..7407e4afbe 100644
+index f8743d1..7407e4a 100644
 --- a/src/com/android/settings/widget/SwitchBar.java
 +++ b/src/com/android/settings/widget/SwitchBar.java
 @@ -24,6 +24,7 @@ import android.content.res.TypedArray;

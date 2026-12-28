@@ -6,20 +6,23 @@
 # - system theme 10 "Android 4.x (Holo gradient)": stock dark colours, and in dark mode a system
 #   app's solid dark window background becomes background_holo_dark's gradient, dithered as on
 #   4.x (DecorView)
+# - system theme 11 "Android 4.x (Holo OLED)": the same gradient, but black instead of Holo's grey
+#   for dialogs, the power menu and the notification panel
 # The KitKat status bar icons are an icon pack under Resurrection themes > Statusbar icon shape
 # (rr/styles-android-4x-overlays). Product packages: rr/styles-android-4x-vendor,
 # Settings: rr/styles-android-4x-settings.
 
 diff --git a/core/java/com/android/internal/policy/DecorView.java b/core/java/com/android/internal/policy/DecorView.java
-index 54aa8debba0..762b4049a0b 100644
+index 54aa8de..f503dea 100644
 --- a/core/java/com/android/internal/policy/DecorView.java
 +++ b/core/java/com/android/internal/policy/DecorView.java
-@@ -962,8 +962,46 @@ public class DecorView extends FrameLayout implements RootViewSurfaceTaker, Wind
+@@ -962,8 +962,48 @@ public class DecorView extends FrameLayout implements RootViewSurfaceTaker, Wind
          drawableChanged();
      }
  
-+    /** RR system theme value for the Android 4.x (Holo) gradient background. */
++    /** RR system theme values for the Android 4.x (Holo) gradient background. */
 +    private static final int SYSTEM_THEME_HOLO_GRADIENT = 10;
++    private static final int SYSTEM_THEME_HOLO_OLED = 11;
 +
 +    /**
 +     * With the Holo gradient system theme in dark mode, a system app's solid dark window
@@ -44,9 +47,10 @@ index 54aa8debba0..762b4049a0b 100644
 +            return drawable;
 +        }
 +        try {
-+            if (android.provider.Settings.System.getIntForUser(context.getContentResolver(),
-+                    android.provider.Settings.System.SYSTEM_THEME, 0,
-+                    android.os.UserHandle.USER_CURRENT) != SYSTEM_THEME_HOLO_GRADIENT) {
++            final int theme = android.provider.Settings.System.getIntForUser(
++                    context.getContentResolver(), android.provider.Settings.System.SYSTEM_THEME, 0,
++                    android.os.UserHandle.USER_CURRENT);
++            if (theme != SYSTEM_THEME_HOLO_GRADIENT && theme != SYSTEM_THEME_HOLO_OLED) {
 +                return drawable;
 +            }
 +        } catch (RuntimeException e) { // e.g. no settings provider yet
@@ -62,7 +66,7 @@ index 54aa8debba0..762b4049a0b 100644
              updateBackgroundDrawable();
              if (drawable != null) {
 diff --git a/core/java/com/android/internal/statusbar/ThemeAccentUtils.java b/core/java/com/android/internal/statusbar/ThemeAccentUtils.java
-index 1835aff9ec5..d0a4f83ef07 100644
+index 1835aff..aa92bb8 100644
 --- a/core/java/com/android/internal/statusbar/ThemeAccentUtils.java
 +++ b/core/java/com/android/internal/statusbar/ThemeAccentUtils.java
 @@ -160,6 +160,7 @@ public class ThemeAccentUtils {
@@ -73,7 +77,7 @@ index 1835aff9ec5..d0a4f83ef07 100644
      };
  
      public static final String[] SOLARIZED_DARK = {
-@@ -177,6 +178,11 @@ public class ThemeAccentUtils {
+@@ -177,6 +178,16 @@ public class ThemeAccentUtils {
              "com.android.theme.chocox.systemui",
      };
  
@@ -82,10 +86,15 @@ index 1835aff9ec5..d0a4f83ef07 100644
 +            "com.android.theme.holo.systemui",
 +    };
 +
++    public static final String[] HOLO_OLED = {
++            "com.android.theme.holooled.system",
++            "com.android.theme.holooled.systemui",
++    };
++
      public static final String[] PITCH_BLACK = {
              "com.android.theme.pitchblack.system",
              "com.android.theme.pitchblack.systemui",
-@@ -263,6 +269,7 @@ public class ThemeAccentUtils {
+@@ -263,6 +274,7 @@ public class ThemeAccentUtils {
          "com.android.system.navbar.oneplus", //2
          "com.android.system.navbar.oneui", //3
          "com.android.system.navbar.tecno", //4
@@ -95,7 +104,7 @@ index 1835aff9ec5..d0a4f83ef07 100644
      // Clock size
 diff --git a/core/java/com/android/internal/util/rr/DitheredGradientDrawable.java b/core/java/com/android/internal/util/rr/DitheredGradientDrawable.java
 new file mode 100644
-index 00000000000..6038b5ae6e4
+index 0000000..6038b5a
 --- /dev/null
 +++ b/core/java/com/android/internal/util/rr/DitheredGradientDrawable.java
 @@ -0,0 +1,126 @@
@@ -226,10 +235,10 @@ index 00000000000..6038b5ae6e4
 +    }
 +}
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBar.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBar.java
-index 3f661fca48b..0ceceed3dac 100644
+index 3f661fc..da86da0 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBar.java
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBar.java
-@@ -6254,7 +6254,14 @@ public class StatusBar extends SystemUI implements DemoMode,
+@@ -6254,7 +6254,21 @@ public class StatusBar extends SystemUI implements DemoMode,
  
  
      public void switchThemes(int theme) {
@@ -239,7 +248,14 @@ index 3f661fca48b..0ceceed3dac 100644
 +        } else {
 +            RRUtils.disableSystemTheme(mOverlayManager, UserHandle.USER_CURRENT, ThemeAccentUtils.HOLO);
 +        }
++        // The same with black dialogs and panels
++        if (theme == 11) {
++            RRUtils.enableSystemTheme(mOverlayManager, UserHandle.USER_CURRENT, ThemeAccentUtils.HOLO_OLED);
++        } else {
++            RRUtils.disableSystemTheme(mOverlayManager, UserHandle.USER_CURRENT, ThemeAccentUtils.HOLO_OLED);
++        }
          switch (theme) {
++            case 11:
 +            case 10:
              case 0:
                  RRUtils.disableSystemTheme(mOverlayManager, UserHandle.USER_CURRENT, ThemeAccentUtils.SOLARIZED_DARK);

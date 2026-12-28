@@ -1,0 +1,115 @@
+# PWD: vendor/qcom/opensource/fm-commonsys
+# FM2: Follow the system's dark mode
+#
+# Black background and the system's accent colour instead of green when dark mode is on. The
+# background is drawn by the window only, so that a theme can replace it.
+
+diff --git a/fmapp2/res/drawable/ic_btn_earphone_diable.xml b/fmapp2/res/drawable/ic_btn_earphone_diable.xml
+index 87a957b..29bfba5 100644
+--- a/fmapp2/res/drawable/ic_btn_earphone_diable.xml
++++ b/fmapp2/res/drawable/ic_btn_earphone_diable.xml
+@@ -11,7 +11,7 @@
+             android:strokeAlpha=".1"
+             android:pathData="M0 0h24v24h-24z" />
+         <path
+-            android:fillColor="#003a33"
++            android:fillColor="@color/button_disabled"
+             android:pathData="M12 1c-4.97 0-9 4.03-9 9v7c0 1.66 1.34 3 3 3h3v-8h-4v-2c0-3.87 3.13-7 7-7s7 3.13
+ 7 7v2h-4v8h3c1.66 0 3-1.34 3-3v-7c0-4.97-4.03-9-9-9z" />
+     </group>
+diff --git a/fmapp2/res/drawable/ic_btn_earphone_select.xml b/fmapp2/res/drawable/ic_btn_earphone_select.xml
+index 979cb52..4cb544c 100644
+--- a/fmapp2/res/drawable/ic_btn_earphone_select.xml
++++ b/fmapp2/res/drawable/ic_btn_earphone_select.xml
+@@ -11,7 +11,7 @@
+             android:strokeAlpha=".1"
+             android:pathData="M0 0h24v24h-24z" />
+         <path
+-            android:fillColor="#4db6ac"
++            android:fillColor="@color/accent"
+             android:pathData="M12 1c-4.97 0-9 4.03-9 9v7c0 1.66 1.34 3 3 3h3v-8h-4v-2c0-3.87 3.13-7 7-7s7 3.13
+ 7 7v2h-4v8h3c1.66 0 3-1.34 3-3v-7c0-4.97-4.03-9-9-9z" />
+     </group>
+diff --git a/fmapp2/res/drawable/ic_btn_spaker_diable.xml b/fmapp2/res/drawable/ic_btn_spaker_diable.xml
+index 4fb4267..2533ffb 100644
+--- a/fmapp2/res/drawable/ic_btn_spaker_diable.xml
++++ b/fmapp2/res/drawable/ic_btn_spaker_diable.xml
+@@ -7,7 +7,7 @@
+ 
+     <group>
+         <path
+-            android:fillColor="#003a33"
++            android:fillColor="@color/button_disabled"
+             android:pathData="M18.5 12c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM5 9v6h4l5
+ 5V4L9 9H5z" />
+         <path
+diff --git a/fmapp2/res/drawable/ic_btn_spaker_select.xml b/fmapp2/res/drawable/ic_btn_spaker_select.xml
+index 984677a..4cbf969 100644
+--- a/fmapp2/res/drawable/ic_btn_spaker_select.xml
++++ b/fmapp2/res/drawable/ic_btn_spaker_select.xml
+@@ -7,7 +7,7 @@
+ 
+     <group>
+         <path
+-            android:fillColor="#4db6ac"
++            android:fillColor="@color/accent"
+             android:pathData="M18.5 12c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM5 9v6h4l5
+ 5V4L9 9H5z" />
+         <path
+diff --git a/fmapp2/res/layout/fmradio.xml b/fmapp2/res/layout/fmradio.xml
+index bfbbd11..886836b 100644
+--- a/fmapp2/res/layout/fmradio.xml
++++ b/fmapp2/res/layout/fmradio.xml
+@@ -28,7 +28,6 @@
+ -->
+ <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+     android:id="@+id/fmradio"
+-    android:background="@color/background_color"
+     android:layout_width="fill_parent"
+     android:layout_height="fill_parent"
+     android:orientation="vertical">
+diff --git a/fmapp2/res/values-night/colors.xml b/fmapp2/res/values-night/colors.xml
+new file mode 100644
+index 0000000..4cd0acb
+--- /dev/null
++++ b/fmapp2/res/values-night/colors.xml
+@@ -0,0 +1,13 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <color name="favorite_button_normal">#1FFFFFFF</color>
++    <color name="favorite_button_active">@color/accent</color>
++    <color name="background_color">#000000</color>
++    <color name="picker_background_color">#14FFFFFF</color>
++    <!-- Material -->
++    <color name="primary">#000000</color>
++    <color name="primary_dark">#000000</color>
++    <color name="accent">@*android:color/accent_device_default_dark</color>
++    <color name="action_bar_background">@*android:color/primary_dark_device_default_settings</color>
++    <color name="button_disabled">#4DFFFFFF</color>
++</resources>
+diff --git a/fmapp2/res/values/colors.xml b/fmapp2/res/values/colors.xml
+index c80e356..e601fb6 100644
+--- a/fmapp2/res/values/colors.xml
++++ b/fmapp2/res/values/colors.xml
+@@ -9,4 +9,6 @@
+     <color name="primary">#00796B</color>
+     <color name="primary_dark">#004D40</color>
+     <color name="accent">#4DB6AC</color>
++    <color name="action_bar_background">@color/primary</color>
++    <color name="button_disabled">#003A33</color>
+ </resources>
+diff --git a/fmapp2/res/values/styles.xml b/fmapp2/res/values/styles.xml
+index a53ced9..6941578 100644
+--- a/fmapp2/res/values/styles.xml
++++ b/fmapp2/res/values/styles.xml
+@@ -31,6 +31,10 @@
+         <item name="android:colorPrimary">@color/primary</item>
+         <item name="android:colorPrimaryDark">@color/primary_dark</item>
+         <item name="android:colorAccent">@color/accent</item>
++        <item name="android:actionBarStyle">@style/FMActionBar</item>
++    </style>
++    <style name="FMActionBar" parent="@android:style/Widget.Material.ActionBar.Solid">
++        <item name="android:background">@color/action_bar_background</item>
+     </style>
+     <style name="FMStationSeekBar">
+         <item name="android:indeterminateOnly">false</item>

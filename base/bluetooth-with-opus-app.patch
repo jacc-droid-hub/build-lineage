@@ -1,0 +1,60 @@
+# PWD: packages/apps/Bluetooth
+# Bluetooth: Opus below aptX and LDAC
+#
+# Used by itself only if the other side has nothing better than AAC.
+
+diff --git a/res/values/config.xml b/res/values/config.xml
+index ff003af..fc47a23 100644
+--- a/res/values/config.xml
++++ b/res/values/config.xml
+@@ -95,6 +95,8 @@
+     <integer name="a2dp_source_codec_priority_aptx">3001</integer>
+     <integer name="a2dp_source_codec_priority_aptx_hd">4001</integer>
+     <integer name="a2dp_source_codec_priority_ldac">5001</integer>
++    <!-- Only used when it is chosen in the developer options, or when nothing above AAC is there -->
++    <integer name="a2dp_source_codec_priority_opus">2501</integer>
+ 
+     <!-- Package that is responsible for user interaction on pairing request,
+          success or cancel.
+diff --git a/src/com/android/bluetooth/a2dp/A2dpCodecConfig.java b/src/com/android/bluetooth/a2dp/A2dpCodecConfig.java
+index 5db50f3..78b6ebd 100644
+--- a/src/com/android/bluetooth/a2dp/A2dpCodecConfig.java
++++ b/src/com/android/bluetooth/a2dp/A2dpCodecConfig.java
+@@ -45,6 +45,7 @@ class A2dpCodecConfig {
+     private int mA2dpSourceCodecPriorityAptx = BluetoothCodecConfig.CODEC_PRIORITY_DEFAULT;
+     private int mA2dpSourceCodecPriorityAptxHd = BluetoothCodecConfig.CODEC_PRIORITY_DEFAULT;
+     private int mA2dpSourceCodecPriorityLdac = BluetoothCodecConfig.CODEC_PRIORITY_DEFAULT;
++    private int mA2dpSourceCodecPriorityOpus = BluetoothCodecConfig.CODEC_PRIORITY_DEFAULT;
+ 
+     A2dpCodecConfig(Context context, A2dpNativeInterface a2dpNativeInterface) {
+         mContext = context;
+@@ -212,6 +213,16 @@ class A2dpCodecConfig {
+             mA2dpSourceCodecPriorityAptxHd = value;
+         }
+ 
++        try {
++            value = resources.getInteger(R.integer.a2dp_source_codec_priority_opus);
++        } catch (NotFoundException e) {
++            value = BluetoothCodecConfig.CODEC_PRIORITY_DEFAULT;
++        }
++        if ((value >= BluetoothCodecConfig.CODEC_PRIORITY_DISABLED) && (value
++                < BluetoothCodecConfig.CODEC_PRIORITY_HIGHEST)) {
++            mA2dpSourceCodecPriorityOpus = value;
++        }
++
+         try {
+             value = resources.getInteger(R.integer.a2dp_source_codec_priority_ldac);
+         } catch (NotFoundException e) {
+@@ -280,6 +291,12 @@ class A2dpCodecConfig {
+                 .CHANNEL_MODE_NONE, 0 /* codecSpecific1 */,
+                 0 /* codecSpecific2 */, 0 /* codecSpecific3 */, 0 /* codecSpecific4 */);
+         codecConfigArray[4] = codecConfig;
++        codecConfig = new BluetoothCodecConfig(BluetoothCodecConfig.SOURCE_CODEC_TYPE_OPUS,
++                mA2dpSourceCodecPriorityOpus, BluetoothCodecConfig.SAMPLE_RATE_NONE,
++                BluetoothCodecConfig.BITS_PER_SAMPLE_NONE, BluetoothCodecConfig
++                .CHANNEL_MODE_NONE, 0 /* codecSpecific1 */,
++                0 /* codecSpecific2 */, 0 /* codecSpecific3 */, 0 /* codecSpecific4 */);
++        codecConfigArray[5] = codecConfig;
+ 
+         return codecConfigArray;
+     }

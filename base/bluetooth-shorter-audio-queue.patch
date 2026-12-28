@@ -1,0 +1,77 @@
+# PWD: hardware/interfaces
+# bluetooth audio: Queue at most 20 ms of sound
+#
+# The queue between the audio and the Bluetooth service held 37 ms and was always full, which only
+# delayed the sound. Used when the processor encodes, not with offloading to the audio chip.
+
+diff --git a/bluetooth/audio/2.0/default/session/BluetoothAudioSession.cpp b/bluetooth/audio/2.0/default/session/BluetoothAudioSession.cpp
+index d60e732..43cf799 100644
+--- a/bluetooth/audio/2.0/default/session/BluetoothAudioSession.cpp
++++ b/bluetooth/audio/2.0/default/session/BluetoothAudioSession.cpp
+@@ -44,12 +44,51 @@ AudioConfiguration BluetoothAudioSession::invalidOffloadAudioConfiguration = {};
+ 
+ static constexpr int kFmqSendTimeoutMs = 1000;  // 1000 ms timeout for sending
+ static constexpr int kWritePollMs = 1;          // polled non-blocking interval
++// The queue is always filled up, so all of it delays the sound. The encoders
++// take at most 20 ms at a time.
++static constexpr size_t kMaxQueuedMs = 20;
+ 
+ static inline timespec timespec_convert_from_hal(const TimeSpec& TS) {
+   return {.tv_sec = static_cast<long>(TS.tvSec),
+           .tv_nsec = static_cast<long>(TS.tvNSec)};
+ }
+ 
++// Returns 0 if the configuration is not known
++static size_t max_queued_bytes(const PcmParameters& pcm) {
++  size_t rate, bytes;
++  switch (pcm.sampleRate) {
++    case SampleRate::RATE_44100:
++      rate = 44100;
++      break;
++    case SampleRate::RATE_48000:
++      rate = 48000;
++      break;
++    case SampleRate::RATE_88200:
++      rate = 88200;
++      break;
++    case SampleRate::RATE_96000:
++      rate = 96000;
++      break;
++    default:
++      return 0;
++  }
++  switch (pcm.bitsPerSample) {
++    case BitsPerSample::BITS_16:
++      bytes = 2;
++      break;
++    case BitsPerSample::BITS_24:
++      bytes = 3;
++      break;
++    case BitsPerSample::BITS_32:
++      bytes = 4;
++      break;
++    default:
++      return 0;
++  }
++  if (pcm.channelMode == ChannelMode::STEREO) bytes *= 2;
++  return rate * kMaxQueuedMs / 1000 * bytes;
++}
++
+ BluetoothAudioSession::BluetoothAudioSession(const SessionType& session_type)
+     : session_type_(session_type), stack_iface_(nullptr), mDataMQ(nullptr) {
+   invalidSoftwareAudioConfiguration.pcmConfig(kInvalidPcmParameters);
+@@ -376,6 +415,14 @@ size_t BluetoothAudioSession::OutWritePcmData(const void* buffer,
+     std::unique_lock<std::recursive_mutex> lock(mutex_);
+     if (!IsSessionReady()) break;
+     size_t availableToWrite = mDataMQ->availableToWrite();
++    if (session_type_ == SessionType::A2DP_SOFTWARE_ENCODING_DATAPATH) {
++      size_t limit = max_queued_bytes(audio_config_.pcmConfig());
++      size_t queued = mDataMQ->availableToRead();
++      if (limit != 0) {
++        size_t room = queued < limit ? limit - queued : 0;
++        if (availableToWrite > room) availableToWrite = room;
++      }
++    }
+     if (availableToWrite) {
+       if (availableToWrite > (bytes - totalWritten)) {
+         availableToWrite = bytes - totalWritten;

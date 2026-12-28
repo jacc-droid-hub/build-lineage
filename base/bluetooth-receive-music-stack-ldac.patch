@@ -1,0 +1,49 @@
+# PWD: system/bt
+# bt: Receive LDAC
+#
+# Installs the decoder from bluetooth-receive-music-ldac-decoder, which the stack already looks for.
+# A damaged packet no longer makes it try the same bytes forever.
+
+diff --git a/main/Android.bp b/main/Android.bp
+index f787e9e..62560d4 100644
+--- a/main/Android.bp
++++ b/main/Android.bp
+@@ -94,6 +94,7 @@ cc_library_shared {
+         "bt_stack.conf",
+         "libldacBT_enc",
+         "libldacBT_abr",
++        "libldacBT_dec",
+     ],
+     cflags: [
+         "-DBUILDCFG",
+diff --git a/stack/a2dp/a2dp_vendor_ldac_decoder.cc b/stack/a2dp/a2dp_vendor_ldac_decoder.cc
+index d49337a..e279618 100644
+--- a/stack/a2dp/a2dp_vendor_ldac_decoder.cc
++++ b/stack/a2dp/a2dp_vendor_ldac_decoder.cc
+@@ -232,7 +232,7 @@ bool a2dp_vendor_ldac_decoder_decode_packet(BT_HDR* p_buf) {
+   }
+ 
+   LDACBT_SMPL_FMT_T fmt;
+-  int bs_bytes, used_bytes, wrote_bytes, frame_number;
++  int bs_bytes, used_bytes = 0, wrote_bytes = 0, frame_number;
+ 
+   fmt = LDACBT_SMPL_FMT_S32;
+   frame_number = (int)pBuffer[0];
+@@ -266,9 +266,14 @@ bool a2dp_vendor_ldac_decoder_decode_packet(BT_HDR* p_buf) {
+         LOG_ERROR(LOG_TAG, "%s: ldacDecoder_DecodeFrame failed: %d:%d:%d",
+                   __func__, LDACBT_API_ERR(err), LDACBT_HANDLE_ERR(err),
+                   LDACBT_BLOCK_ERR(err));
+-        if (LDACBT_FATAL(err)) {
+-          break;
+-        }
++        // Drop the rest of the packet: the next frame can't be found, and
++        // trying the same bytes again would never end
++        return false;
++      }
++      if (used_bytes <= 0 || used_bytes > bs_bytes) {
++        LOG_ERROR(LOG_TAG, "%s: decoder used %d of %d bytes", __func__,
++                  used_bytes, bs_bytes);
++        return false;
+       }
+ 
+       if (wrote_bytes > 0) {

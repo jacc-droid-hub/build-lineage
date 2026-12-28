@@ -1,0 +1,646 @@
+# PWD: system/bt
+# bluetooth: Play received music through the fast output, and keep it current
+#
+# Without equaliser the received music goes straight to the fast mixer, which takes 20 to 50 ms off the
+# delay. Effects need the normal output, so it is used while they are on. Fast tracks cannot change their
+# rate, so the 0.5 % faster and slower playing and 44.1 kHz are converted here.
+#
+# After a gap, the old sound that comes in a burst is left out and only the newest is played. The reserve
+# against late packets grows each time the music ran dry, and shrinks again after 30 calm seconds.
+
+diff --git a/btif/include/btif_a2dp_sink.h b/btif/include/btif_a2dp_sink.h
+index 0a9038c..760d06e 100644
+--- a/btif/include/btif_a2dp_sink.h
++++ b/btif/include/btif_a2dp_sink.h
+@@ -134,4 +134,8 @@ void btif_a2dp_sink_set_focus_state_req(btif_a2dp_sink_focus_state_t state);
+ // |gain| is the audio track gain value to use.
+ void btif_a2dp_sink_set_audio_track_gain(float gain);
+ 
++// Tell whether audio effects are on. Without them music is played with less
++// delay.
++void btif_a2dp_sink_set_audio_effects(bool enabled);
++
+ #endif /* BTIF_A2DP_SINK_H */
+diff --git a/btif/include/btif_a2dp_sink_resampler.h b/btif/include/btif_a2dp_sink_resampler.h
+new file mode 100644
+index 0000000..a08b2e3
+--- /dev/null
++++ b/btif/include/btif_a2dp_sink_resampler.h
+@@ -0,0 +1,105 @@
++/*
++ * Converts received music to the sample rate of the output, and plays it very
++ * slightly faster or slower to keep pace with the sender. Samples pass
++ * unchanged while the rates are the same and the speed is 1.
++ */
++
++#pragma once
++
++#include <math.h>
++#include <stddef.h>
++#include <string.h>
++
++#include <algorithm>
++#include <vector>
++
++class BtifA2dpSinkResampler {
++ public:
++  BtifA2dpSinkResampler(int in_rate, int out_rate, int channels)
++      : channels_(channels),
++        ratio_((double)in_rate / out_rate),
++        step_(ratio_),
++        side_(kSide * std::max(1, (int)ceil(ratio_))),
++        table_((kPhases + 1) * 2 * side_) {
++    // Kaiser windowed sinc. Sounds the output can't hold are left out.
++    const double cutoff = std::min(1.0, 1 / ratio_);
++    for (int p = 0; p <= kPhases; p++) {
++      float* row = &table_[p * 2 * side_];
++      double sum = 0;
++      for (int i = 0; i < 2 * side_; i++) {
++        double x = i - (side_ - 1) - (double)p / kPhases;
++        double w = x / side_;
++        double window =
++            fabs(w) < 1 ? Bessel(kBeta * sqrt(1 - w * w)) / Bessel(kBeta) : 0;
++        double angle = M_PI * x * cutoff;
++        row[i] = window * (x == 0 ? 1 : sin(angle) / angle);
++        sum += row[i];
++      }
++      for (int i = 0; i < 2 * side_; i++) row[i] /= sum;
++    }
++    Reset();
++  }
++
++  void Reset() {
++    input_.assign((side_ - 1) * channels_, 0);
++    position_ = 0;
++  }
++
++  // 1.005 plays 0.5 % faster
++  void SetSpeed(double speed) { step_ = ratio_ * speed; }
++
++  // Where the next samples go: call Process() after filling it
++  float* Input(size_t frames) {
++    size_t used = input_.size();
++    input_.resize(used + frames * channels_);
++    return &input_[used];
++  }
++
++  const std::vector<float>& Process() {
++    const size_t frames = input_.size() / channels_;
++    output_.clear();
++    while ((size_t)position_ + 2 * side_ <= frames) {
++      const size_t first = (size_t)position_;
++      const double phase = (position_ - first) * kPhases;
++      const int p = (int)phase;
++      const float part = phase - p;
++      const float* a = &table_[p * 2 * side_];
++      const float* b = a + 2 * side_;
++      const float* in = &input_[first * channels_];
++      float sum[2] = {0, 0};
++      for (int i = 0; i < 2 * side_; i++) {
++        const float c = a[i] + part * (b[i] - a[i]);
++        for (int ch = 0; ch < channels_; ch++) sum[ch] += c * *in++;
++      }
++      output_.insert(output_.end(), sum, sum + channels_);
++      position_ += step_;
++    }
++    const size_t done = std::min((size_t)position_, frames);
++    input_.erase(input_.begin(), input_.begin() + done * channels_);
++    position_ -= done;
++    return output_;
++  }
++
++ private:
++  static constexpr int kSide = 32;
++  static constexpr int kPhases = 512;
++  static constexpr double kBeta = 10;
++
++  static double Bessel(double x) {
++    double sum = 1, term = 1;
++    for (int k = 1; k < 40; k++) {
++      term *= (x / 2 / k) * (x / 2 / k);
++      sum += term;
++    }
++    return sum;
++  }
++
++  const int channels_;
++  const double ratio_;
++  double step_;
++  const int side_;
++  std::vector<float> table_;
++  std::vector<float> input_;
++  std::vector<float> output_;
++  double position_;
++};
+diff --git a/btif/include/btif_avrcp_audio_track.h b/btif/include/btif_avrcp_audio_track.h
+index 20b21ff..34893dc 100644
+--- a/btif/include/btif_avrcp_audio_track.h
++++ b/btif/include/btif_avrcp_audio_track.h
+@@ -34,9 +34,11 @@
+  * The ownership of the handle is maintained by the caller of this API and it
+  * should eventually be
+  * deleted using BtifAvrcpAudioTrackDelete (see below).
++ *
++ * low_delay: plays sooner, but audio effects have no influence.
+  */
+ void* BtifAvrcpAudioTrackCreate(int trackFreq, int bits_per_sample,
+-                                int channelType);
++                                int channelType, bool low_delay);
+ 
+ /**
+  * Starts the audio track.
+diff --git a/btif/src/btif_a2dp_sink.cc b/btif/src/btif_a2dp_sink.cc
+index 6e39842..190b635 100644
+--- a/btif/src/btif_a2dp_sink.cc
++++ b/btif/src/btif_a2dp_sink.cc
+@@ -89,6 +89,8 @@ class BtifA2dpSinkControlBlock {
+         channel_count(0),
+         rx_focus_state(BTIF_A2DP_SINK_FOCUS_NOT_GRANTED),
+         audio_track(nullptr),
++        channel_type(0),
++        audio_effects(false),
+         decoder_interface(nullptr) {}
+ 
+   void Reset() {
+@@ -117,6 +119,8 @@ class BtifA2dpSinkControlBlock {
+   tA2DP_CHANNEL_COUNT channel_count;
+   btif_a2dp_sink_focus_state_t rx_focus_state; /* audio focus state */
+   void* audio_track;
++  int channel_type;
++  bool audio_effects; /* effects are on, stays the same after Reset() */
+   const tA2DP_DECODER_INTERFACE* decoder_interface;
+ };
+ 
+@@ -575,6 +579,7 @@ static void btif_a2dp_sink_decoder_update_event(
+   btif_a2dp_sink_cb.sample_rate = sample_rate;
+   btif_a2dp_sink_cb.bits_per_sample = bits_per_sample;
+   btif_a2dp_sink_cb.channel_count = channel_count;
++  btif_a2dp_sink_cb.channel_type = channel_type;
+ 
+   btif_a2dp_sink_cb.rx_flush = false;
+   APPL_TRACE_DEBUG("%s: reset to Sink role", __func__);
+@@ -595,7 +600,8 @@ static void btif_a2dp_sink_decoder_update_event(
+   APPL_TRACE_DEBUG("%s: create audio track", __func__);
+   btif_a2dp_sink_cb.audio_track =
+ #ifndef OS_GENERIC
+-      BtifAvrcpAudioTrackCreate(sample_rate, bits_per_sample, channel_type);
++      BtifAvrcpAudioTrackCreate(sample_rate, bits_per_sample, channel_type,
++                                !btif_a2dp_sink_cb.audio_effects);
+ #else
+       NULL;
+ #endif
+@@ -625,10 +631,15 @@ uint8_t btif_a2dp_sink_enqueue_buf(BT_HDR* p_pkt) {
+   p_msg->offset = 0;
+   memcpy(p_msg->data, p_pkt->data + p_pkt->offset, p_pkt->len);
+   fixed_queue_enqueue(btif_a2dp_sink_cb.rx_audio_queue, p_msg);
+-  if (fixed_queue_length(btif_a2dp_sink_cb.rx_audio_queue) ==
+-      MAX_A2DP_DELAYED_START_FRAME_COUNT) {
++  if (btif_a2dp_sink_cb.decode_alarm == nullptr &&
++      fixed_queue_length(btif_a2dp_sink_cb.rx_audio_queue) >=
++          MAX_A2DP_DELAYED_START_FRAME_COUNT) {
+     BTIF_TRACE_DEBUG("%s: Initiate decoding", __func__);
+     btif_a2dp_sink_audio_handle_start_decoding();
++  } else if (btif_a2dp_sink_cb.decode_alarm != nullptr) {
++    // Decode it now, the timer could take another 10 ms
++    btif_a2dp_sink_cb.worker_thread.DoInThread(
++        FROM_HERE, base::BindOnce(btif_a2dp_sink_avk_handle_timer));
+   }
+ 
+   return fixed_queue_length(btif_a2dp_sink_cb.rx_audio_queue);
+@@ -686,6 +697,36 @@ void btif_a2dp_sink_set_audio_track_gain(float gain) {
+ #endif
+ }
+ 
++// The effects were turned on or off: play the running music the other way
++static void btif_a2dp_sink_audio_effects_event() {
++  LockGuard lock(g_mutex);
++#ifndef OS_GENERIC
++  void* old_track = btif_a2dp_sink_cb.audio_track;
++  if (old_track == nullptr) return;
++  void* track = BtifAvrcpAudioTrackCreate(
++      btif_a2dp_sink_cb.sample_rate, btif_a2dp_sink_cb.bits_per_sample,
++      btif_a2dp_sink_cb.channel_type, !btif_a2dp_sink_cb.audio_effects);
++  if (track == nullptr) return;
++  BtifAvrcpAudioTrackStop(old_track);
++  BtifAvrcpAudioTrackDelete(old_track);
++  btif_a2dp_sink_cb.audio_track = track;
++  if (btif_a2dp_sink_cb.decode_alarm != nullptr) {
++    BtifAvrcpAudioTrackStart(track);
++  }
++#endif
++}
++
++void btif_a2dp_sink_set_audio_effects(bool enabled) {
++  LOG_INFO(LOG_TAG, "%s: %d", __func__, enabled);
++  {
++    LockGuard lock(g_mutex);
++    if (btif_a2dp_sink_cb.audio_effects == enabled) return;
++    btif_a2dp_sink_cb.audio_effects = enabled;
++  }
++  btif_a2dp_sink_cb.worker_thread.DoInThread(
++      FROM_HERE, base::BindOnce(btif_a2dp_sink_audio_effects_event));
++}
++
+ static void btif_a2dp_sink_clear_track_event_req() {
+   LOG_INFO(LOG_TAG, "%s", __func__);
+   BT_HDR* p_buf = reinterpret_cast<BT_HDR*>(osi_malloc(sizeof(BT_HDR)));
+diff --git a/btif/src/btif_av.cc b/btif/src/btif_av.cc
+index d8f7f11..8cd7f2d 100644
+--- a/btif/src/btif_av.cc
++++ b/btif/src/btif_av.cc
+@@ -2644,6 +2644,10 @@ static void update_audio_focus_state(int state) {
+ }
+ 
+ // Updates the track gain (used for ducking).
++static void update_audio_effects(bool enabled) {
++  btif_a2dp_sink_set_audio_effects(enabled);
++}
++
+ static void update_audio_track_gain(float gain) {
+   BTIF_TRACE_DEBUG("%s: gain=%f", __func__, gain);
+   btif_a2dp_sink_set_audio_track_gain(gain);
+@@ -2855,7 +2859,7 @@ static const btav_source_interface_t bt_av_src_interface = {
+ static const btav_sink_interface_t bt_av_sink_interface = {
+     sizeof(btav_sink_interface_t), init_sink,    sink_connect_src,
+     sink_disconnect_src,           cleanup_sink, update_audio_focus_state,
+-    update_audio_track_gain,
++    update_audio_track_gain,       update_audio_effects,
+ };
+ 
+ RawAddress btif_av_source_active_peer(void) {
+diff --git a/btif/src/btif_avrcp_audio_track.cc b/btif/src/btif_avrcp_audio_track.cc
+index 79fbb48..f587c46 100644
+--- a/btif/src/btif_avrcp_audio_track.cc
++++ b/btif/src/btif_avrcp_audio_track.cc
+@@ -18,11 +18,18 @@
+ #define LOG_TAG "bt_btif_avrcp_audio_track"
+ 
+ #include "btif_avrcp_audio_track.h"
++#include "btif_a2dp_sink_resampler.h"
+ 
+ #include <base/logging.h>
++#include <media/AudioSystem.h>
+ #include <media/AudioTrack.h>
++#include <time.h>
+ #include <utils/StrongPointer.h>
+ 
++#include <algorithm>
++#include <memory>
++#include <vector>
++
+ #include "bt_target.h"
+ #include "osi/include/log.h"
+ 
+@@ -32,73 +39,178 @@ using namespace android;
+ constexpr uint32_t kStartMs = 60;
+ // The least that should be left when the next packet arrives. Grows by
+ // kReserveStepMs each time the music ran dry.
+-constexpr uint32_t kReserveMs = 30;
++constexpr uint32_t kReserveMs = 40;
+ constexpr uint32_t kReserveStepMs = 15;
+ constexpr uint32_t kReserveMaxMs = 150;
++// It shrinks again by a step after this long without running dry. Twice as
++// long each time that was too early.
++constexpr uint32_t kCalmMs = 30000;
++constexpr uint32_t kCalmMaxMs = 300000;
+ // More than this above the reserve is cut out at once, less is caught up by
+ // playing 0.5 % faster
+-constexpr uint32_t kCutMs = 80;
++constexpr uint32_t kCutMs = 30;
+ constexpr uint32_t kFasterMs = 10;
+ constexpr uint32_t kTrackBufferMs = 400;
++// How often the delay is looked at, and for a while after it ran dry
++constexpr uint32_t kPeriodMs = 1000;
++constexpr uint32_t kShortPeriodMs = 250;
++constexpr uint32_t kShortPeriodsForMs = 2000;
++// Nothing came for this long: what the other side sends now is old. Leave it
++// out until the music arrives at its normal pace again.
++constexpr uint32_t kGapMs = 200;
++constexpr uint32_t kPaceMs = 60;
++constexpr uint32_t kHoldMaxMs = 2000;
+ 
+ typedef struct {
+   android::sp<android::AudioTrack> track;
+-  uint32_t rate;           // Hz
++  uint32_t rate;           // Hz, of the output
++  int bits;                // of a received sample
++  int channels;
++  double speed;
++  std::unique_ptr<BtifA2dpSinkResampler> resampler;
+   bool filling;            // until the first sound is played
+   uint32_t written;        // frames, since the start
+   uint32_t cut_frames;     // still to be left out
+   uint32_t least_pending;  // frames, in this period
+-  uint32_t period_start;   // in written frames
+   uint32_t underruns;      // seen so far
+   uint32_t reserve_ms;
++  uint32_t calm_ms;        // wait before the reserve shrinks
++  uint32_t start_position;  // frames, when it began to fill
++  // Times in ms
++  uint64_t period_start;
++  uint64_t last_data;      // 0 before the first sound
++  uint64_t last_dry;
++  uint64_t last_change;    // of the reserve, or ran dry
++  uint64_t last_shrink;
++  // After a gap
++  bool holding;
++  uint64_t hold_start;
++  uint64_t pace_start;
++  uint32_t pace_frames;    // arrived since then
++  std::vector<float> held;
+ } BtifAvrcpAudioTrack;
+ 
+ static uint32_t FramesOf(const BtifAvrcpAudioTrack* t, uint32_t ms) {
+   return (uint64_t)t->rate * ms / 1000;
+ }
+ 
++static uint64_t NowMs() {
++  struct timespec ts;
++  clock_gettime(CLOCK_MONOTONIC, &ts);
++  return (uint64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
++}
++
++static void SetSpeed(BtifAvrcpAudioTrack* t, double speed) {
++  if (speed == t->speed) return;
++  t->speed = speed;
++  t->resampler->SetSpeed(speed);
++}
++
++// Android plays a track that ran dry only once its buffer is full, so make it
++// small until then.
++static void StartFilling(BtifAvrcpAudioTrack* t, uint32_t frames) {
++  t->filling = true;
++  if (t->track->getPosition(&t->start_position) != 0) t->start_position = 0;
++  t->track->setBufferSizeInFrames(frames);
++}
++
++static void UpdateReserve(BtifAvrcpAudioTrack* t, bool dry, uint64_t now) {
++  if (dry) {
++    if (t->reserve_ms < kReserveMaxMs) t->reserve_ms += kReserveStepMs;
++    if (t->last_shrink != 0 && now - t->last_shrink < kCalmMs) {
++      t->calm_ms = std::min(t->calm_ms * 2, kCalmMaxMs);
++    }
++    t->last_shrink = 0;
++    t->last_change = now;
++  } else if (t->reserve_ms > kReserveMs && now - t->last_change > t->calm_ms) {
++    t->reserve_ms = std::max(t->reserve_ms - kReserveStepMs, kReserveMs);
++    t->last_shrink = t->last_change = now;
++  }
++}
++
+ // Keeps the sound waiting in the track short. Whatever piles up when the
+ // music starts or after a gap would delay it until it is stopped otherwise.
+-static void KeepDelayShort(BtifAvrcpAudioTrack* t) {
++static void KeepDelayShort(BtifAvrcpAudioTrack* t, uint64_t now) {
+   uint32_t position = 0;
+   if (t->track->getPosition(&position) != 0) return;
+   if (t->filling) {
+-    if (position == 0) return;
++    if (position == t->start_position) return;
+     t->filling = false;
+     t->track->setBufferSizeInFrames(t->track->frameCount());
++    t->underruns = t->track->getUnderrunCount();
+     t->least_pending = UINT32_MAX;
+-    t->period_start = t->written;
++    t->period_start = now;
+   }
+   uint32_t pending = t->written - position;
+   if ((int32_t)pending < 0) pending = 0;
+   if (pending < t->least_pending) t->least_pending = pending;
+-  if (t->written - t->period_start < t->rate) return;  // one second
++  bool recent = now - t->last_dry < kShortPeriodsForMs;
++  if (now - t->period_start < (recent ? kShortPeriodMs : kPeriodMs)) return;
+ 
+   uint32_t underruns = t->track->getUnderrunCount();
+-  if (underruns != t->underruns && t->reserve_ms < kReserveMaxMs) {
+-    t->reserve_ms += kReserveStepMs;
+-  }
++  bool dry = underruns != t->underruns;
+   t->underruns = underruns;
++  // Running dry can be counted more than once, let it count only the first time
++  UpdateReserve(t, dry && !recent, now);
++  if (dry) t->last_dry = now;
+ 
+   uint32_t reserve = FramesOf(t, t->reserve_ms);
+-  uint32_t rate = t->track->getSampleRate();
+-  uint32_t new_rate = rate;
++  double speed = t->speed;
+   if (t->least_pending > reserve + FramesOf(t, kCutMs)) {
+     t->cut_frames = t->least_pending - reserve;
+   } else if (t->least_pending > reserve + FramesOf(t, kFasterMs)) {
+-    new_rate = t->rate + t->rate / 200;
++    speed = 1.005;
+   } else if (t->least_pending < reserve / 3) {
+-    new_rate = t->rate - t->rate / 200;
+-  } else if ((rate > t->rate && t->least_pending <= reserve) ||
+-             (rate < t->rate && t->least_pending >= reserve / 2)) {
+-    new_rate = t->rate;
++    speed = 0.995;
++  } else if ((speed > 1 && t->least_pending <= reserve) ||
++             (speed < 1 && t->least_pending >= reserve / 2)) {
++    speed = 1;
+   }
+-  if (new_rate != rate) t->track->setSampleRate(new_rate);
+-  LOG_VERBOSE(LOG_TAG, "%s: least %u ms, reserve %u ms, underruns %u, rate %u, cut %u",
++  SetSpeed(t, speed);
++  LOG_VERBOSE(LOG_TAG,
++              "%s: least %u ms, reserve %u ms, underruns %u, speed %.3f, cut %u",
+               __func__, t->least_pending * 1000 / t->rate, t->reserve_ms,
+-              underruns, new_rate, t->cut_frames);
++              underruns, speed, t->cut_frames);
+   t->least_pending = UINT32_MAX;
+-  t->period_start = t->written;
++  t->period_start = now;
++}
++
++// Takes the sound that comes after a gap. Returns true once there is
++// something to play in t->held, only the newest is kept.
++static bool HoldAfterGap(BtifAvrcpAudioTrack* t, const std::vector<float>& sound,
++                         uint64_t now) {
++  uint32_t keep = FramesOf(t, std::max(kStartMs, t->reserve_ms));
++  t->held.insert(t->held.end(), sound.begin(), sound.end());
++  t->pace_frames += sound.size() / t->channels;
++  size_t have = t->held.size() / t->channels;
++  if (have > keep) {
++    t->held.erase(t->held.begin(),
++                  t->held.begin() + (have - keep) * t->channels);
++  }
++  uint64_t took = now - t->pace_start;
++  if (took < kPaceMs) return false;
++  // Packets come in lumps, so allow for one more
++  bool normal = t->pace_frames <= FramesOf(t, took + took / 2);
++  t->pace_start = now;
++  t->pace_frames = 0;
++  return (normal && have >= keep) || now - t->hold_start > kHoldMaxMs;
++}
++
++static void ToFloat(const void* in, int bits, size_t samples, float* out) {
++  if (bits == 32) {
++    const int32_t* s = (const int32_t*)in;
++    for (size_t i = 0; i < samples; i++) out[i] = s[i] * 0x1p-31f;
++  } else if (bits == 24) {
++    const uint8_t* s = (const uint8_t*)in;
++    for (size_t i = 0; i < samples; i++, s += 3) {
++      out[i] = (int32_t)((uint32_t)s[0] << 8 | (uint32_t)s[1] << 16 |
++                         (uint32_t)s[2] << 24) *
++               0x1p-31f;
++    }
++  } else {
++    const int16_t* s = (const int16_t*)in;
++    for (size_t i = 0; i < samples; i++) out[i] = s[i] * 0x1p-15f;
++  }
+ }
+ 
+ #if (DUMP_PCM_DATA == TRUE)
+@@ -107,41 +219,39 @@ char outputFilename[50] = "/data/misc/bluedroid/output_sample.pcm";
+ #endif
+ 
+ void* BtifAvrcpAudioTrackCreate(int trackFreq, int bits_per_sample,
+-                                int channelType) {
+-  audio_format_t format;
+-  switch (bits_per_sample) {
+-    default:
+-    case 16:
+-      format = AUDIO_FORMAT_PCM_16_BIT;
+-      break;
+-    case 24:
+-      format = AUDIO_FORMAT_PCM_24_BIT_PACKED;
+-      break;
+-    case 32:
+-      format = AUDIO_FORMAT_PCM_32_BIT;
+-      break;
+-  }
++                                int channelType, bool low_delay) {
++  // Android only takes the quick way for sound that has the rate of the output
++  uint32_t rate = AudioSystem::getPrimaryOutputSamplingRate();
++  if (rate == 0) rate = trackFreq;
+   LOG_VERBOSE(LOG_TAG,
+-              "%s Track.cpp: btCreateTrack freq %d format 0x%x channel %d ",
+-              __func__, trackFreq, format, channelType);
+-  sp<android::AudioTrack> track = new android::AudioTrack(
+-      AUDIO_STREAM_MUSIC, trackFreq, format, channelType,
+-      (size_t)trackFreq * kTrackBufferMs / 1000,
+-      // Not the deep buffer output, it is slow
+-      (audio_output_flags_t)AUDIO_OUTPUT_FLAG_PRIMARY,
+-      NULL /*callback_t*/, NULL /*void* user*/, 0 /*notificationFrames*/,
+-      AUDIO_SESSION_ALLOCATE, android::AudioTrack::TRANSFER_SYNC);
+-  CHECK(track != NULL);
++              "%s Track.cpp: btCreateTrack freq %d->%u bits %d channel %d ",
++              __func__, trackFreq, rate, bits_per_sample, channelType);
++  // Not the deep buffer output, it is slow. Fast tracks also skip the normal
++  // mixer, but the effects with it.
++  int flags = AUDIO_OUTPUT_FLAG_PRIMARY;
++  if (low_delay) flags |= AUDIO_OUTPUT_FLAG_FAST;
++  sp<android::AudioTrack> track = new android::AudioTrack();
++  track->set(AUDIO_STREAM_MUSIC, rate, AUDIO_FORMAT_PCM_FLOAT, channelType,
++             (size_t)rate * kTrackBufferMs / 1000, (audio_output_flags_t)flags,
++             NULL /*callback_t*/, NULL /*void* user*/, 0 /*notificationFrames*/,
++             0 /*sharedBuffer*/, true /*threadCanCallJava, FAST needs it*/,
++             AUDIO_SESSION_ALLOCATE, android::AudioTrack::TRANSFER_SYNC);
++  if (track->initCheck() != 0) {
++    LOG_ERROR(LOG_TAG, "%s: no audio track", __func__);
++    return nullptr;
++  }
+ 
+   BtifAvrcpAudioTrack* trackHolder = new BtifAvrcpAudioTrack();
+   CHECK(trackHolder != NULL);
+   trackHolder->track = track;
+-  trackHolder->rate = trackFreq;
++  trackHolder->rate = rate;
++  trackHolder->bits = bits_per_sample;
++  trackHolder->channels = audio_channel_count_from_out_mask(channelType);
++  trackHolder->speed = 1;
++  trackHolder->resampler.reset(
++      new BtifA2dpSinkResampler(trackFreq, rate, trackHolder->channels));
+   trackHolder->reserve_ms = kReserveMs;
+-
+-  if (trackHolder->track->initCheck() != 0) {
+-    return nullptr;
+-  }
++  trackHolder->calm_ms = kCalmMs;
+ 
+ #if (DUMP_PCM_DATA == TRUE)
+   outputPcmSampleFile = fopen(outputFilename, "ab");
+@@ -160,12 +270,17 @@ void BtifAvrcpAudioTrackStart(void* handle) {
+   CHECK(trackHolder->track != NULL);
+   LOG_VERBOSE(LOG_TAG, "%s Track.cpp: btStartTrack", __func__);
+   if (trackHolder->track->stopped()) {
+-    trackHolder->filling = true;
+     trackHolder->written = 0;
+     trackHolder->cut_frames = 0;
+-    trackHolder->underruns = trackHolder->track->getUnderrunCount();
+-    trackHolder->track->setSampleRate(trackHolder->rate);
+-    trackHolder->track->setBufferSizeInFrames(FramesOf(trackHolder, kStartMs));
++    trackHolder->holding = false;
++    trackHolder->held.clear();
++    trackHolder->last_data = 0;
++    // The output takes a while to start, so look often at first
++    trackHolder->last_dry = trackHolder->last_change = NowMs();
++    SetSpeed(trackHolder, 1);
++    trackHolder->resampler->Reset();
++    StartFilling(trackHolder, FramesOf(trackHolder, kStartMs));
++    trackHolder->start_position = 0;
+   }
+   trackHolder->track->start();
+ }
+@@ -237,13 +352,42 @@ int BtifAvrcpAudioTrackWriteData(void* handle, void* audioBuffer,
+     fwrite((audioBuffer), 1, (size_t)bufferlen, outputPcmSampleFile);
+   }
+ #endif
+-  KeepDelayShort(trackHolder);
++  uint64_t now = NowMs();
++  if (!trackHolder->holding && !trackHolder->filling &&
++      trackHolder->last_data != 0 && now - trackHolder->last_data > kGapMs) {
++    trackHolder->holding = true;
++    trackHolder->hold_start = trackHolder->pace_start = now;
++    trackHolder->pace_frames = 0;
++    trackHolder->held.clear();
++  }
++  trackHolder->last_data = now;
++  if (!trackHolder->holding) KeepDelayShort(trackHolder, now);
++  const size_t samples = bufferlen / (trackHolder->bits / 8);
++  ToFloat(audioBuffer, trackHolder->bits, samples,
++          trackHolder->resampler->Input(samples / trackHolder->channels));
++  const std::vector<float>& sound = trackHolder->resampler->Process();
+   const size_t frame_size = trackHolder->track->frameSize();
+-  uint32_t cut = bufferlen / frame_size;
++  if (trackHolder->holding) {
++    if (!HoldAfterGap(trackHolder, sound, now)) return bufferlen;
++    LOG_INFO(LOG_TAG, "%s: sound is back, playing after %u ms", __func__,
++             (uint32_t)(now - trackHolder->hold_start));
++    trackHolder->holding = false;
++    trackHolder->cut_frames = 0;
++    trackHolder->last_dry = now;
++    SetSpeed(trackHolder, 1);
++    StartFilling(trackHolder, trackHolder->held.size() / trackHolder->channels);
++    retval = trackHolder->track->write(
++        trackHolder->held.data(), trackHolder->held.size() * sizeof(float));
++    trackHolder->held.clear();
++    if (retval > 0) trackHolder->written += retval / frame_size;
++    return retval;
++  }
++  uint32_t cut = sound.size() / trackHolder->channels;
+   if (cut > trackHolder->cut_frames) cut = trackHolder->cut_frames;
+   trackHolder->cut_frames -= cut;
+-  retval = trackHolder->track->write((uint8_t*)audioBuffer + cut * frame_size,
+-                                     bufferlen - cut * frame_size);
++  retval = trackHolder->track->write(
++      sound.data() + cut * trackHolder->channels,
++      sound.size() * sizeof(float) - cut * frame_size);
+   if (retval > 0) trackHolder->written += retval / frame_size;
+   LOG_VERBOSE(LOG_TAG, "%s Track.cpp: btWriteData len = %d ret = %d", __func__,
+               bufferlen, retval);
+diff --git a/include/hardware/bt_av.h b/include/hardware/bt_av.h
+index 2082938..27fa793 100644
+--- a/include/hardware/bt_av.h
++++ b/include/hardware/bt_av.h
+@@ -382,6 +382,9 @@ typedef struct {
+ 
+   /** Sets the audio track gain. */
+   void (*set_audio_track_gain)(float gain);
++
++  /** Tells whether audio effects are on. */
++  void (*set_audio_effects)(bool enabled);
+ } btav_sink_interface_t;
+ 
+ __END_DECLS

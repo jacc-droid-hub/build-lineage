@@ -4,19 +4,21 @@
 # and the KitKat status bar icons.
 
 diff --git a/config/rr.mk b/config/rr.mk
-index aeddbfbf..0db196b7 100644
+index cfb184f..e5c2f06 100644
 --- a/config/rr.mk
 +++ b/config/rr.mk
-@@ -95,6 +95,8 @@ PRODUCT_PACKAGES += \
+@@ -91,6 +91,10 @@ PRODUCT_PACKAGES += \
      RRClearSystemUIOverlay \
      RRClearSystem2Overlay \
      RRClearSystemUI2Overlay \
 +    HoloSystemOverlay \
 +    HoloSystemUIOverlay \
++    HoloOledSystemOverlay \
++    HoloOledSystemUIOverlay \
      PitchBlackSystemOverlay \
      PitchBlackSystemUIOverlay \
      SolarizedDarkSystemOverlay \
-@@ -114,7 +116,12 @@ PRODUCT_PACKAGES += \
+@@ -110,7 +114,12 @@ PRODUCT_PACKAGES += \
      NavbarAsusOverlay \
      NavbarOnePlusOverlay \
      NavbarOneUiOverlay \
@@ -30,7 +32,7 @@ index aeddbfbf..0db196b7 100644
  
  # QS header styles
  PRODUCT_PACKAGES += \
-@@ -175,6 +182,7 @@ PRODUCT_PACKAGES += \
+@@ -171,6 +180,7 @@ PRODUCT_PACKAGES += \
      MD2SwitchNormal \
      StockishSwitch \
      FluidSwitch \

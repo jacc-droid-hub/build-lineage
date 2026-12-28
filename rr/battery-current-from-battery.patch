@@ -1,0 +1,19 @@
+# PWD: system/core
+#
+# RR counts Qualcomm's "bms" as a battery. It gives the same current as "battery" with the opposite
+# sign, and when it was listed first, charging looked like discharging (blinking red light, wrong
+# sign in battery apps). Always prefer "battery". LineageOS ignores "bms" and doesn't need this.
+diff --git a/healthd/BatteryMonitor.cpp b/healthd/BatteryMonitor.cpp
+--- a/healthd/BatteryMonitor.cpp
++++ b/healthd/BatteryMonitor.cpp
+@@ -585,7 +585,9 @@ void BatteryMonitor::init(struct healthd_config *hc) {
+                         mHealthdConfig->batteryFullChargePath = path;
+                 }
+ 
+-                if (mHealthdConfig->batteryCurrentNowPath.isEmpty()) {
++                // Qualcomm's "bms" gives the same current with the opposite sign, and can be listed
++                // first. Always prefer "battery".
++                if (mHealthdConfig->batteryCurrentNowPath.isEmpty() || !strcmp(name, "battery")) {
+                     path.clear();
+                     path.appendFormat("%s/%s/current_now",
+                                       POWER_SUPPLY_SYSFS_PATH, name);

@@ -1,0 +1,101 @@
+# PWD: packages/apps/AudioFX
+#
+# Keep the effects while a player restarts. Switching one on makes a song on the offloaded output
+# start again on the normal one; releasing the effects in between sent it straight back there, and
+# no effect was ever heard. Also do not switch a flat equalizer on just to switch it off again.
+# Needs keep-session-effects-when-output-closes (frameworks/av).
+
+diff --git a/src/org/lineageos/audiofx/backends/AndroidEffects.java b/src/org/lineageos/audiofx/backends/AndroidEffects.java
+index 857681c..4aba4ea 100644
+--- a/src/org/lineageos/audiofx/backends/AndroidEffects.java
++++ b/src/org/lineageos/audiofx/backends/AndroidEffects.java
+@@ -240,6 +240,15 @@ class AndroidEffects extends EffectSetWithAndroidEq {
+         }
+     }
+ 
++    /**
++     * Enabling an effect makes a song that plays on the offloaded output start again on the
++     * normal one. Keep the effects meanwhile, or it goes straight back to the offloaded output.
++     */
++    @Override
++    public int getReleaseDelay() {
++        return 2000;
++    }
++
+     @Override
+     public int getBrand() {
+         return Constants.EFFECT_TYPE_ANDROID;
+diff --git a/src/org/lineageos/audiofx/backends/EffectSetWithAndroidEq.java b/src/org/lineageos/audiofx/backends/EffectSetWithAndroidEq.java
+index 27eea4a..43b9fb8 100644
+--- a/src/org/lineageos/audiofx/backends/EffectSetWithAndroidEq.java
++++ b/src/org/lineageos/audiofx/backends/EffectSetWithAndroidEq.java
+@@ -54,7 +54,11 @@ public abstract class EffectSetWithAndroidEq extends EffectSet {
+     public void setGlobalEnabled(boolean globalEnabled) {
+         super.setGlobalEnabled(globalEnabled);
+ 
+-        enableEqualizer(globalEnabled);
++        // when switched on, the levels decide whether it is needed: enabling it only to disable it
++        // again would restart a song that plays on the offloaded output
++        if (!globalEnabled) {
++            enableEqualizer(false);
++        }
+     }
+ 
+     @Override
+diff --git a/src/org/lineageos/audiofx/service/SessionManager.java b/src/org/lineageos/audiofx/service/SessionManager.java
+index 6fda1d6..a6c13f1 100644
+--- a/src/org/lineageos/audiofx/service/SessionManager.java
++++ b/src/org/lineageos/audiofx/service/SessionManager.java
+@@ -138,7 +138,12 @@ class SessionManager implements AudioOutputChangeListener.AudioOutputChangedCall
+             }
+             if (shouldHandleSession(info) &&
+                     !mHandler.hasMessages(MSG_ADD_SESSION, info.getSessionId())) {
+-                mHandler.removeMessages(MSG_REMOVE_SESSION, info.getSessionId());
++                final EffectSet effects = mAudioSessionsL.get(info.getSessionId());
++                if (effects != null) {
++                    // the player only restarted, keep its effects
++                    effects.setMarkedForDeath(false);
++                    mHandler.removeMessages(MSG_REMOVE_SESSION, effects);
++                }
+                 mHandler.obtainMessage(MSG_ADD_SESSION, info.getSessionId()).sendToTarget();
+                 if (DEBUG) Log.i(TAG, "New audio session: " + info.toString());
+             }
+@@ -147,14 +152,15 @@ class SessionManager implements AudioOutputChangeListener.AudioOutputChangedCall
+ 
+     public void removeSession(AudioSessionInfo info) {
+         synchronized (mAudioSessionsL) {
+-            if (shouldHandleSession(info) &&
+-                    !mHandler.hasMessages(MSG_REMOVE_SESSION, info.getSessionId())) {
++            if (shouldHandleSession(info)) {
+                 int sid = info.getSessionId();
+                 final EffectSet effects = mAudioSessionsL.get(sid);
+                 if (effects != null) {
+                     effects.setMarkedForDeath(true);
++                    mHandler.removeMessages(MSG_REMOVE_SESSION, effects);
++                    // messages are matched by identity, so use the effects and not the number
+                     mHandler.sendMessageDelayed(
+-                            mHandler.obtainMessage(MSG_REMOVE_SESSION, sid),
++                            mHandler.obtainMessage(MSG_REMOVE_SESSION, sid, 0, effects),
+                             effects.getReleaseDelay());
+                     if (DEBUG) Log.i(TAG, "Audio session queued for removal: " + info.toString());
+                 }
+@@ -339,15 +345,13 @@ class SessionManager implements AudioOutputChangeListener.AudioOutputChangedCall
+ 
+                     case MSG_REMOVE_SESSION:
+                         /**
+-                         * msg.obj = sessionId
++                         * msg.arg1 = sessionId
++                         * msg.obj = the effects to release
+                          */
+-                        sessionId = (Integer) msg.obj;
+-                        if (sessionId == null || sessionId <= 0) {
+-                            break;
+-                        }
++                        sessionId = msg.arg1;
+ 
+                         session = mAudioSessionsL.get(sessionId);
+-                        if (session != null && session.isMarkedForDeath()) {
++                        if (session != null && session == msg.obj && session.isMarkedForDeath()) {
+                             mHandler.removeMessages(MSG_UPDATE_FOR_SESSION, sessionId);
+                             session.release();
+                             mAudioSessionsL.remove(sessionId);

@@ -1,0 +1,19 @@
+# PWD: system/bt
+# bt: Announce the music receiver to other devices
+#
+# Without BTA_AV_SINK_INCLUDED the receiver runs, but no other device can see it. It is only
+# registered when the Bluetooth app starts it.
+
+diff --git a/internal_include/bt_target.h b/internal_include/bt_target.h
+index 7735970..8a930bd 100644
+--- a/internal_include/bt_target.h
++++ b/internal_include/bt_target.h
+@@ -76,7 +76,7 @@
+ #endif
+ 
+ #ifndef BTA_AV_SINK_INCLUDED
+-#define BTA_AV_SINK_INCLUDED FALSE
++#define BTA_AV_SINK_INCLUDED TRUE
+ #endif
+ 
+ #ifndef BTA_DISABLE_DELAY

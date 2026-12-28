@@ -1,0 +1,120 @@
+# PWD: vendor/qcom/opensource/fm-commonsys
+# FM2: Play through Android's mixer while the sound effects are on
+#
+# The chip plays FM by itself, which AudioFX can't change. With ro.vendor.fm.use_audio_session set
+# to "effects", the app plays FM through an audio session while AudioFX is on for the current
+# output, and goes back to the chip when it is off, because the session takes ~40% of a core.
+# "true" and "false" work as before. The device must label ro.vendor.fm. as fm_prop.
+# Needs audiofx-tell-fm-radio.
+#
+diff --git a/fmapp2/src/com/caf/fmradio/FMRadioService.java b/fmapp2/src/com/caf/fmradio/FMRadioService.java
+index 24b748e..f574294 100644
+--- a/fmapp2/src/com/caf/fmradio/FMRadioService.java
++++ b/fmapp2/src/com/caf/fmradio/FMRadioService.java
+@@ -87,8 +87,10 @@ import android.content.res.Resources;
+ import java.util.Date;
+ import java.text.SimpleDateFormat;
+ import android.provider.MediaStore;
++import android.provider.Settings;
+ import android.content.ContentResolver;
+ import android.content.ContentValues;
++import android.database.ContentObserver;
+ import android.database.Cursor;
+ import com.caf.utils.A2dpDeviceStatus;
+ import android.content.ComponentName;
+@@ -245,6 +247,13 @@ public class FMRadioService extends Service
+    private AudioRoutingListener mRoutingListener =  null;
+    private int mCurrentDevice = AudioDeviceInfo.TYPE_UNKNOWN; // current output device
+    private boolean mUseAudioSession = false;
++   /* AudioFX' setting: whether the effects are on for the current output */
++   private static final String EFFECTS_ENABLED = "audiofx_enabled";
++   /* "true": always play through Android's mixer, "effects": only while the effects are on. The
++    * chip plays FM by itself otherwise, which takes less power but skips the effects. */
++   private final String mAudioSessionMode =
++                      SystemProperties.get("ro.vendor.fm.use_audio_session", "false");
++   private ContentObserver mEffectsObserver = null;
+ 
+    private static final int AUDIO_SAMPLE_RATE = 44100;
+    private static final int AUDIO_CHANNEL_CONFIG =
+@@ -305,9 +314,19 @@ public class FMRadioService extends Service
+       mA2dpDeviceSupportInHal = valueStr.contains("=true");
+       Log.d(LOGTAG, " is A2DP device Supported In HAL"+mA2dpDeviceSupportInHal);
+ 
+-      mUseAudioSession = SystemProperties.getBoolean("ro.vendor.fm.use_audio_session", false);
+-      if (mUseAudioSession)
++      mUseAudioSession = needsAudioSession();
++      if (!mAudioSessionMode.equals("false"))
+           mRoutingListener = new AudioRoutingListener();
++      if (mAudioSessionMode.equals("effects")) {
++          mEffectsObserver = new ContentObserver(new Handler()) {
++              @Override
++              public void onChange(boolean selfChange) {
++                  switchAudioSession();
++              }
++          };
++          getContentResolver().registerContentObserver(
++                  Settings.System.getUriFor(EFFECTS_ENABLED), false, mEffectsObserver);
++      }
+       mGainFocusReq = requestAudioFocus();
+       AudioManager mAudioManager =
+           (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+@@ -334,6 +353,10 @@ public class FMRadioService extends Service
+       // make sure there aren't any other messages coming
+       mDelayedStopHandler.removeCallbacksAndMessages(null);
+       cancelAlarms();
++      if (mEffectsObserver != null) {
++          getContentResolver().unregisterContentObserver(mEffectsObserver);
++          mEffectsObserver = null;
++      }
+       //release the audio focus listener
+       AudioManager audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+       audioManager.abandonAudioFocusRequest(mGainFocusReq);
+@@ -1271,6 +1294,29 @@ public class FMRadioService extends Service
+        return focusRequest;
+    }
+ 
++   private boolean needsAudioSession() {
++       return mAudioSessionMode.equals("true") || (mAudioSessionMode.equals("effects")
++               && Settings.System.getInt(getContentResolver(), EFFECTS_ENABLED, 0) != 0);
++   }
++
++   /* The effects were turned on or off: play the running radio the other way */
++   private void switchAudioSession() {
++       /* The next startFM takes care of it in the other cases */
++       if (!mPlaybackInProgress || mReceiver == null || isFmRecordingOn()
++               || needsAudioSession() == mUseAudioSession) {
++           return;
++       }
++       boolean slimbus = mReceiver.isCherokeeChip() && mPref.getBoolean("SLIMBUS_SEQ", true);
++       if (slimbus) {
++           enableSlimbus(DISABLE_SLIMBUS_DATA_PORT);
++       }
++       stopFM();
++       startFM();
++       if (slimbus) {
++           enableSlimbus(ENABLE_SLIMBUS_DATA_PORT);
++       }
++   }
++
+    private void startFM() {
+        Log.d(LOGTAG, "In startFM");
+        if(true == mAppShutdown) { // not to send intent to AudioManager in Shutdown
+@@ -1326,6 +1372,7 @@ public class FMRadioService extends Service
+ 
+        mStoppedOnFocusLoss = false;
+        mPlaybackInProgress = true;
++       mUseAudioSession = needsAudioSession();
+ 
+        if (mStoppedOnFactoryReset) {
+            mStoppedOnFactoryReset = false;
+@@ -1571,6 +1618,10 @@ public class FMRadioService extends Service
+              mRecorder.release();
+              mRecorder = null;
+        }
++       /* The effects may have been turned on or off meanwhile */
++       if (mEffectsObserver != null) {
++           mEffectsObserver.dispatchChange(false, null);
++       }
+        mSampleLength = (int)(SystemClock.elapsedRealtime() - mSampleStart);
+        Log.d(LOGTAG, "Sample length is " + mSampleLength);
+ 

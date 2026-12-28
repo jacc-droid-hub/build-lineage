@@ -1,0 +1,104 @@
+# PWD: packages/apps/Settings
+# Settings: Switch to receive music over Bluetooth
+#
+# On the Bluetooth page. Sets persist.vendor.service.bt.a2dp.sink and restarts Bluetooth, see
+# bluetooth-receive-music-app.
+
+diff --git a/res/values/bluetooth_receive_music_strings.xml b/res/values/bluetooth_receive_music_strings.xml
+new file mode 100644
+index 0000000..bebe8eb
+--- /dev/null
++++ b/res/values/bluetooth_receive_music_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="bluetooth_receive_music_title">Receive music</string>
++    <string name="bluetooth_receive_music_summary">Play music from other phones here, like a Bluetooth speaker. Sending music to headphones or speakers doesn\'t work while this is on. Changing it restarts Bluetooth.</string>
++</resources>
+diff --git a/res/xml/bluetooth_screen.xml b/res/xml/bluetooth_screen.xml
+index 42f71b3..207daee 100644
+--- a/res/xml/bluetooth_screen.xml
++++ b/res/xml/bluetooth_screen.xml
+@@ -36,4 +36,10 @@
+         settings:useAdminDisabledSummary="true"
+         settings:controller="com.android.settings.connecteddevice.AddDevicePreferenceController"/>
+ 
++    <SwitchPreference
++        android:key="bluetooth_receive_music"
++        android:title="@string/bluetooth_receive_music_title"
++        android:summary="@string/bluetooth_receive_music_summary"
++        settings:controller="com.android.settings.bluetooth.BluetoothReceiveMusicPreferenceController"/>
++
+ </PreferenceScreen>
+\ No newline at end of file
+diff --git a/src/com/android/settings/bluetooth/BluetoothReceiveMusicPreferenceController.java b/src/com/android/settings/bluetooth/BluetoothReceiveMusicPreferenceController.java
+new file mode 100644
+index 0000000..fd5d91a
+--- /dev/null
++++ b/src/com/android/settings/bluetooth/BluetoothReceiveMusicPreferenceController.java
+@@ -0,0 +1,65 @@
++package com.android.settings.bluetooth;
++
++import android.bluetooth.BluetoothAdapter;
++import android.content.BroadcastReceiver;
++import android.content.Context;
++import android.content.Intent;
++import android.content.IntentFilter;
++import android.os.SystemProperties;
++
++import com.android.settings.core.TogglePreferenceController;
++
++/**
++ * Makes the phone a Bluetooth speaker: the Bluetooth app starts A2dpSinkService instead of
++ * A2dpService when the property is set, see its btservice/Config.java.
++ */
++public class BluetoothReceiveMusicPreferenceController extends TogglePreferenceController {
++
++    private static final String PROPERTY = "persist.vendor.service.bt.a2dp.sink";
++
++    public BluetoothReceiveMusicPreferenceController(Context context, String key) {
++        super(context, key);
++    }
++
++    @Override
++    public int getAvailabilityStatus() {
++        return BluetoothAdapter.getDefaultAdapter() != null ? AVAILABLE : UNSUPPORTED_ON_DEVICE;
++    }
++
++    @Override
++    public boolean isChecked() {
++        return SystemProperties.getBoolean(PROPERTY, false);
++    }
++
++    @Override
++    public boolean setChecked(boolean isChecked) {
++        SystemProperties.set(PROPERTY, Boolean.toString(isChecked));
++        restartBluetooth();
++        return true;
++    }
++
++    /** The profiles are chosen when the Bluetooth app starts */
++    private void restartBluetooth() {
++        final BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
++        if (adapter == null || !adapter.isEnabled()) {
++            return;
++        }
++        // The application context, so that it is switched on again if the user leaves meanwhile
++        final Context context = mContext.getApplicationContext();
++        final BroadcastReceiver receiver = new BroadcastReceiver() {
++            @Override
++            public void onReceive(Context c, Intent intent) {
++                if (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
++                        == BluetoothAdapter.STATE_OFF) {
++                    context.unregisterReceiver(this);
++                    adapter.enable();
++                }
++            }
++        };
++        context.registerReceiver(receiver,
++                new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED));
++        if (!adapter.disable()) {
++            context.unregisterReceiver(receiver);
++        }
++    }
++}
