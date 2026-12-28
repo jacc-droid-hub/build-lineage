@@ -1,0 +1,101 @@
+# PWD: packages/apps/Nfc
+#
+# Bank cards gave a read error on phones with Sony's CXD224x NFC chip (the Japanese XZ2 series).
+# Android switches a card to raw frames and back while it looks at it. Before going back the card
+# has to be put to sleep. Newer chips (NCI 2.0) get that from Android and NXP's older ones do it by
+# themselves, but the CXD224x does neither. Sony's own NFC app sends the command too. Only used if
+# ro.hardware.nfc_nci is cxd224x.
+
+diff --git a/nci/jni/NativeNfcTag.cpp b/nci/jni/NativeNfcTag.cpp
+--- a/nci/jni/NativeNfcTag.cpp
++++ b/nci/jni/NativeNfcTag.cpp
+@@ -14,6 +14,7 @@
+  * limitations under the License.
+  */
+ 
++#include <android-base/properties.h>
+ #include <android-base/stringprintf.h>
+ #include <base/logging.h>
+ #include <errno.h>
+@@ -123,6 +124,9 @@
+ static int sCurrentConnectedTargetProtocol = NFC_PROTOCOL_UNKNOWN;
+ static int reSelect(tNFA_INTF_TYPE rfInterface, bool fSwitchIfNeeded);
+ static bool switchRfInterface(tNFA_INTF_TYPE rfInterface);
++// true if an app put an ISO-DEP tag in protocol state itself, with RATS (NFC-A)
++// or ATTRIB (NFC-B), over the frame interface
++static bool sFrameTagInProtocolState = false;
+ 
+ /*******************************************************************************
+ **
+@@ -157,6 +161,7 @@
+   }
+   sem_post(&sMakeReadonlySem);
+   sCurrentRfInterface = NFA_INTERFACE_ISO_DEP;
++  sFrameTagInProtocolState = false;
+   sCurrentConnectedTargetType = TARGET_TYPE_UNKNOWN;
+   sCurrentConnectedTargetProtocol = NFC_PROTOCOL_UNKNOWN;
+ }
+@@ -575,6 +580,24 @@
+ 
+ /*******************************************************************************
+ **
++** Function:        hostMustSleepTag
++**
++** Description:     Whether the NFCC does not put an ISO-DEP tag to sleep by
++**                  itself when it leaves the frame interface, though it only
++**                  speaks NCI 1.0. Sony's CXD224x is like that: without the
++**                  sleep command the next select always fails.
++**
++** Returns:         True if the host has to send the sleep command.
++**
++*******************************************************************************/
++static bool hostMustSleepTag() {
++  static const bool isCxd224x =
++      android::base::GetProperty("ro.hardware.nfc_nci", "") == "cxd224x";
++  return isCxd224x;
++}
++
++/*******************************************************************************
++**
+ ** Function:        reSelect
+ **
+ ** Description:     Deactivates the tag and re-selects it with the specified
+@@ -626,7 +649,24 @@
+           break;
+         }
+       }
++    } else if ((sCurrentRfInterface == NFA_INTERFACE_FRAME) &&
++               (sCurrentConnectedTargetProtocol == NFA_PROTOCOL_ISO_DEP) &&
++               hostMustSleepTag()) {
++      SyncEventGuard g3(sReconnectEvent);
++      // before RATS the tag only knows the NFC-A sleep command
++      if (sFrameTagInProtocolState) {
++        status = NFA_SendRawFrame(RW_DESELECT_REQ, sizeof(RW_DESELECT_REQ), 0);
++      } else {
++        status = NFA_SendRawFrame(RW_TAG_SLP_REQ, sizeof(RW_TAG_SLP_REQ), 0);
++      }
++      if (status != NFA_STATUS_OK) {
++        LOG(ERROR) << StringPrintf("%s: send error=%d", __func__, status);
++        break;
++      }
++      // nothing reports that it was sent, so give it time to go out
++      sReconnectEvent.wait(20);
+     }
++    sFrameTagInProtocolState = false;
+ 
+     {
+       SyncEventGuard g(sReconnectEvent);
+@@ -942,6 +982,13 @@
+       if (sCurrentConnectedTargetProtocol == NFC_PROTOCOL_MIFARE && legacy_mfc_reader) {
+         status = EXTNS_MfcTransceive(buf, bufLen);
+       } else {
++        if (sCurrentRfInterface == NFA_INTERFACE_FRAME && bufLen > 0 &&
++            ((sCurrentConnectedTargetType == TARGET_TYPE_ISO14443_3A &&
++              buf[0] == 0xE0) ||
++             (sCurrentConnectedTargetType == TARGET_TYPE_ISO14443_3B &&
++              buf[0] == 0x1D))) {
++          sFrameTagInProtocolState = true;
++        }
+         status = NFA_SendRawFrame(buf, bufLen,
+                                   NFA_DM_DEFAULT_PRESENCE_CHECK_START_DELAY);
+       }

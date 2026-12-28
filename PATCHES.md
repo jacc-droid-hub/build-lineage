@@ -123,6 +123,8 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `network-switch-timeout-30s` | `frameworks/base` |
 | `networkstack-non-google-connectivity-check` | `packages/modules/NetworkStack` |
 | `nfc-fix-hang-after-tag-removed` | `packages/apps/Nfc` |
+| `nfc-nxp-config-file-by-property` | `hardware/nxp/nfc` |
+| `nfc-sleep-cards-for-cxd224x` | `packages/apps/Nfc` |
 | `ntp-ask-router-first-then-pool` | `frameworks/base` |
 | `power-menu-emergency-and-lockdown-lineageparts` | `packages/apps/LineageParts` |
 | `recovery-always-adb-and-ask` | `bootable/recovery` |

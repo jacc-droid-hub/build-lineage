@@ -1,0 +1,35 @@
+# PWD: hardware/nxp/nfc
+#
+# The Japanese Xperia 5 II (SOG02) saw no cards: its NFC chip has its own crystal, so it needs
+# another config file than the global phones. Read the file named in
+# persist.vendor.nfc.config_file_name, as Sony's service does. Does nothing if that isn't set.
+
+diff --git a/halimpl/utils/phNxpConfig.cpp b/halimpl/utils/phNxpConfig.cpp
+index 546e04d..3719c14 100755
+--- a/halimpl/utils/phNxpConfig.cpp
++++ b/halimpl/utils/phNxpConfig.cpp
+@@ -41,6 +41,7 @@
+ #include <list>
+ #include <string>
+ #include <vector>
++#include <cutils/properties.h>
+ #include <log/log.h>
+ 
+ #include <phNxpConfig.h>
+@@ -444,6 +445,16 @@ CNfcConfig& CNfcConfig::GetInstance() {
+         return theInstance;
+       }
+     }
++    // Devices with NFC hardware variants name the config file for theirs here
++    char variantConfig[PROPERTY_VALUE_MAX];
++    if (property_get("persist.vendor.nfc.config_file_name", variantConfig, "") > 0) {
++      findConfigFilePathFromTransportConfigPaths(variantConfig, strPath);
++      theInstance.readConfig(strPath.c_str(), true);
++      if (!theInstance.empty()) {
++        return theInstance;
++      }
++      ALOGE("%s no config in %s, using %s", __func__, variantConfig, config_name);
++    }
+     findConfigFilePathFromTransportConfigPaths(config_name, strPath);
+     theInstance.readConfig(strPath.c_str(), true);
+   }
