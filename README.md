@@ -154,6 +154,14 @@ The flashable zip ends up in `out/target/product/<codename>/`.
 Each phone takes a lot of space in `out/`. If the disk is tight, build one phone at a time and
 delete its `out/target/product/<codename>` folder when you're done with it.
 
+Before you build a different phone in the same `out/`, delete the last phone's kernel headers.
+Otherwise a few shared libraries can keep using them, and that crashed the sound service on an XZ2
+Compact built right after a 5 II:
+
+```bash
+rm -rf out/soong/.intermediates/vendor/lineage/build/soong/generated_kernel_includes
+```
+
 ## Updating
 
 Undo the patches first, so `repo sync` can update the patched repos cleanly, then sync and
