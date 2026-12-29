@@ -1,0 +1,59 @@
+# PWD: packages/apps/AudioFX
+#
+# Do not attach effects to a player that has already ended. When one came and went before its
+# effects were made, the removal found nothing to remove and the effects made afterwards stayed
+# for good. After three of those Android's effect memory (512 KB) is full, and no app gets an
+# equalizer until a restart.
+
+diff --git a/src/org/lineageos/audiofx/service/SessionManager.java b/src/org/lineageos/audiofx/service/SessionManager.java
+--- a/src/org/lineageos/audiofx/service/SessionManager.java
++++ b/src/org/lineageos/audiofx/service/SessionManager.java
+@@ -46,6 +46,7 @@
+ import android.os.Message;
+ import android.util.Log;
+ import android.util.SparseArray;
++import android.util.SparseBooleanArray;
+ 
+ import org.lineageos.audiofx.backends.EffectSet;
+ import org.lineageos.audiofx.backends.EffectsFactory;
+@@ -69,6 +70,9 @@
+      */
+     private final SparseArray<EffectSet> mAudioSessionsL = new SparseArray<EffectSet>();
+ 
++    /** Sessions whose player still exists, also those waiting for their effects */
++    private final SparseBooleanArray mLiveSessionsL = new SparseBooleanArray();
++
+ 
+     private AudioDeviceInfo mCurrentDevice = null;
+ 
+@@ -136,6 +140,9 @@
+                 Log.w(TAG, "Recording in progress, not performing auto-attach!");
+                 return;
+             }
++            if (shouldHandleSession(info)) {
++                mLiveSessionsL.put(info.getSessionId(), true);
++            }
+             if (shouldHandleSession(info) &&
+                     !mHandler.hasMessages(MSG_ADD_SESSION, info.getSessionId())) {
+                 final EffectSet effects = mAudioSessionsL.get(info.getSessionId());
+@@ -154,6 +161,7 @@
+         synchronized (mAudioSessionsL) {
+             if (shouldHandleSession(info)) {
+                 int sid = info.getSessionId();
++                mLiveSessionsL.delete(sid);
+                 final EffectSet effects = mAudioSessionsL.get(sid);
+                 if (effects != null) {
+                     effects.setMarkedForDeath(true);
+@@ -326,6 +334,12 @@
+                             break;
+                         }
+ 
++                        if (!mLiveSessionsL.get(sessionId)) {
++                            // The player is gone already. Effects made now would never be
++                            // released, and a few of those fill Android's effect memory
++                            break;
++                        }
++
+                         session = mAudioSessionsL.get(sessionId);
+                         if (session == null) {
+                             try {
