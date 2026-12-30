@@ -155,6 +155,7 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `recovery-always-adb-and-ask` | `bootable/recovery` |
 | `recovery-device-usb-ids` | `bootable/recovery` |
 | `recovery-lineage16-style-menus` | `bootable/recovery` |
+| `recovery-sdcard-event-buffer` | `bootable/recovery` |
 | `recovery-touch-protocol-a-lift` | `bootable/recovery` |
 | `remove_log_check` | `system/core` |
 | `ringtone-picker-built-in` | `packages/apps/Settings` |
