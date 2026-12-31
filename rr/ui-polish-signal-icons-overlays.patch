@@ -1,0 +1,479 @@
+# PWD: packages/overlays/Resurrection
+#
+# Android 4.x status bar icons, fitted to 4.4's xxhdpi PNGs: Wi-Fi arcs and gaps, each signal bar's
+# slope and the pointed first one, empty bars at 40 % instead of 30 %, 4.4's battery and its other
+# icons turned on. The "x" for no mobile data, which 4.4 did not have, is where Android 6 to 8 put
+# it, in the place of the data label. Needs ui-polish-signal-icons-framework.
+
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_0_4_bar.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_0_4_bar.xml
+index 9fb6654..c37af81 100644
+--- a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_0_4_bar.xml
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_0_4_bar.xml
+@@ -8,19 +8,19 @@
+     <group android:translateX="-4.3" android:translateY="3.4" android:scaleX="1.1" android:scaleY="1.1">
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M12,50 L12,48.09 L21,38.27 L21,50 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M11.01,50 L21,39.01 L21,50 Z"
++            android:fillAlpha="0.4" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M23,50 L23,36.09 L32,26.27 L32,50 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M23,50 L23,36.73 L32,26.98 L32,50 Z"
++            android:fillAlpha="0.4" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M34,50 L34,24.09 L43,14.27 L43,50 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M34,50 L34,24.62 L43,14.99 L43,50 Z"
++            android:fillAlpha="0.4" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M45,50 L45,12.09 L54,2.27 L54,50 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M45,50 L45,11.79 L54,2.02 L54,50 Z"
++            android:fillAlpha="0.4" />
+     </group>
+ </vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_0_5_bar.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_0_5_bar.xml
+index 33500bb..cd1a046 100644
+--- a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_0_5_bar.xml
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_0_5_bar.xml
+@@ -8,19 +8,19 @@
+     <group android:translateX="-4.3" android:translateY="3.4" android:scaleX="1.1" android:scaleY="1.1">
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M12,50 L12,48.09 L21,38.27 L21,50 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M11,50 L11,50.00 L21,38.84 L21,50 Z"
++            android:fillAlpha="0.4" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M23,50 L23,36.09 L32,26.27 L32,50 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M23,50 L23,36.60 L32,26.56 L32,50 Z"
++            android:fillAlpha="0.4" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M34,50 L34,24.09 L43,14.27 L43,50 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M34,50 L34,24.33 L43,14.28 L43,50 Z"
++            android:fillAlpha="0.4" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M45,50 L45,12.09 L54,2.27 L54,50 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M45,50 L45,12.05 L54,2.00 L54,50 Z"
++            android:fillAlpha="0.4" />
+     </group>
+ </vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_1_4_bar.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_1_4_bar.xml
+index 0803e4b..d611a73 100644
+--- a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_1_4_bar.xml
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_1_4_bar.xml
+@@ -8,18 +8,18 @@
+     <group android:translateX="-4.3" android:translateY="3.4" android:scaleX="1.1" android:scaleY="1.1">
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M12,50 L12,48.09 L21,38.27 L21,50 Z" />
++            android:pathData="M11.01,50 L21,39.01 L21,50 Z" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M23,50 L23,36.09 L32,26.27 L32,50 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M23,50 L23,36.73 L32,26.98 L32,50 Z"
++            android:fillAlpha="0.4" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M34,50 L34,24.09 L43,14.27 L43,50 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M34,50 L34,24.62 L43,14.99 L43,50 Z"
++            android:fillAlpha="0.4" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M45,50 L45,12.09 L54,2.27 L54,50 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M45,50 L45,11.79 L54,2.02 L54,50 Z"
++            android:fillAlpha="0.4" />
+     </group>
+ </vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_1_5_bar.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_1_5_bar.xml
+index 5d1ffb8..926567d 100644
+--- a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_1_5_bar.xml
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_1_5_bar.xml
+@@ -8,18 +8,18 @@
+     <group android:translateX="-4.3" android:translateY="3.4" android:scaleX="1.1" android:scaleY="1.1">
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M12,50 L12,48.09 L21,38.27 L21,50 Z" />
++            android:pathData="M11,50 L11,50.00 L21,38.84 L21,50 Z" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M23,50 L23,36.09 L32,26.27 L32,50 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M23,50 L23,36.60 L32,26.56 L32,50 Z"
++            android:fillAlpha="0.4" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M34,50 L34,24.09 L43,14.27 L43,50 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M34,50 L34,24.33 L43,14.28 L43,50 Z"
++            android:fillAlpha="0.4" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M45,50 L45,12.09 L54,2.27 L54,50 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M45,50 L45,12.05 L54,2.00 L54,50 Z"
++            android:fillAlpha="0.4" />
+     </group>
+ </vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_2_4_bar.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_2_4_bar.xml
+index 9e20664..d68771e 100644
+--- a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_2_4_bar.xml
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_2_4_bar.xml
+@@ -8,17 +8,17 @@
+     <group android:translateX="-4.3" android:translateY="3.4" android:scaleX="1.1" android:scaleY="1.1">
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M12,50 L12,48.09 L21,38.27 L21,50 Z" />
++            android:pathData="M11.01,50 L21,39.01 L21,50 Z" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M23,50 L23,36.09 L32,26.27 L32,50 Z" />
++            android:pathData="M23,50 L23,36.73 L32,26.98 L32,50 Z" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M34,50 L34,24.09 L43,14.27 L43,50 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M34,50 L34,24.62 L43,14.99 L43,50 Z"
++            android:fillAlpha="0.4" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M45,50 L45,12.09 L54,2.27 L54,50 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M45,50 L45,11.79 L54,2.02 L54,50 Z"
++            android:fillAlpha="0.4" />
+     </group>
+ </vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_2_5_bar.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_2_5_bar.xml
+index a67d366..fae4e51 100644
+--- a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_2_5_bar.xml
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_2_5_bar.xml
+@@ -8,17 +8,17 @@
+     <group android:translateX="-4.3" android:translateY="3.4" android:scaleX="1.1" android:scaleY="1.1">
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M12,50 L12,48.09 L21,38.27 L21,50 Z" />
++            android:pathData="M11,50 L11,50.00 L21,38.84 L21,50 Z" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M23,50 L23,36.09 L32,26.27 L32,50 Z" />
++            android:pathData="M23,50 L23,36.60 L32,26.56 L32,50 Z" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M34,50 L34,24.09 L43,14.27 L43,50 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M34,50 L34,24.33 L43,14.28 L43,50 Z"
++            android:fillAlpha="0.4" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M45,50 L45,12.09 L54,2.27 L54,50 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M45,50 L45,12.05 L54,2.00 L54,50 Z"
++            android:fillAlpha="0.4" />
+     </group>
+ </vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_3_4_bar.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_3_4_bar.xml
+index 358d53a..42e8eee 100644
+--- a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_3_4_bar.xml
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_3_4_bar.xml
+@@ -8,16 +8,16 @@
+     <group android:translateX="-4.3" android:translateY="3.4" android:scaleX="1.1" android:scaleY="1.1">
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M12,50 L12,48.09 L21,38.27 L21,50 Z" />
++            android:pathData="M11.01,50 L21,39.01 L21,50 Z" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M23,50 L23,36.09 L32,26.27 L32,50 Z" />
++            android:pathData="M23,50 L23,36.73 L32,26.98 L32,50 Z" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M34,50 L34,24.09 L43,14.27 L43,50 Z" />
++            android:pathData="M34,50 L34,24.62 L43,14.99 L43,50 Z" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M45,50 L45,12.09 L54,2.27 L54,50 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M45,50 L45,11.79 L54,2.02 L54,50 Z"
++            android:fillAlpha="0.4" />
+     </group>
+ </vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_3_5_bar.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_3_5_bar.xml
+index c757fd7..4f5bd93 100644
+--- a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_3_5_bar.xml
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_3_5_bar.xml
+@@ -8,17 +8,17 @@
+     <group android:translateX="-4.3" android:translateY="3.4" android:scaleX="1.1" android:scaleY="1.1">
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M12,50 L12,48.09 L21,38.27 L21,50 Z" />
++            android:pathData="M11,50 L11,50.00 L21,38.84 L21,50 Z" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M23,50 L23,36.09 L32,26.27 L32,50 Z" />
++            android:pathData="M23,50 L23,36.60 L32,26.56 L32,50 Z" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M34,50 L34,24.09 L43,14.27 L43,50 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M34,50 L34,24.33 L43,14.28 L43,50 Z"
++            android:fillAlpha="0.4" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M45,50 L45,12.09 L54,2.27 L54,50 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M45,50 L45,12.05 L54,2.00 L54,50 Z"
++            android:fillAlpha="0.4" />
+     </group>
+ </vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_4_4_bar.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_4_4_bar.xml
+index 3078825..9156c07 100644
+--- a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_4_4_bar.xml
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_4_4_bar.xml
+@@ -8,15 +8,15 @@
+     <group android:translateX="-4.3" android:translateY="3.4" android:scaleX="1.1" android:scaleY="1.1">
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M12,50 L12,48.09 L21,38.27 L21,50 Z" />
++            android:pathData="M11.01,50 L21,39.01 L21,50 Z" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M23,50 L23,36.09 L32,26.27 L32,50 Z" />
++            android:pathData="M23,50 L23,36.73 L32,26.98 L32,50 Z" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M34,50 L34,24.09 L43,14.27 L43,50 Z" />
++            android:pathData="M34,50 L34,24.62 L43,14.99 L43,50 Z" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M45,50 L45,12.09 L54,2.27 L54,50 Z" />
++            android:pathData="M45,50 L45,11.79 L54,2.02 L54,50 Z" />
+     </group>
+ </vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_4_5_bar.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_4_5_bar.xml
+index f1153a6..35e5f4a 100644
+--- a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_4_5_bar.xml
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_4_5_bar.xml
+@@ -8,16 +8,16 @@
+     <group android:translateX="-4.3" android:translateY="3.4" android:scaleX="1.1" android:scaleY="1.1">
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M12,50 L12,48.09 L21,38.27 L21,50 Z" />
++            android:pathData="M11,50 L11,50.00 L21,38.84 L21,50 Z" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M23,50 L23,36.09 L32,26.27 L32,50 Z" />
++            android:pathData="M23,50 L23,36.60 L32,26.56 L32,50 Z" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M34,50 L34,24.09 L43,14.27 L43,50 Z" />
++            android:pathData="M34,50 L34,24.33 L43,14.28 L43,50 Z" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M45,50 L45,12.09 L54,2.27 L54,50 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M45,50 L45,12.05 L54,2.00 L54,50 Z"
++            android:fillAlpha="0.4" />
+     </group>
+ </vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_5_5_bar.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_5_5_bar.xml
+index 2a33ee6..51aac88 100644
+--- a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_5_5_bar.xml
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_signal_cellular_5_5_bar.xml
+@@ -8,15 +8,15 @@
+     <group android:translateX="-4.3" android:translateY="3.4" android:scaleX="1.1" android:scaleY="1.1">
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M12,50 L12,48.09 L21,38.27 L21,50 Z" />
++            android:pathData="M11,50 L11,50.00 L21,38.84 L21,50 Z" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M23,50 L23,36.09 L32,26.27 L32,50 Z" />
++            android:pathData="M23,50 L23,36.60 L32,26.56 L32,50 Z" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M34,50 L34,24.09 L43,14.27 L43,50 Z" />
++            android:pathData="M34,50 L34,24.33 L43,14.28 L43,50 Z" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M45,50 L45,12.09 L54,2.27 L54,50 Z" />
++            android:pathData="M45,50 L45,12.05 L54,2.00 L54,50 Z" />
+     </group>
+ </vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_0.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_0.xml
+index 8f33357..8b1b533 100644
+--- a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_0.xml
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_0.xml
+@@ -8,19 +8,19 @@
+     <group android:translateX="-0.45" android:translateY="3.95" android:scaleX="1.1" android:scaleY="1.1">
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M21.47,39.92 A12.5,12.5 0 0 1 37.53,39.92 L29.5,49.5 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M22.18,39.73 A11.23,11.23 0 0 1 37.06,39.73 L29.62,48.26 Z"
++            android:fillAlpha="0.4" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M14.39,31.5 A23.5,23.5 0 0 1 44.61,31.5 L39.46,37.63 A15.5,15.5 0 0 0 19.54,37.63 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M14.67,31.12 A24.59,24.59 0 0 1 44.56,31.12 L38.45,38.12 A13.61,13.61 0 0 0 20.78,38.12 Z"
++            android:fillAlpha="0.4" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M7.32,23.07 A34.5,34.5 0 0 1 51.68,23.07 L46.53,29.2 A26.5,26.5 0 0 0 12.47,29.2 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M7.45,22.83 A36.92,36.92 0 0 1 51.79,22.83 L45.97,29.50 A27.00,27.00 0 0 0 13.27,29.50 Z"
++            android:fillAlpha="0.4" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M0.9,15.41 A44.5,44.5 0 0 1 58.1,15.41 L53.6,20.77 A37.5,37.5 0 0 0 5.4,20.77 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M0.31,14.64 A48.71,48.71 0 0 1 58.93,14.64 L53.16,21.26 A39.12,39.12 0 0 0 6.08,21.26 Z"
++            android:fillAlpha="0.4" />
+     </group>
+ </vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_1.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_1.xml
+index cb94beb..6551695 100644
+--- a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_1.xml
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_1.xml
+@@ -8,18 +8,18 @@
+     <group android:translateX="-0.45" android:translateY="3.95" android:scaleX="1.1" android:scaleY="1.1">
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M21.47,39.92 A12.5,12.5 0 0 1 37.53,39.92 L29.5,49.5 Z" />
++            android:pathData="M22.18,39.73 A11.23,11.23 0 0 1 37.06,39.73 L29.62,48.26 Z" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M14.39,31.5 A23.5,23.5 0 0 1 44.61,31.5 L39.46,37.63 A15.5,15.5 0 0 0 19.54,37.63 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M14.67,31.12 A24.59,24.59 0 0 1 44.56,31.12 L38.45,38.12 A13.61,13.61 0 0 0 20.78,38.12 Z"
++            android:fillAlpha="0.4" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M7.32,23.07 A34.5,34.5 0 0 1 51.68,23.07 L46.53,29.2 A26.5,26.5 0 0 0 12.47,29.2 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M7.45,22.83 A36.92,36.92 0 0 1 51.79,22.83 L45.97,29.50 A27.00,27.00 0 0 0 13.27,29.50 Z"
++            android:fillAlpha="0.4" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M0.9,15.41 A44.5,44.5 0 0 1 58.1,15.41 L53.6,20.77 A37.5,37.5 0 0 0 5.4,20.77 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M0.31,14.64 A48.71,48.71 0 0 1 58.93,14.64 L53.16,21.26 A39.12,39.12 0 0 0 6.08,21.26 Z"
++            android:fillAlpha="0.4" />
+     </group>
+ </vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_2.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_2.xml
+index e0ed929..97105a2 100644
+--- a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_2.xml
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_2.xml
+@@ -8,17 +8,17 @@
+     <group android:translateX="-0.45" android:translateY="3.95" android:scaleX="1.1" android:scaleY="1.1">
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M21.47,39.92 A12.5,12.5 0 0 1 37.53,39.92 L29.5,49.5 Z" />
++            android:pathData="M22.18,39.73 A11.23,11.23 0 0 1 37.06,39.73 L29.62,48.26 Z" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M14.39,31.5 A23.5,23.5 0 0 1 44.61,31.5 L39.46,37.63 A15.5,15.5 0 0 0 19.54,37.63 Z" />
++            android:pathData="M14.67,31.12 A24.59,24.59 0 0 1 44.56,31.12 L38.45,38.12 A13.61,13.61 0 0 0 20.78,38.12 Z" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M7.32,23.07 A34.5,34.5 0 0 1 51.68,23.07 L46.53,29.2 A26.5,26.5 0 0 0 12.47,29.2 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M7.45,22.83 A36.92,36.92 0 0 1 51.79,22.83 L45.97,29.50 A27.00,27.00 0 0 0 13.27,29.50 Z"
++            android:fillAlpha="0.4" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M0.9,15.41 A44.5,44.5 0 0 1 58.1,15.41 L53.6,20.77 A37.5,37.5 0 0 0 5.4,20.77 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M0.31,14.64 A48.71,48.71 0 0 1 58.93,14.64 L53.16,21.26 A39.12,39.12 0 0 0 6.08,21.26 Z"
++            android:fillAlpha="0.4" />
+     </group>
+ </vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_3.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_3.xml
+index 25a1389..a21a5c0 100644
+--- a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_3.xml
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_3.xml
+@@ -8,16 +8,16 @@
+     <group android:translateX="-0.45" android:translateY="3.95" android:scaleX="1.1" android:scaleY="1.1">
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M21.47,39.92 A12.5,12.5 0 0 1 37.53,39.92 L29.5,49.5 Z" />
++            android:pathData="M22.18,39.73 A11.23,11.23 0 0 1 37.06,39.73 L29.62,48.26 Z" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M14.39,31.5 A23.5,23.5 0 0 1 44.61,31.5 L39.46,37.63 A15.5,15.5 0 0 0 19.54,37.63 Z" />
++            android:pathData="M14.67,31.12 A24.59,24.59 0 0 1 44.56,31.12 L38.45,38.12 A13.61,13.61 0 0 0 20.78,38.12 Z" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M7.32,23.07 A34.5,34.5 0 0 1 51.68,23.07 L46.53,29.2 A26.5,26.5 0 0 0 12.47,29.2 Z" />
++            android:pathData="M7.45,22.83 A36.92,36.92 0 0 1 51.79,22.83 L45.97,29.50 A27.00,27.00 0 0 0 13.27,29.50 Z" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M0.9,15.41 A44.5,44.5 0 0 1 58.1,15.41 L53.6,20.77 A37.5,37.5 0 0 0 5.4,20.77 Z"
+-            android:fillAlpha="0.3" />
++            android:pathData="M0.31,14.64 A48.71,48.71 0 0 1 58.93,14.64 L53.16,21.26 A39.12,39.12 0 0 0 6.08,21.26 Z"
++            android:fillAlpha="0.4" />
+     </group>
+ </vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_4.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_4.xml
+index 74621a2..e538ecb 100644
+--- a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_4.xml
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/drawable/ic_wifi_signal_4.xml
+@@ -8,15 +8,15 @@
+     <group android:translateX="-0.45" android:translateY="3.95" android:scaleX="1.1" android:scaleY="1.1">
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M21.47,39.92 A12.5,12.5 0 0 1 37.53,39.92 L29.5,49.5 Z" />
++            android:pathData="M22.18,39.73 A11.23,11.23 0 0 1 37.06,39.73 L29.62,48.26 Z" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M14.39,31.5 A23.5,23.5 0 0 1 44.61,31.5 L39.46,37.63 A15.5,15.5 0 0 0 19.54,37.63 Z" />
++            android:pathData="M14.67,31.12 A24.59,24.59 0 0 1 44.56,31.12 L38.45,38.12 A13.61,13.61 0 0 0 20.78,38.12 Z" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M7.32,23.07 A34.5,34.5 0 0 1 51.68,23.07 L46.53,29.2 A26.5,26.5 0 0 0 12.47,29.2 Z" />
++            android:pathData="M7.45,22.83 A36.92,36.92 0 0 1 51.79,22.83 L45.97,29.50 A27.00,27.00 0 0 0 13.27,29.50 Z" />
+         <path
+             android:fillColor="#FFFFFFFF"
+-            android:pathData="M0.9,15.41 A44.5,44.5 0 0 1 58.1,15.41 L53.6,20.77 A37.5,37.5 0 0 0 5.4,20.77 Z" />
++            android:pathData="M0.31,14.64 A48.71,48.71 0 0 1 58.93,14.64 L53.16,21.26 A39.12,39.12 0 0 0 6.08,21.26 Z" />
+     </group>
+ </vector>
+diff --git a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/values/config.xml b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/values/config.xml
+index 40bc16b..a8e7472 100644
+--- a/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/values/config.xml
++++ b/themes/statusbar_icons/KitKatStatusbarIconsOverlay/res/values/config.xml
+@@ -1,8 +1,16 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Android 4.x (KitKat) battery shape, on Q's 12x20 battery canvas -->
+ <resources>
+-    <string name="config_batterymeterPerimeterPath" translatable="false">M3,0 H9 V2 H12 V20 H0 V2 H3 Z</string>
+-    <string name="config_batterymeterErrorPerimeterPath" translatable="false">M3,0 H9 V2 H12 V20 H0 V2 H3 Z</string>
+-    <string name="config_batterymeterFillMask" translatable="false">M0,2 H12 V20 H0 Z</string>
++    <string name="config_batterymeterPerimeterPath" translatable="false">M3,0 H9 V2.4 H12 V20 H0 V2.4 H3 Z</string>
++    <string name="config_batterymeterErrorPerimeterPath" translatable="false">M3,0 H9 V2.4 H12 V20 H0 V2.4 H3 Z</string>
++    <string name="config_batterymeterFillMask" translatable="false">M0,2.4 H12 V20 H0 Z</string>
++    <string name="config_batterymeterBoltPath" translatable="false">M3.93,5.33 L9.42,5.33 L6.13,10.09 L10.29,10.09 L2.74,18.24 L5.37,11.47 L2.67,11.47 Z</string>
+     <bool name="config_batterymeterDualTone">true</bool>
++    <!-- 4.4's data label on the old style signal icon, and its battery proportions -->
++    <bool name="config_statusbar4xIcons">true</bool>
++    <!-- The "x" for no mobile data, which 4.4 did not have: where Android 6 to 8 put it, in the
++         place of the data label, with nothing cut out of the triangle -->
++    <string name="config_signalXPath" translatable="false">M6.73,11.50 L4.18,8.96 L1.64,11.50 L0.12,9.99 L2.67,7.44 L0.12,4.90 L1.64,3.38 L4.18,5.93 L6.73,3.38 L8.25,4.90 L5.70,7.44 L8.25,9.99 Z</string>
++    <item name="config_signalCutoutWidthFraction" format="float" type="dimen">0</item>
++    <item name="config_signalCutoutHeightFraction" format="float" type="dimen">0</item>
+ </resources>

@@ -326,6 +326,8 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `statusbar-scale-contents-settings` | `packages/apps/Settings` |
 | `statusbar-scale-contents-vendor` | `vendor/rr` |
 | `systemui-wallpaper-reveal-use-stop-duration` | `frameworks/base` |
+| `ui-polish-signal-icons-framework` | `frameworks/base` |
+| `ui-polish-signal-icons-overlays` | `packages/overlays/Resurrection` |
 | `ui-radius-rectangle-overlays` | `packages/overlays/Resurrection` |
 | `text-style-everywhere-framework` | `frameworks/base` |
 | `text-style-everywhere-settings` | `packages/apps/Settings` |
