@@ -39,7 +39,7 @@ Both manifest sets hold the same files except for microG:
 
 | File | What |
 |---|---|
-| `roomservice.xml` | the device, kernel and vendor repos, XperiaModules (XperiaParts and the shared Sony code), Cromite, and this repo |
+| `roomservice.xml` | the device, kernel and vendor repos, XperiaModules (XperiaParts and the shared Sony code), Cromite, the classic apps (`vendor/classic`), and this repo |
 | `removal_manifest.xml` | drops the macOS prebuilts |
 | `microg.xml` (17.1) / `microg-pin.xml` (RR-Q) | microG `vendor/partner_gms` pinned to `0594cee`; newer revisions don't boot on Android 10 |
 

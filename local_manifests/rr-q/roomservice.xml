@@ -46,5 +46,6 @@
   <project path="hardware/sony/SonyOpenTelephony" remote="github" name="LineageOS/android_hardware_sony_SonyOpenTelephony" />
   <project name="jacc-droid-hub/android_hardware_sony_XperiaModules" path="hardware/sony/XperiaModules" remote="github" revision="lineage-17.1" />
   <project name="jacc-droid-hub/android_vendor_cromite" path="vendor/cromite" remote="github" revision="lineage-17.1" />
+  <project name="jacc-droid-hub/android_vendor_classic" path="vendor/classic" remote="github" revision="lineage-17.1" />
   <project name="jacc-droid-hub/build-lineage" path="build-lineage" remote="github" revision="lineage-17.1" />
 </manifest>
