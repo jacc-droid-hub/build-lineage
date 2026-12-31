@@ -1,0 +1,26 @@
+# PWD: system/core
+#
+# Battery use: read the charge from Qualcomm's "charge_counter_shadow" where the kernel has it.
+# The plain counter drifts in standby (622 mAh in 13 hours on the XZ2 Compact while the level fell
+# 5 %, and above the battery's full charge on two phones), and Settings showed the difference as
+# "Miscellaneous". The shadow counter follows the level, which the gauge corrects by voltage.
+
+diff --git a/healthd/BatteryMonitor.cpp b/healthd/BatteryMonitor.cpp
+index 804291e2a..ff16e02f0 100644
+--- a/healthd/BatteryMonitor.cpp
++++ b/healthd/BatteryMonitor.cpp
+@@ -611,6 +611,14 @@ void BatteryMonitor::init(struct healthd_config *hc) {
+                         mHealthdConfig->batteryCurrentAvgPath = path;
+                 }
+ 
++                if (mHealthdConfig->batteryChargeCounterPath.isEmpty()) {
++                    // Qualcomm's plain counter drifts by tens of mA in standby. This one follows
++                    // the level, which the gauge corrects by voltage
++                    path = POWER_SUPPLY_SYSFS_PATH "/bms/charge_counter_shadow";
++                    if (access(path, R_OK) == 0)
++                        mHealthdConfig->batteryChargeCounterPath = path;
++                }
++
+                 if (mHealthdConfig->batteryChargeCounterPath.isEmpty()) {
+                     path.clear();
+                     path.appendFormat("%s/%s/charge_counter",

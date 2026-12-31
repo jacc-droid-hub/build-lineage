@@ -1,15 +1,27 @@
 # PWD: packages/apps/Settings
 #
-# The battery usage list shows each entry's share of all usage since the last full charge, so it adds up
-# to 100% and no longer to the battery percentage used. It starts with the full device usage (screen,
-# Android, "Miscellaneous" for what could not be assigned). The menu still switches to apps only. The
-# app info page shows the same share.
+# The battery usage list shows each entry's share of all usage since the last full charge, so it
+# adds up to 100% and no longer to the battery percentage used. The page has two lists: apps, and
+# the system (screen, Android, idle, the radios, "Miscellaneous" for what could not be assigned).
+# The menu still switches to apps only. The app info page shows the same share.
 
+diff --git a/res/values/classic_battery_strings.xml b/res/values/classic_battery_strings.xml
+new file mode 100644
+index 0000000000..53a5b923cc
+--- /dev/null
++++ b/res/values/classic_battery_strings.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <!-- Battery usage page: apps and the phone itself in separate lists -->
++    <string name="classic_battery_usage_apps">Battery usage by apps since full charge</string>
++    <string name="classic_battery_usage_system">Battery usage by the system since full charge</string>
++</resources>
 diff --git a/res/values/strings.xml b/res/values/strings.xml
-index 38b722ac8b..ccf91e7bfb 100644
+index 9c2e5116d8..d4c3c03426 100644
 --- a/res/values/strings.xml
 +++ b/res/values/strings.xml
-@@ -9207,7 +9207,7 @@
+@@ -9188,7 +9188,7 @@
          Allowing <xliff:g id="app_name" example="Settings">%1$s</xliff:g> to always run in the background may reduce battery life.
          \n\nYou can change this later from Settings > Apps &amp; notifications.</string>
      <!-- Summary of power usage for an app [CHAR LIMIT=NONE] -->
@@ -18,6 +30,22 @@ index 38b722ac8b..ccf91e7bfb 100644
  
      <!-- Title of a group of settings that let you manage settings that affect battery life [CHAR LIMIT=60] -->
      <string name="battery_power_management">Power management</string>
+diff --git a/res/xml/power_usage_advanced.xml b/res/xml/power_usage_advanced.xml
+index d32611ce96..7886a6fd79 100644
+--- a/res/xml/power_usage_advanced.xml
++++ b/res/xml/power_usage_advanced.xml
+@@ -26,6 +26,10 @@
+ 
+     <PreferenceCategory
+         android:key="app_list"
+-        android:title="@string/power_usage_list_summary"/>
++        android:title="@string/classic_battery_usage_apps"/>
++
++    <PreferenceCategory
++        android:key="app_list_system"
++        android:title="@string/classic_battery_usage_system"/>
+ 
+ </PreferenceScreen>
 diff --git a/src/com/android/settings/applications/appinfo/AppBatteryPreferenceController.java b/src/com/android/settings/applications/appinfo/AppBatteryPreferenceController.java
 index 6e4818ab92..b972991349 100644
 --- a/src/com/android/settings/applications/appinfo/AppBatteryPreferenceController.java
@@ -51,22 +79,61 @@ index 6e4818ab92..b972991349 100644
          } else {
              mPreference.setSummary(mContext.getString(R.string.no_battery_summary));
 diff --git a/src/com/android/settings/fuelgauge/BatteryAppListPreferenceController.java b/src/com/android/settings/fuelgauge/BatteryAppListPreferenceController.java
-index 7741a979a9..9cbe2910f9 100644
+index 7741a979a9..f27e6af5c5 100644
 --- a/src/com/android/settings/fuelgauge/BatteryAppListPreferenceController.java
 +++ b/src/com/android/settings/fuelgauge/BatteryAppListPreferenceController.java
-@@ -177,11 +177,8 @@ public class BatteryAppListPreferenceController extends AbstractPreferenceContro
-         mAppListGroup.setTitle(R.string.power_usage_list_summary);
+@@ -71,6 +71,8 @@ public class BatteryAppListPreferenceController extends AbstractPreferenceContro
+     private final String mPreferenceKey;
+     @VisibleForTesting
+     PreferenceGroup mAppListGroup;
++    /** The system's own use: services, the screen, idle, the radios. */
++    private PreferenceGroup mSystemListGroup;
+     private BatteryStatsHelper mBatteryStatsHelper;
+     private ArrayMap<String, Preference> mPreferenceCache;
+     @VisibleForTesting
+@@ -89,6 +91,10 @@ public class BatteryAppListPreferenceController extends AbstractPreferenceContro
+                     PowerGaugePreference pgp =
+                             (PowerGaugePreference) mAppListGroup.findPreference(
+                                     Integer.toString(entry.sipper.uidObj.getUid()));
++                    if (pgp == null && mSystemListGroup != null) {
++                        pgp = (PowerGaugePreference) mSystemListGroup.findPreference(
++                                Integer.toString(entry.sipper.uidObj.getUid()));
++                    }
+                     if (pgp != null) {
+                         final int userId = UserHandle.getUserId(entry.sipper.getUid());
+                         final UserHandle userHandle = new UserHandle(userId);
+@@ -144,6 +150,7 @@ public class BatteryAppListPreferenceController extends AbstractPreferenceContro
+         super.displayPreference(screen);
+         mPrefContext = screen.getContext();
+         mAppListGroup = screen.findPreference(mPreferenceKey);
++        mSystemListGroup = screen.findPreference(mPreferenceKey + "_system");
+     }
  
+     @Override
+@@ -174,32 +181,34 @@ public class BatteryAppListPreferenceController extends AbstractPreferenceContro
+         }
+ 
+         mBatteryStatsHelper = statsHelper;
+-        mAppListGroup.setTitle(R.string.power_usage_list_summary);
+-
          final PowerProfile powerProfile = statsHelper.getPowerProfile();
 -        final BatteryStats stats = statsHelper.getStats();
          final double averagePower = powerProfile.getAveragePower(PowerProfile.POWER_SCREEN_FULL);
-         boolean addedSome = false;
+-        boolean addedSome = false;
 -        final int dischargeAmount = USE_FAKE_DATA ? 5000
 -                : stats != null ? stats.getDischargeAmount(STATS_TYPE) : 0;
  
-         cacheRemoveAllPrefs(mAppListGroup);
+-        cacheRemoveAllPrefs(mAppListGroup);
++        mPreferenceCache = new ArrayMap<>();
++        cacheAllPrefs(mAppListGroup);
          mAppListGroup.setOrderingAsAdded(false);
-@@ -189,17 +186,18 @@ public class BatteryAppListPreferenceController extends AbstractPreferenceContro
++        if (mSystemListGroup != null) {
++            cacheAllPrefs(mSystemListGroup);
++            mSystemListGroup.setOrderingAsAdded(false);
++        }
++        int appCount = 0;
++        int systemCount = 0;
+ 
          if (averagePower >= MIN_AVERAGE_POWER_THRESHOLD_MILLI_AMP || USE_FAKE_DATA) {
              final List<BatterySipper> usageList = getCoalescedUsageList(
                      USE_FAKE_DATA ? getFakeStats() : statsHelper.getUsageList());
@@ -90,7 +157,48 @@ index 7741a979a9..9cbe2910f9 100644
  
                  if (((int) (percentOfTotal + .5)) < 1) {
                      continue;
-@@ -352,9 +350,8 @@ public class BatteryAppListPreferenceController extends AbstractPreferenceContro
+@@ -207,6 +216,10 @@ public class BatteryAppListPreferenceController extends AbstractPreferenceContro
+                 if (shouldHideSipper(sipper)) {
+                     continue;
+                 }
++                final boolean isSystem = mSystemListGroup != null && isSystemUse(sipper);
++                if ((isSystem ? systemCount : appCount) >= MAX_ITEMS_TO_LIST) {
++                    continue;
++                }
+                 final UserHandle userHandle = new UserHandle(UserHandle.getUserId(sipper.getUid()));
+                 final BatteryEntry entry = new BatteryEntry(mActivity, mHandler, mUserManager,
+                         sipper);
+@@ -233,18 +246,22 @@ public class BatteryAppListPreferenceController extends AbstractPreferenceContro
+                             BatteryUtils.StatusType.FOREGROUND, sipper.uidObj, STATS_TYPE);
+                 }
+                 setUsageSummary(pref, sipper);
+-                addedSome = true;
+-                mAppListGroup.addPreference(pref);
+-                if (mAppListGroup.getPreferenceCount() - getCachedCount()
+-                        > (MAX_ITEMS_TO_LIST + 1)) {
+-                    break;
++                if (isSystem) {
++                    systemCount++;
++                    mSystemListGroup.addPreference(pref);
++                } else {
++                    appCount++;
++                    mAppListGroup.addPreference(pref);
+                 }
+             }
+         }
+-        if (!addedSome) {
++        if (appCount == 0) {
+             addNotAvailableMessage();
+         }
+-        removeCachedPrefs(mAppListGroup);
++        removeCachedPrefs();
++        if (mSystemListGroup != null) {
++            mSystemListGroup.setVisible(systemCount > 0);
++        }
+ 
+         BatteryEntry.startRequestQueue();
+     }
+@@ -352,9 +369,8 @@ public class BatteryAppListPreferenceController extends AbstractPreferenceContro
  
      @VisibleForTesting
      boolean shouldHideSipper(BatterySipper sipper) {
@@ -101,6 +209,44 @@ index 7741a979a9..9cbe2910f9 100644
                  || mBatteryUtils.isHiddenSystemModule(sipper);
      }
  
+@@ -379,8 +395,15 @@ public class BatteryAppListPreferenceController extends AbstractPreferenceContro
+         return Integer.toString(uid);
+     }
+ 
+-    private void cacheRemoveAllPrefs(PreferenceGroup group) {
+-        mPreferenceCache = new ArrayMap<>();
++    /** Whether this is the phone itself rather than an app. */
++    private boolean isSystemUse(BatterySipper sipper) {
++        if (sipper.drainType != DrainType.APP) {
++            return sipper.drainType != DrainType.USER;
++        }
++        return isSystemUid(sipper.getUid());
++    }
++
++    private void cacheAllPrefs(PreferenceGroup group) {
+         final int N = group.getPreferenceCount();
+         for (int i = 0; i < N; i++) {
+             Preference p = group.getPreference(i);
+@@ -439,17 +462,13 @@ public class BatteryAppListPreferenceController extends AbstractPreferenceContro
+         return mPreferenceCache != null ? mPreferenceCache.remove(key) : null;
+     }
+ 
+-    private void removeCachedPrefs(PreferenceGroup group) {
++    private void removeCachedPrefs() {
+         for (Preference p : mPreferenceCache.values()) {
+-            group.removePreference(p);
++            p.getParent().removePreference(p);
+         }
+         mPreferenceCache = null;
+     }
+ 
+-    private int getCachedCount() {
+-        return mPreferenceCache != null ? mPreferenceCache.size() : 0;
+-    }
+-
+     private void addNotAvailableMessage() {
+         final String NOT_AVAILABLE = "not_available";
+         Preference notAvailable = getCachedPreference(NOT_AVAILABLE);
 diff --git a/src/com/android/settings/fuelgauge/BatteryUtils.java b/src/com/android/settings/fuelgauge/BatteryUtils.java
 index 03387f9ef8..6f321e998e 100644
 --- a/src/com/android/settings/fuelgauge/BatteryUtils.java

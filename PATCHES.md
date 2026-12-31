@@ -55,6 +55,7 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 | `audiofx-tell-fm-radio` | `packages/apps/AudioFX` |
 | `audiofx-watch-for-ended-players` | `packages/apps/AudioFX` |
 | `battery-usage-counted-charge` | `frameworks/base` |
+| `battery-charge-counter-follows-level` | `system/core` |
 | `battery-usage-shares-of-100` | `packages/apps/Settings` |
 | `bluetooth-find-media-metrics-sepolicy` | `system/sepolicy` |
 | `bluetooth-icon-when-on` | `frameworks/base` |
