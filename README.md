@@ -8,6 +8,8 @@ Revived (RR-Q), both Android 10, on Sony Xperia phones.
 | Codename | Phone | Platform | Status |
 |---|---|---|---|
 | lilac | Xperia XZ1 Compact | yoshino (msm8998) | tested |
+| poplar | Xperia XZ1 | yoshino (msm8998) | untested |
+| maple | Xperia XZ Premium | yoshino (msm8998) | untested |
 | pioneer | Xperia XA2 | nile (sdm630) | tested |
 | discovery | Xperia XA2 Ultra | nile (sdm630) | untested |
 | voyager | Xperia XA2 Plus | nile (sdm630) | untested |
@@ -21,7 +23,8 @@ Revived (RR-Q), both Android 10, on Sony Xperia phones.
 | pdx203 | Xperia 1 II | edo (sm8250) | untested |
 | pdx204 | Xperia PRO | edo (sm8250) | untested |
 
-"Untested" means it builds, but nobody has run it on the phone yet.
+"Untested" means nobody has run it on the phone yet, and a complete build may not have been tried
+either.
 
 ## What's in here
 
