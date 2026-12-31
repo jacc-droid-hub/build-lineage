@@ -1,0 +1,176 @@
+# PWD: packages/apps/Trebuchet
+#
+# Opening an app from the launcher and going back home follow the developer options' "Transition
+# animation scale", like the transitions the system runs itself. They followed "Animator duration
+# scale", so they could not be made faster without also changing the volume panel, the screen off
+# animation and so on.
+
+diff --git a/quickstep/src/com/android/launcher3/QuickstepAppTransitionManagerImpl.java b/quickstep/src/com/android/launcher3/QuickstepAppTransitionManagerImpl.java
+index a91410cd9..7f2968fb7 100644
+--- a/quickstep/src/com/android/launcher3/QuickstepAppTransitionManagerImpl.java
++++ b/quickstep/src/com/android/launcher3/QuickstepAppTransitionManagerImpl.java
+@@ -54,6 +54,7 @@ import android.os.Build;
+ import android.os.CancellationSignal;
+ import android.os.Handler;
+ import android.os.Looper;
++import android.provider.Settings;
+ import android.util.Pair;
+ import android.view.View;
+ 
+@@ -184,6 +185,18 @@ public abstract class QuickstepAppTransitionManagerImpl extends LauncherAppTrans
+         mShelfPeekAnim = new ShelfPeekAnim(mLauncher);
+     }
+ 
++    /**
++     * Applies the "Transition animation scale" of the developer options, as the system does to
++     * the transitions it runs itself. This app's own animations follow "Animator duration scale",
++     * so opening and closing apps would keep that speed.
++     */
++    private long scaled(long duration) {
++        final float scale = Settings.Global.getFloat(mLauncher.getContentResolver(),
++                Settings.Global.TRANSITION_ANIMATION_SCALE, 1f);
++        // Not 0: the animation listeners divide by it
++        return Math.max(1, (long) (duration * scale));
++    }
++
+     public ShelfPeekAnim getShelfPeekAnim() {
+         return mShelfPeekAnim;
+     }
+@@ -236,10 +249,10 @@ public abstract class QuickstepAppTransitionManagerImpl extends LauncherAppTrans
+             // recents launch or not for sure until we know the opening app targets.
+             long duration = fromRecents
+                     ? RECENTS_LAUNCH_DURATION
+-                    : APP_LAUNCH_DURATION;
++                    : scaled(APP_LAUNCH_DURATION);
+ 
+-            long statusBarTransitionDelay = duration - STATUS_BAR_TRANSITION_DURATION
+-                    - STATUS_BAR_TRANSITION_PRE_DELAY;
++            long statusBarTransitionDelay = Math.max(0, duration
++                    - STATUS_BAR_TRANSITION_DURATION - STATUS_BAR_TRANSITION_PRE_DELAY);
+             return ActivityOptionsCompat.makeRemoteAnimation(new RemoteAnimationAdapterCompat(
+                     runner, duration, statusBarTransitionDelay));
+         }
+@@ -363,7 +376,7 @@ public abstract class QuickstepAppTransitionManagerImpl extends LauncherAppTrans
+             appsView.setTranslationY(trans[0]);
+ 
+             ObjectAnimator alpha = ObjectAnimator.ofFloat(appsView, View.ALPHA, alphas);
+-            alpha.setDuration(CONTENT_ALPHA_DURATION);
++            alpha.setDuration(scaled(CONTENT_ALPHA_DURATION));
+             alpha.setInterpolator(LINEAR);
+             appsView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+             alpha.addListener(new AnimatorListenerAdapter() {
+@@ -374,7 +387,7 @@ public abstract class QuickstepAppTransitionManagerImpl extends LauncherAppTrans
+             });
+             ObjectAnimator transY = ObjectAnimator.ofFloat(appsView, View.TRANSLATION_Y, trans);
+             transY.setInterpolator(AGGRESSIVE_EASE);
+-            transY.setDuration(CONTENT_TRANSLATION_DURATION);
++            transY.setDuration(scaled(CONTENT_TRANSLATION_DURATION));
+ 
+             launcherAnimator.play(alpha);
+             launcherAnimator.play(transY);
+@@ -393,14 +406,14 @@ public abstract class QuickstepAppTransitionManagerImpl extends LauncherAppTrans
+             mDragLayerAlpha.setValue(alphas[0]);
+             ObjectAnimator alpha =
+                     ObjectAnimator.ofFloat(mDragLayerAlpha, MultiValueAlpha.VALUE, alphas);
+-            alpha.setDuration(CONTENT_ALPHA_DURATION);
++            alpha.setDuration(scaled(CONTENT_ALPHA_DURATION));
+             alpha.setInterpolator(LINEAR);
+             launcherAnimator.play(alpha);
+ 
+             mDragLayer.setTranslationY(trans[0]);
+             ObjectAnimator transY = ObjectAnimator.ofFloat(mDragLayer, View.TRANSLATION_Y, trans);
+             transY.setInterpolator(AGGRESSIVE_EASE);
+-            transY.setDuration(CONTENT_TRANSLATION_DURATION);
++            transY.setDuration(scaled(CONTENT_TRANSLATION_DURATION));
+             launcherAnimator.play(transY);
+ 
+             mDragLayer.getScrim().hideSysUiScrim(true);
+@@ -468,19 +481,23 @@ public abstract class QuickstepAppTransitionManagerImpl extends LauncherAppTrans
+ 
+         boolean useUpwardAnimation = bounds.top > centerY
+                 || Math.abs(dY) < mLauncher.getDeviceProfile().cellHeightPx;
+-        final long xDuration = useUpwardAnimation ? APP_LAUNCH_CURVED_DURATION
+-                : APP_LAUNCH_DOWN_DURATION;
+-        final long yDuration = useUpwardAnimation ? APP_LAUNCH_DURATION
+-                : APP_LAUNCH_DOWN_CURVED_DURATION;
+-        final long alphaDuration = useUpwardAnimation ? APP_LAUNCH_ALPHA_DURATION
+-                : APP_LAUNCH_ALPHA_DOWN_DURATION;
++        final long xDuration = scaled(useUpwardAnimation ? APP_LAUNCH_CURVED_DURATION
++                : APP_LAUNCH_DOWN_DURATION);
++        final long yDuration = scaled(useUpwardAnimation ? APP_LAUNCH_DURATION
++                : APP_LAUNCH_DOWN_CURVED_DURATION);
++        final long alphaDuration = scaled(useUpwardAnimation ? APP_LAUNCH_ALPHA_DURATION
++                : APP_LAUNCH_ALPHA_DOWN_DURATION);
++        final long launchDuration = scaled(APP_LAUNCH_DURATION);
++        final long cropDuration = scaled(CROP_DURATION);
++        final long radiusDuration = scaled(RADIUS_DURATION);
++        final long alphaDelay = scaled(APP_LAUNCH_ALPHA_START_DELAY);
+ 
+         RectF targetBounds = new RectF(windowTargetBounds);
+         RectF currentBounds = new RectF();
+         RectF temp = new RectF();
+ 
+         ValueAnimator appAnimator = ValueAnimator.ofFloat(0, 1);
+-        appAnimator.setDuration(APP_LAUNCH_DURATION);
++        appAnimator.setDuration(launchDuration);
+         appAnimator.setInterpolator(LINEAR);
+         appAnimator.addListener(floatingView);
+         appAnimator.addListener(new AnimatorListenerAdapter() {
+@@ -512,14 +529,14 @@ public abstract class QuickstepAppTransitionManagerImpl extends LauncherAppTrans
+         appAnimator.addUpdateListener(new MultiValueUpdateListener() {
+             FloatProp mDx = new FloatProp(0, dX, 0, xDuration, AGGRESSIVE_EASE);
+             FloatProp mDy = new FloatProp(0, dY, 0, yDuration, AGGRESSIVE_EASE);
+-            FloatProp mIconScale = new FloatProp(initialStartScale, scale, 0, APP_LAUNCH_DURATION,
++            FloatProp mIconScale = new FloatProp(initialStartScale, scale, 0, launchDuration,
+                     EXAGGERATED_EASE);
+-            FloatProp mIconAlpha = new FloatProp(1f, 0f, APP_LAUNCH_ALPHA_START_DELAY,
++            FloatProp mIconAlpha = new FloatProp(1f, 0f, alphaDelay,
+                     alphaDuration, LINEAR);
+-            FloatProp mCroppedSize = new FloatProp(startCrop, endCrop, 0, CROP_DURATION,
++            FloatProp mCroppedSize = new FloatProp(startCrop, endCrop, 0, cropDuration,
+                     EXAGGERATED_EASE);
+             FloatProp mWindowRadius = new FloatProp(initialWindowRadius, windowRadius, 0,
+-                    RADIUS_DURATION, EXAGGERATED_EASE);
++                    radiusDuration, EXAGGERATED_EASE);
+ 
+             @Override
+             public void onUpdate(float percent) {
+@@ -659,14 +676,16 @@ public abstract class QuickstepAppTransitionManagerImpl extends LauncherAppTrans
+                 new SyncRtSurfaceTransactionApplierCompat(mDragLayer);
+         Matrix matrix = new Matrix();
+         ValueAnimator closingAnimator = ValueAnimator.ofFloat(0, 1);
+-        int duration = CLOSING_TRANSITION_DURATION_MS;
++        final long duration = scaled(CLOSING_TRANSITION_DURATION_MS);
++        final long alphaDelay = scaled(25);
++        final long alphaDuration = scaled(125);
+         float windowCornerRadius = mDeviceProfile.isMultiWindowMode
+                 ? 0 : getWindowCornerRadius(mLauncher.getResources());
+         closingAnimator.setDuration(duration);
+         closingAnimator.addUpdateListener(new MultiValueUpdateListener() {
+             FloatProp mDy = new FloatProp(0, mClosingWindowTransY, 0, duration, DEACCEL_1_7);
+             FloatProp mScale = new FloatProp(1f, 1f, 0, duration, DEACCEL_1_7);
+-            FloatProp mAlpha = new FloatProp(1f, 0f, 25, 125, LINEAR);
++            FloatProp mAlpha = new FloatProp(1f, 0f, alphaDelay, alphaDuration, LINEAR);
+ 
+             @Override
+             public void onUpdate(float percent) {
+@@ -708,7 +727,7 @@ public abstract class QuickstepAppTransitionManagerImpl extends LauncherAppTrans
+             Pair<AnimatorSet, Runnable> contentAnimator =
+                     getLauncherContentAnimator(false /* isAppOpening */,
+                             new float[] {-mContentTransY, 0});
+-            contentAnimator.first.setStartDelay(LAUNCHER_RESUME_START_DELAY);
++            contentAnimator.first.setStartDelay(scaled(LAUNCHER_RESUME_START_DELAY));
+             anim.play(contentAnimator.first);
+             anim.addListener(new AnimatorListenerAdapter() {
+                 @Override
+@@ -727,8 +746,8 @@ public abstract class QuickstepAppTransitionManagerImpl extends LauncherAppTrans
+             workspaceAnimator.play(ObjectAnimator.ofFloat(
+                     mDragLayerAlpha, MultiValueAlpha.VALUE, 0, 1f));
+ 
+-            workspaceAnimator.setStartDelay(LAUNCHER_RESUME_START_DELAY);
+-            workspaceAnimator.setDuration(333);
++            workspaceAnimator.setStartDelay(scaled(LAUNCHER_RESUME_START_DELAY));
++            workspaceAnimator.setDuration(scaled(333));
+             workspaceAnimator.setInterpolator(Interpolators.DEACCEL_1_7);
+ 
+             mDragLayer.getScrim().hideSysUiScrim(true);

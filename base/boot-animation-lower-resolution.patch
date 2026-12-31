@@ -1,0 +1,79 @@
+# PWD: frameworks/base
+#
+# With a lower resolution set (wm size, XperiaParts > Display), the boot and shutdown animations
+# showed only their top left part, enlarged. Scale them to the resolution in use.
+
+diff --git a/cmds/bootanimation/BootAnimation.cpp b/cmds/bootanimation/BootAnimation.cpp
+index a3dbeeac723..820d1a71e47 100644
+--- a/cmds/bootanimation/BootAnimation.cpp
++++ b/cmds/bootanimation/BootAnimation.cpp
+@@ -337,6 +337,9 @@ status_t BootAnimation::readyToRun() {
+     mFlingerSurfaceControl = control;
+     mFlingerSurface = s;
+     mTargetInset = -1;
++    mFollowDisplaySize = uint32_t(w) == dinfo.w && uint32_t(h) == dinfo.h;
++    mViewportW = dinfo.w;
++    mViewportH = dinfo.h;
+ 
+     return NO_ERROR;
+ }
+@@ -1004,6 +1007,7 @@ bool BootAnimation::playAnimation(const Animation& animation)
+                 if (mClockEnabled && mTimeIsAccurate && validClock(part)) {
+                     drawClock(animation.clockFont, part.clockPosX, part.clockPosY);
+                 }
++                followDisplaySize();
+                 handleViewport(frameDuration);
+ 
+                 eglSwapBuffers(mDisplay, mSurface);
+@@ -1049,6 +1053,29 @@ bool BootAnimation::playAnimation(const Animation& animation)
+     return true;
+ }
+ 
++/**
++ * A lower resolution (wm size) is applied by the system server while this is on screen, and is
++ * already there when shutting down. Only the top left part would fit then, enlarged.
++ */
++void BootAnimation::followDisplaySize() {
++    if (!mFollowDisplaySize || !mFlingerSurfaceControl) {
++        return;
++    }
++    DisplayInfo info;
++    if (SurfaceComposerClient::getDisplayInfo(mDisplayToken, &info) != NO_ERROR
++            || (info.orientation != DISPLAY_ORIENTATION_0
++                    && info.orientation != DISPLAY_ORIENTATION_180)
++            || (info.viewportW == mViewportW && info.viewportH == mViewportH)) {
++        return;
++    }
++    mViewportW = info.viewportW;
++    mViewportH = info.viewportH;
++    SurfaceComposerClient::Transaction()
++            .setMatrix(mFlingerSurfaceControl, float(mViewportW) / mWidth, 0, 0,
++                    float(mViewportH) / mHeight)
++            .apply();
++}
++
+ void BootAnimation::handleViewport(nsecs_t timestep) {
+     if (mShuttingDown || !mFlingerSurfaceControl || mTargetInset == 0) {
+         return;
+diff --git a/cmds/bootanimation/BootAnimation.h b/cmds/bootanimation/BootAnimation.h
+index dc19fb09ef1..7735b21b6bf 100644
+--- a/cmds/bootanimation/BootAnimation.h
++++ b/cmds/bootanimation/BootAnimation.h
+@@ -161,6 +161,7 @@ private:
+ 
+     void checkExit();
+ 
++    void followDisplaySize();
+     void handleViewport(nsecs_t timestep);
+ 
+     sp<SurfaceComposerClient>       mSession;
+@@ -170,6 +171,9 @@ private:
+     int         mHeight;
+     int         mCurrentInset;
+     int         mTargetInset;
++    bool        mFollowDisplaySize = false;
++    uint32_t    mViewportW = 0;
++    uint32_t    mViewportH = 0;
+     bool        mUseNpotTextures = false;
+     EGLDisplay  mDisplay;
+     EGLDisplay  mContext;

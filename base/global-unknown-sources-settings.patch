@@ -14,10 +14,11 @@
 # is hidden for non-admin users and when unknown sources are restricted.
 #
 # Needs the matching frameworks/base PackageInstaller change.
+#
 
 diff --git a/res/values/classic_strings.xml b/res/values/classic_strings.xml
 new file mode 100644
-index 0000000..630d17a
+index 0000000000..630d17a0f1
 --- /dev/null
 +++ b/res/values/classic_strings.xml
 @@ -0,0 +1,11 @@
@@ -33,10 +34,10 @@ index 0000000..630d17a
 +    <string name="classic_unknown_sources_warning">Your phone and personal data are more vulnerable to attack by apps from unknown sources. With this on, any app can ask to install apps without its own permission. You agree that you are solely responsible for any damage to your phone or loss of data that may result from using these apps.</string>
 +</resources>
 diff --git a/res/xml/development_settings.xml b/res/xml/development_settings.xml
-index 1e09404..4d7af6b 100644
+index 0262556d09..7850195810 100644
 --- a/res/xml/development_settings.xml
 +++ b/res/xml/development_settings.xml
-@@ -591,6 +591,11 @@
+@@ -574,6 +574,11 @@
              android:title="@string/inactive_apps_title"
              android:fragment="com.android.settings.fuelgauge.InactiveApps" />
  
@@ -49,28 +50,27 @@ index 1e09404..4d7af6b 100644
              android:key="force_allow_on_external"
              android:title="@string/force_allow_on_external"
 diff --git a/res/xml/security_dashboard_settings.xml b/res/xml/security_dashboard_settings.xml
-index 6a896ce..4dca043 100644
+index 6a896ced42..5161d6ccf8 100644
 --- a/res/xml/security_dashboard_settings.xml
 +++ b/res/xml/security_dashboard_settings.xml
-@@ -114,6 +114,13 @@
+@@ -106,6 +106,12 @@
+             android:fragment="com.android.settings.applications.specialaccess.deviceadmin.DeviceAdminSettings"
+             settings:controller="com.android.settings.enterprise.ManageDeviceAdminPreferenceController" />
  
-     </PreferenceCategory>
- 
-+    <SwitchPreference
-+        android:order="45"
-+        android:key="install_unknown_sources_global"
-+        android:title="@string/classic_unknown_sources_title"
-+        android:summary="@string/classic_unknown_sources_summary"
-+        settings:controller="com.android.settings.security.UnknownSourcesPreferenceController" />
++        <SwitchPreference
++            android:key="install_unknown_sources_global"
++            android:title="@string/classic_unknown_sources_title"
++            android:summary="@string/classic_unknown_sources_summary"
++            settings:controller="com.android.settings.security.UnknownSourcesPreferenceController" />
 +
-     <Preference
-         android:order="50"
-         android:key="sim_lock_settings"
+         <Preference
+             android:key="enterprise_privacy"
+             android:title="@string/enterprise_privacy_settings"
 diff --git a/src/com/android/settings/development/DevelopmentSettingsDashboardFragment.java b/src/com/android/settings/development/DevelopmentSettingsDashboardFragment.java
-index e24eafd..09de14b 100644
+index ca46b24a31..23cae77123 100644
 --- a/src/com/android/settings/development/DevelopmentSettingsDashboardFragment.java
 +++ b/src/com/android/settings/development/DevelopmentSettingsDashboardFragment.java
-@@ -516,6 +516,7 @@ public class DevelopmentSettingsDashboardFragment extends RestrictedDashboardFra
+@@ -514,6 +514,7 @@ public class DevelopmentSettingsDashboardFragment extends RestrictedDashboardFra
          controllers.add(new AppsNotRespondingPreferenceController(context));
          controllers.add(new NotificationChannelWarningsPreferenceController(context));
          controllers.add(new AllowAppsOnExternalPreferenceController(context));
@@ -80,7 +80,7 @@ index e24eafd..09de14b 100644
          controllers.add(new DesktopModePreferenceController(context));
 diff --git a/src/com/android/settings/development/HiddenApiPolicyPreferenceController.java b/src/com/android/settings/development/HiddenApiPolicyPreferenceController.java
 new file mode 100644
-index 0000000..5f231bd
+index 0000000000..5f231bd354
 --- /dev/null
 +++ b/src/com/android/settings/development/HiddenApiPolicyPreferenceController.java
 @@ -0,0 +1,26 @@
@@ -112,7 +112,7 @@ index 0000000..5f231bd
 +}
 diff --git a/src/com/android/settings/security/UnknownSourcesPreferenceController.java b/src/com/android/settings/security/UnknownSourcesPreferenceController.java
 new file mode 100644
-index 0000000..b44d0fa
+index 0000000000..b44d0fa36e
 --- /dev/null
 +++ b/src/com/android/settings/security/UnknownSourcesPreferenceController.java
 @@ -0,0 +1,79 @@

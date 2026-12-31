@@ -1,0 +1,50 @@
+# PWD: packages/apps/LineageParts
+#
+# The switch at the top of System profiles keeps its own colours with the Android 4.x switch
+# style, on a bar in the title bar's colour, as in Settings.
+
+diff --git a/src/org/lineageos/lineageparts/widget/SwitchBar.java b/src/org/lineageos/lineageparts/widget/SwitchBar.java
+index 7686f94..f5b4877 100644
+--- a/src/org/lineageos/lineageparts/widget/SwitchBar.java
++++ b/src/org/lineageos/lineageparts/widget/SwitchBar.java
+@@ -20,6 +20,7 @@ import android.content.Context;
+ import android.content.res.TypedArray;
+ import android.os.Parcel;
+ import android.os.Parcelable;
++import android.provider.Settings;
+ import android.text.SpannableStringBuilder;
+ import android.text.TextUtils;
+ import android.text.style.TextAppearanceSpan;
+@@ -52,6 +53,10 @@ public class SwitchBar extends LinearLayout implements CompoundButton.OnCheckedC
+         void onSwitchChanged(Switch switchView, boolean isChecked);
+     }
+ 
++    // Resurrection themes > Preference switch style
++    private static final String SWITCH_STYLE = "berry_switch_style";
++    private static final int SWITCH_STYLE_ANDROID_4X = 14;
++
+     private final TextAppearanceSpan mSummarySpan;
+ 
+     private ToggleSwitch mSwitch;
+@@ -109,6 +114,21 @@ public class SwitchBar extends LinearLayout implements CompoundButton.OnCheckedC
+         // Prevent onSaveInstanceState() to be called as we are managing the state of the Switch
+         // on our own
+         mSwitch.setSaveEnabled(false);
++
++        if (Settings.System.getInt(context.getContentResolver(), SWITCH_STYLE, 0)
++                == SWITCH_STYLE_ANDROID_4X) {
++            // As 4.x had it: the switch in its own colours on the title bar's
++            final TypedArray colors = context.obtainStyledAttributes(new int[] {
++                    android.R.attr.colorPrimary, android.R.attr.textColorPrimary});
++            mBackgroundColor = colors.getColor(0, mBackgroundColor);
++            mBackgroundActivatedColor = mBackgroundColor;
++            mTextView.setTextColor(colors.getColorStateList(1));
++            colors.recycle();
++            mSwitch.setThumbTintList(null);
++            mSwitch.setTrackTintList(null);
++            setElevation(0);
++        }
++
+         lp = (MarginLayoutParams) mSwitch.getLayoutParams();
+         lp.setMarginEnd(switchBarMarginEnd);
+         setBackgroundColor(mBackgroundColor);

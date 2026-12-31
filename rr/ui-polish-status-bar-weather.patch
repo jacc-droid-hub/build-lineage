@@ -1,0 +1,190 @@
+# PWD: frameworks/base
+#
+# Status bar weather could crash SystemUI: with no saved list of quick settings tiles (after a
+# wipe), and because the weather client never closed its queries, which ties SystemUI's life to the
+# weather service's. It also asked the weather service again for every step of an icon colour change.
+
+diff --git a/core/java/org/omnirom/omni/OmniJawsClient.java b/core/java/org/omnirom/omni/OmniJawsClient.java
+index 9906fbc7f5d..d324495bce6 100644
+--- a/core/java/org/omnirom/omni/OmniJawsClient.java
++++ b/core/java/org/omnirom/omni/OmniJawsClient.java
+@@ -144,7 +144,7 @@ public class OmniJawsClient {
+         @Override
+         public void onReceive(final Context context, Intent intent) {
+             String action = intent.getAction();
+-            for (OmniJawsObserver observer : mObserver) {
++            for (OmniJawsObserver observer : new ArrayList<>(mObserver)) {
+                 if (action.equals(WEATHER_UPDATE)) {
+                     observer.weatherUpdated();
+                 }
+@@ -425,11 +425,13 @@ public class OmniJawsClient {
+         final Cursor c = mContext.getContentResolver().query(SETTINGS_URI, SETTINGS_PROJECTION,
+                 null, null, null);
+         if (c != null) {
+-            int count = c.getCount();
+-            if (count == 1) {
+-                c.moveToPosition(0);
+-                boolean enabled = c.getInt(0) == 1;
+-                return enabled;
++            try {
++                if (c.getCount() == 1) {
++                    c.moveToPosition(0);
++                    return c.getInt(0) == 1;
++                }
++            } finally {
++                c.close();
+             }
+         }
+         return true;
+@@ -454,11 +456,13 @@ public class OmniJawsClient {
+         final Cursor c = mContext.getContentResolver().query(SETTINGS_URI, SETTINGS_PROJECTION,
+                 null, null, null);
+         if (c != null) {
+-            int count = c.getCount();
+-            if (count == 1) {
+-                c.moveToPosition(0);
+-                boolean setupDone = c.getInt(3) == 1;
+-                return setupDone;
++            try {
++                if (c.getCount() == 1) {
++                    c.moveToPosition(0);
++                    return c.getInt(3) == 1;
++                }
++            } finally {
++                c.close();
+             }
+         }
+         return true;
+@@ -471,15 +475,18 @@ public class OmniJawsClient {
+         final Cursor c = mContext.getContentResolver().query(SETTINGS_URI, SETTINGS_PROJECTION,
+                 null, null, null);
+         if (c != null) {
+-            int count = c.getCount();
+-            if (count == 1) {
+-                c.moveToPosition(0);
+-                mMetric = c.getInt(1) == 0;
+-                if (mCachedInfo != null) {
+-                    mCachedInfo.tempUnits = getTemperatureUnit();
+-                    mCachedInfo.windUnits = getWindUnit();
+-                    mCachedInfo.provider = c.getString(2);
++            try {
++                if (c.getCount() == 1) {
++                    c.moveToPosition(0);
++                    mMetric = c.getInt(1) == 0;
++                    if (mCachedInfo != null) {
++                        mCachedInfo.tempUnits = getTemperatureUnit();
++                        mCachedInfo.windUnits = getWindUnit();
++                        mCachedInfo.provider = c.getString(2);
++                    }
+                 }
++            } finally {
++                c.close();
+             }
+         }
+     }
+diff --git a/packages/SystemUI/src/com/android/systemui/rr/statusbarweather/QsHeaderWeather.java b/packages/SystemUI/src/com/android/systemui/rr/statusbarweather/QsHeaderWeather.java
+index e7077fb9d63..31953944c9a 100644
+--- a/packages/SystemUI/src/com/android/systemui/rr/statusbarweather/QsHeaderWeather.java
++++ b/packages/SystemUI/src/com/android/systemui/rr/statusbarweather/QsHeaderWeather.java
+@@ -129,6 +129,8 @@ public class QsHeaderWeather extends TextView implements
+     @Override
+     public void weatherUpdated() {
+         if (DEBUG) Log.d(TAG, "weatherUpdated");
++        // The service answers with this after setOmniJawsEnabled()
++        mEnabled = mWeatherClient.isOmniJawsEnabled();
+         queryAndUpdateWeather();
+     }
+ 
+@@ -167,8 +169,10 @@ public class QsHeaderWeather extends TextView implements
+ 
+         if (onChange && mStatusBarWeatherEnabled == 0) {
+             // Disable OmniJaws if tile isn't used either
+-            String[] tiles = Settings.Secure.getStringForUser(resolver,
+-                    Settings.Secure.QS_TILES, UserHandle.USER_CURRENT).split(",");
++            // QS_TILES is unset until the tiles are first edited (e.g. after a data wipe)
++            final String tileSpec = Settings.Secure.getStringForUser(resolver,
++                    Settings.Secure.QS_TILES, UserHandle.USER_CURRENT);
++            String[] tiles = tileSpec != null ? tileSpec.split(",") : new String[0];
+             boolean weatherTileEnabled = Arrays.asList(tiles).contains("weather");
+             Log.d(TAG, "Weather tile enabled " + weatherTileEnabled);
+             if (!weatherTileEnabled  && !isLockscreenWeatherEnabled()) {
+diff --git a/packages/SystemUI/src/com/android/systemui/rr/statusbarweather/QsHeaderWeatherImage.java b/packages/SystemUI/src/com/android/systemui/rr/statusbarweather/QsHeaderWeatherImage.java
+index e5a41ded02d..6e9298ce479 100644
+--- a/packages/SystemUI/src/com/android/systemui/rr/statusbarweather/QsHeaderWeatherImage.java
++++ b/packages/SystemUI/src/com/android/systemui/rr/statusbarweather/QsHeaderWeatherImage.java
+@@ -124,6 +124,8 @@ public class QsHeaderWeatherImage extends ImageView implements
+     @Override
+     public void weatherUpdated() {
+         if (DEBUG) Log.d(TAG, "weatherUpdated");
++        // The service answers with this after setOmniJawsEnabled()
++        mEnabled = mWeatherClient.isOmniJawsEnabled();
+         queryAndUpdateWeather();
+     }
+ 
+@@ -158,8 +160,9 @@ public class QsHeaderWeatherImage extends ImageView implements
+             if (mEnabled) {
+                 mWeatherClient.queryWeather();
+                 mWeatherData = mWeatherClient.getWeatherInfo();
+-                mWeatherImage = mWeatherClient.getWeatherConditionImage(mWeatherData.conditionCode);
+                 if (mWeatherData != null) {
++                    mWeatherImage = mWeatherClient.getWeatherConditionImage(
++                            mWeatherData.conditionCode);
+                     if ((mStatusBarWeatherEnabled == 1
+                             || mStatusBarWeatherEnabled == 2
+                             || mStatusBarWeatherEnabled == 5) && mWeatherInHeaderView) {
+diff --git a/packages/SystemUI/src/com/android/systemui/rr/statusbarweather/StatusBarWeather.java b/packages/SystemUI/src/com/android/systemui/rr/statusbarweather/StatusBarWeather.java
+index 7268bb742e4..2e42e95c051 100644
+--- a/packages/SystemUI/src/com/android/systemui/rr/statusbarweather/StatusBarWeather.java
++++ b/packages/SystemUI/src/com/android/systemui/rr/statusbarweather/StatusBarWeather.java
+@@ -134,6 +134,8 @@ public class StatusBarWeather extends TextView implements
+     @Override
+     public void weatherUpdated() {
+         if (DEBUG) Log.d(TAG, "weatherUpdated");
++        // The service answers with this after setOmniJawsEnabled()
++        mEnabled = mWeatherClient.isOmniJawsEnabled();
+         queryAndUpdateWeather();
+     }
+ 
+@@ -254,7 +256,6 @@ public class StatusBarWeather extends TextView implements
+     public void onDarkChanged(Rect area, float darkIntensity, int tint) {
+         mTintColor = DarkIconDispatcher.getTint(area, this, tint);
+         updateFontColor();
+-        queryAndUpdateWeather();
+     }
+ }
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/rr/statusbarweather/StatusBarWeatherImage.java b/packages/SystemUI/src/com/android/systemui/rr/statusbarweather/StatusBarWeatherImage.java
+index 6fca40cd0fc..8bbe7f621e6 100644
+--- a/packages/SystemUI/src/com/android/systemui/rr/statusbarweather/StatusBarWeatherImage.java
++++ b/packages/SystemUI/src/com/android/systemui/rr/statusbarweather/StatusBarWeatherImage.java
+@@ -130,6 +130,8 @@ public class StatusBarWeatherImage extends ImageView implements
+     @Override
+     public void weatherUpdated() {
+         if (DEBUG) Log.d(TAG, "weatherUpdated");
++        // The service answers with this after setOmniJawsEnabled()
++        mEnabled = mWeatherClient.isOmniJawsEnabled();
+         queryAndUpdateWeather();
+     }
+ 
+@@ -172,8 +174,9 @@ public class StatusBarWeatherImage extends ImageView implements
+             if (mEnabled) {
+                 mWeatherClient.queryWeather();
+                 mWeatherData = mWeatherClient.getWeatherInfo();
+-                mWeatherImage = mWeatherClient.getWeatherConditionImage(mWeatherData.conditionCode);
+                 if (mWeatherData != null) {
++                    mWeatherImage = mWeatherClient.getWeatherConditionImage(
++                            mWeatherData.conditionCode);
+                     if (mWeatherImage instanceof VectorDrawable) {
+                         updateColor();
+                     }
+@@ -212,7 +215,9 @@ public class StatusBarWeatherImage extends ImageView implements
+ 
+     public void onDarkChanged(Rect area, float darkIntensity, int tint) {
+         mTintColor = DarkIconDispatcher.getTint(area, this, tint);
+-        queryAndUpdateWeather();
++        if (mWeatherImage instanceof VectorDrawable) {
++            updateColor();
++        }
+     }
+ }
+ 

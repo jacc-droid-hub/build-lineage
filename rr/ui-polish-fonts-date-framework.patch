@@ -1,0 +1,161 @@
+# PWD: frameworks/base
+#
+# The lock screen clocks start with the theme's headline font, everything else with its body font
+# (Resurrection themes > Headline / Body font). The clocks had their own default fonts.
+#
+# The lock screen date looks like Oreo's: 14 dp, slightly spaced, "Tuesday, December 29", or
+# "Tue, Dec 29" next to an alarm.
+
+diff --git a/core/java/com/android/internal/util/rr/RRFontHelper.java b/core/java/com/android/internal/util/rr/RRFontHelper.java
+index a55c39d4689..155ccd7febf 100644
+--- a/core/java/com/android/internal/util/rr/RRFontHelper.java
++++ b/core/java/com/android/internal/util/rr/RRFontHelper.java
+@@ -57,15 +57,23 @@ public class RRFontHelper {
+ 
+ 
+     /**
+-     * The font the system is set to (Styles & wallpapers, or an RR font overlay), which the
+-     * "Normal (default)" choice (0) follows. Font overlays change config_bodyFontFamily;
+-     * Typeface.DEFAULT stays Roboto, so "sans-serif" never followed them.
++     * The body font from Resurrection themes > Headline / Body font, which the "Normal (default)"
++     * choice (0) follows. Font overlays change config_bodyFontFamily; Typeface.DEFAULT stays
++     * Roboto, so "sans-serif" never followed them.
+      */
+     public static Typeface getSystemDefaultTypeface(Context context) {
++        return getTypeface(context, com.android.internal.R.string.config_bodyFontFamily);
++    }
++
++    /** The headline font of the same choice, for the big clocks. */
++    public static Typeface getSystemHeadlineTypeface(Context context) {
++        return getTypeface(context, com.android.internal.R.string.config_headlineFontFamily);
++    }
++
++    private static Typeface getTypeface(Context context, int familyRes) {
+         String family = null;
+         try {
+-            family = context.getResources().getString(
+-                    com.android.internal.R.string.config_bodyFontFamily);
++            family = context.getResources().getString(familyRes);
+         } catch (Resources.NotFoundException e) {
+             // fall through to sans-serif
+         }
+diff --git a/packages/SystemUI/src/com/android/keyguard/KeyguardClockSwitch.java b/packages/SystemUI/src/com/android/keyguard/KeyguardClockSwitch.java
+index d413ba0fdc1..7ee4a8834da 100644
+--- a/packages/SystemUI/src/com/android/keyguard/KeyguardClockSwitch.java
++++ b/packages/SystemUI/src/com/android/keyguard/KeyguardClockSwitch.java
+@@ -251,7 +251,7 @@ public class KeyguardClockSwitch extends RelativeLayout implements TunerService.
+ 
+     private int getLockClockFont() {
+         return Settings.System.getInt(mContext.getContentResolver(),
+-                Settings.System.LOCK_CLOCK_FONTS, 34);
++                Settings.System.LOCK_CLOCK_FONTS, 0);
+     }
+ 
+     private int getLockClockSize() {
+@@ -521,10 +521,10 @@ public class KeyguardClockSwitch extends RelativeLayout implements TunerService.
+     public void refreshLockFont() {
+         final Resources res = getContext().getResources();
+         boolean isPrimary = UserHandle.getCallingUserId() == UserHandle.USER_OWNER;
+-        int lockClockFont = isPrimary ? getLockClockFont() : 34;
++        int lockClockFont = isPrimary ? getLockClockFont() : 0;
+         if (lockClockFont == 0) {
+             // Normal (default): the font the system is set to
+-            final Typeface systemFont = RRFontHelper.getSystemDefaultTypeface(getContext());
++            final Typeface systemFont = RRFontHelper.getSystemHeadlineTypeface(getContext());
+             mClockView.setTypeface(systemFont);
+             mClockViewBold.setTypeface(systemFont);
+             if (mClockPlugin != null) {
+diff --git a/packages/SystemUI/src/com/android/keyguard/KeyguardSliceView.java b/packages/SystemUI/src/com/android/keyguard/KeyguardSliceView.java
+index cd8843cf3a2..664065dc695 100644
+--- a/packages/SystemUI/src/com/android/keyguard/KeyguardSliceView.java
++++ b/packages/SystemUI/src/com/android/keyguard/KeyguardSliceView.java
+@@ -176,7 +176,7 @@ public class KeyguardSliceView extends LinearLayout implements View.OnClickListe
+         mIconSize = mRowTextSize;
+         mIconSizeWithHeader = (int) mContext.getResources().getDimension(R.dimen.header_icon_size);
+         mRowTextSize = mContext.getResources().getDimensionPixelSize(
+-                R.dimen.lock_date_font_size_25);
++                R.dimen.lock_date_font_size_14);
+         mRowWithHeaderTextSize = mContext.getResources().getDimensionPixelSize(
+                 R.dimen.header_row_font_size);
+         mHeaderTextSize = mContext.getResources().getDimensionPixelSize(
+@@ -424,7 +424,7 @@ public class KeyguardSliceView extends LinearLayout implements View.OnClickListe
+         if (key.equals(KEYGUARD_TRANSISITION_ANIMATIONS)) {
+             mKeyguardTransitionAnimations = newValue == null || newValue.equals("1");
+         } else if (key.equals(LOCKDATE_FONT_SIZE)) {
+-            mDateSize = TunerService.parseInteger(newValue, 25);
++            mDateSize = TunerService.parseInteger(newValue, 14);
+             refreshdatesize();
+         } else if (key.equals(LOCK_DATE_ALIGNMENT)) {
+             mLockDateAlignment = TunerService.parseInteger(newValue, 1);
+@@ -706,7 +706,7 @@ public class KeyguardSliceView extends LinearLayout implements View.OnClickListe
+         mIconSize = mRowTextSize;
+         mIconSizeWithHeader = (int) mContext.getResources().getDimension(R.dimen.header_icon_size);
+         mRowTextSize = mContext.getResources().getDimensionPixelSize(
+-                R.dimen.lock_date_font_size_25);
++                R.dimen.lock_date_font_size_14);
+         mRowWithHeaderTextSize = mContext.getResources().getDimensionPixelSize(
+                 R.dimen.header_row_font_size);
+         mWeatherIconSize = mContext.getResources().getDimensionPixelSize(R.dimen.weather_icon_size);
+@@ -867,6 +867,7 @@ public class KeyguardSliceView extends LinearLayout implements View.OnClickListe
+             super(context, null /* attrs */, 0 /* styleAttr */, sStyleId);
+             onDensityOrFontScaleChanged();
+             setEllipsize(TruncateAt.END);
++            setLetterSpacing(0.05f); // as in Oreo
+         }
+ 
+         public void setShouldTintDrawable(boolean shouldTintDrawable){
+diff --git a/packages/SystemUI/src/com/android/keyguard/clock/TypographicClock.java b/packages/SystemUI/src/com/android/keyguard/clock/TypographicClock.java
+index 65ebc6ff063..a9ed875a378 100644
+--- a/packages/SystemUI/src/com/android/keyguard/clock/TypographicClock.java
++++ b/packages/SystemUI/src/com/android/keyguard/clock/TypographicClock.java
+@@ -139,7 +139,7 @@ public class TypographicClock extends TextView {
+ 
+     private int getLockClockFont() {
+         return Settings.System.getInt(mContext.getContentResolver(),
+-                Settings.System.CUSTOM_TEXT_CLOCK_FONTS, 32);
++                Settings.System.CUSTOM_TEXT_CLOCK_FONTS, 0);
+     }
+ 
+     private int getLockClockSize() {
+@@ -150,8 +150,12 @@ public class TypographicClock extends TextView {
+     public void refreshLockFont() {
+         final Resources res = getContext().getResources();
+         boolean isPrimary = UserHandle.getCallingUserId() == UserHandle.USER_OWNER;
+-        int lockClockFont = isPrimary ? getLockClockFont() : 32;
+-        RRFontHelper.setFontType(this , lockClockFont);
++        int lockClockFont = isPrimary ? getLockClockFont() : 0;
++        if (lockClockFont == 0) {
++            setTypeface(RRFontHelper.getSystemHeadlineTypeface(getContext()));
++        } else {
++            RRFontHelper.setFontType(this , lockClockFont);
++        }
+     }
+ 
+     public void refreshclocksize() {
+diff --git a/packages/SystemUI/src/com/android/systemui/keyguard/KeyguardSliceProvider.java b/packages/SystemUI/src/com/android/systemui/keyguard/KeyguardSliceProvider.java
+index a4e0319a84a..562fa31695d 100644
+--- a/packages/SystemUI/src/com/android/systemui/keyguard/KeyguardSliceProvider.java
++++ b/packages/SystemUI/src/com/android/systemui/keyguard/KeyguardSliceProvider.java
+@@ -477,6 +477,9 @@ public class KeyguardSliceProvider extends SliceProvider implements
+             } else {
+                 mNextAlarm = "";
+             }
++            // The date is shorter next to an alarm
++            cleanDateFormatLocked();
++            mLastText = getFormattedDateLocked();
+         }
+         notifyChange();
+     }
+@@ -529,7 +532,11 @@ public class KeyguardSliceProvider extends SliceProvider implements
+     protected String getFormattedDateLocked() {
+         if (mDateFormat == null) {
+             final Locale l = Locale.getDefault();
+-            DateFormat format = DateFormat.getInstanceForSkeleton(mDatePattern, l);
++            // As in Oreo: "Tuesday, December 29", shorter with an alarm next to it
++            DateFormat format = DateFormat.getInstanceForSkeleton(
++                    getContext().getString(TextUtils.isEmpty(mNextAlarm)
++                            ? R.string.abbrev_wday_month_day_no_year
++                            : R.string.abbrev_wday_month_day_no_year_alarm), l);
+             format.setContext(DisplayContext.CAPITALIZATION_FOR_STANDALONE);
+             mDateFormat = format;
+         }

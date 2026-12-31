@@ -1,0 +1,16 @@
+# PWD: packages/apps/Settings
+#
+# Give "Unknown sources" an icon like the rows around it.
+
+diff --git a/res/xml/security_dashboard_settings.xml b/res/xml/security_dashboard_settings.xml
+index 50e283044a..8d03c307f3 100644
+--- a/res/xml/security_dashboard_settings.xml
++++ b/res/xml/security_dashboard_settings.xml
+@@ -130,6 +130,7 @@
+             android:key="install_unknown_sources_global"
+             android:title="@string/classic_unknown_sources_title"
+             android:summary="@string/classic_unknown_sources_summary"
++            android:icon="@drawable/rr_app_icon"
+             settings:controller="com.android.settings.security.UnknownSourcesPreferenceController" />
+ 
+         <Preference

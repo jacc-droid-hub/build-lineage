@@ -1,0 +1,39 @@
+# PWD: packages/apps/Settings
+#
+# The camera, microphone and location indicators are on by default: the switches' defaults.
+
+diff --git a/res/xml/privacy_dashboard_settings.xml b/res/xml/privacy_dashboard_settings.xml
+index 46f2e2ab69..9047f879f9 100644
+--- a/res/xml/privacy_dashboard_settings.xml
++++ b/res/xml/privacy_dashboard_settings.xml
+@@ -76,7 +76,7 @@
+         android:title="@string/show_permissions_hub"
+         android:summaryOn="@string/show_permissions_hub_summary_on"
+         android:summaryOff="@string/show_permissions_hub_summary_off"
+-        android:defaultValue="false" />
++        android:defaultValue="true" />
+ 
+     <!-- On lock screen notifications -->
+     <com.android.settings.RestrictedListPreference
+diff --git a/res/xml/rr_interface_other_settings.xml b/res/xml/rr_interface_other_settings.xml
+index 7b8898f2a1..d9cad9bb22 100644
+--- a/res/xml/rr_interface_other_settings.xml
++++ b/res/xml/rr_interface_other_settings.xml
+@@ -98,7 +98,7 @@
+         android:icon="@drawable/rr_privacy_icon"
+         android:summaryOn="@string/show_permissions_hub_summary_on"
+         android:summaryOff="@string/show_permissions_hub_summary_off"
+-        android:defaultValue="false" />
++        android:defaultValue="true" />
+ 
+     <!-- Permissions hub -->
+     <com.android.settings.rr.Preferences.SystemSettingSwitchPreference
+@@ -106,7 +106,7 @@
+         android:title="@string/permissions_hub_qs"
+         android:icon="@drawable/rr_qs_preview_icon"
+         android:summary="@string/permissions_hub_qs_summary"
+-        android:defaultValue="false" />
++        android:defaultValue="true" />
+ 
+     </PreferenceCategory>
+     <PreferenceCategory

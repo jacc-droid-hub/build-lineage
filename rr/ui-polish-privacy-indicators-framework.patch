@@ -1,0 +1,43 @@
+# PWD: frameworks/base
+#
+# The camera, microphone and location indicators are on by default.
+
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/QuickStatusBarHeader.java b/packages/SystemUI/src/com/android/systemui/qs/QuickStatusBarHeader.java
+index 5506a4080cb..ec0cecd5ff7 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/QuickStatusBarHeader.java
++++ b/packages/SystemUI/src/com/android/systemui/qs/QuickStatusBarHeader.java
+@@ -983,7 +983,7 @@ public class QuickStatusBarHeader extends RelativeLayout implements
+                 Settings.System.SETTING_BUTTON_TOGGLE, 2,
+                 UserHandle.USER_CURRENT);
+         mPermissionsHubEnabled = Settings.System.getIntForUser(getContext().getContentResolver(),
+-                Settings.System.PERMISSIONS_HUB_QS_ENABLED, 0,
++                Settings.System.PERMISSIONS_HUB_QS_ENABLED, 1,
+                 UserHandle.USER_CURRENT) == 1;
+ 
+         mSystemInfoModes = getQsSystemInfoModes();
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarPolicy.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarPolicy.java
+index 2ee92f891ac..54fe10b8b4d 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarPolicy.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/PhoneStatusBarPolicy.java
+@@ -332,7 +332,7 @@ public class PhoneStatusBarPolicy
+ 
+     private void updateSettings() {
+         mPermissionsHubEnabled = Settings.System.getIntForUser(mContext.getContentResolver(),
+-                Settings.System.PERMISSIONS_HUB_ENABLED, 0,
++                Settings.System.PERMISSIONS_HUB_ENABLED, 1,
+                 UserHandle.USER_CURRENT) == 1;
+     }
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/tuner/StatusBarTuner.java b/packages/SystemUI/src/com/android/systemui/tuner/StatusBarTuner.java
+index e82afaa3f08..68cb311ad0f 100644
+--- a/packages/SystemUI/src/com/android/systemui/tuner/StatusBarTuner.java
++++ b/packages/SystemUI/src/com/android/systemui/tuner/StatusBarTuner.java
+@@ -45,7 +45,7 @@ public class StatusBarTuner extends PreferenceFragment {
+         addPreferencesFromResource(R.xml.status_bar_prefs);
+ 
+         boolean permissionenabled = Settings.System.getIntForUser(getContext().getContentResolver(),
+-                Settings.System.PERMISSIONS_HUB_ENABLED, 0,
++                Settings.System.PERMISSIONS_HUB_ENABLED, 1,
+                 UserHandle.USER_CURRENT) == 1;
+ 
+         if (!permissionenabled) {

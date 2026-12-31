@@ -1,0 +1,54 @@
+# PWD: packages/apps/Settings
+#
+# Holo system themes: the title bar and the status bar have the same grey on every settings page,
+# and the switch bar of the Android 4.x switch style no longer has a shadow on it.
+# Needs ui-polish-holo-framework.
+
+diff --git a/src/com/android/settings/core/SettingsBaseActivity.java b/src/com/android/settings/core/SettingsBaseActivity.java
+index ba5f637693..11c7b9a155 100644
+--- a/src/com/android/settings/core/SettingsBaseActivity.java
++++ b/src/com/android/settings/core/SettingsBaseActivity.java
+@@ -89,6 +89,13 @@ public class SettingsBaseActivity extends FragmentActivity {
+             return;
+         }
+         setActionBar(toolbar);
++        if (com.android.internal.util.rr.HoloTheme.isEnabled(this)) {
++            // The same grey on every page, with the status bar
++            final int barColor = com.android.settingslib.Utils.getColorAttrDefaultColor(this,
++                    android.R.attr.colorPrimaryDark);
++            toolbar.setBackgroundColor(barColor);
++            getWindow().setStatusBarColor(barColor);
++        }
+ 
+         /*baseSpacer = findViewById(R.id.settings_submenu_spacer);
+         baseMainLayout = findViewById(R.id.base_content_scrollable_container);
+diff --git a/src/com/android/settings/homepage/SettingsHomepageActivity.java b/src/com/android/settings/homepage/SettingsHomepageActivity.java
+index 643761ec35..69b74cff76 100644
+--- a/src/com/android/settings/homepage/SettingsHomepageActivity.java
++++ b/src/com/android/settings/homepage/SettingsHomepageActivity.java
+@@ -132,12 +132,7 @@ public class SettingsHomepageActivity extends FragmentActivity {
+         ((FrameLayout) findViewById(R.id.main_content))
+                 .getLayoutTransition().enableTransitionType(LayoutTransition.CHANGING);
+         // Android 4.x (Holo) system themes: let the window's gradient show through
+-        final int systemTheme = Settings.System.getInt(getContentResolver(),
+-                Settings.System.SYSTEM_THEME, 0);
+-        if ((systemTheme == 10 || systemTheme == 11)
+-                && (getResources().getConfiguration().uiMode
+-                        & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+-                        == android.content.res.Configuration.UI_MODE_NIGHT_YES) {
++        if (com.android.internal.util.rr.HoloTheme.isEnabled(this)) {
+             findViewById(R.id.main_content).setBackground(null);
+         }
+ 
+diff --git a/src/com/android/settings/widget/SwitchBar.java b/src/com/android/settings/widget/SwitchBar.java
+index 7407e4afbe..e31f035aa2 100644
+--- a/src/com/android/settings/widget/SwitchBar.java
++++ b/src/com/android/settings/widget/SwitchBar.java
+@@ -147,6 +147,7 @@ public class SwitchBar extends LinearLayout implements CompoundButton.OnCheckedC
+             mTextView.setTextColor(Utils.getColorAttr(context, android.R.attr.textColorPrimary));
+             mSwitch.setThumbTintList(null);
+             mSwitch.setTrackTintList(null);
++            setElevation(0);
+         }
+ 
+         lp = (MarginLayoutParams) mSwitch.getLayoutParams();

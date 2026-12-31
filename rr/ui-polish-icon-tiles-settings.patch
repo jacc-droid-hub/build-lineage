@@ -1,0 +1,68 @@
+# PWD: packages/apps/Settings
+#
+# Quick settings tile style "icons without circle" with the accent colour on active tiles: the
+# entry in the list. Needs ui-polish-icon-tiles-framework.
+
+diff --git a/res/values/rr_arrays.xml b/res/values/rr_arrays.xml
+index 463f3b627e..fe00c65771 100644
+--- a/res/values/rr_arrays.xml
++++ b/res/values/rr_arrays.xml
+@@ -2114,6 +2114,7 @@
+         <item>@string/qstile_badge</item>
+         <item>@string/qstile_badgetwo</item>
+         <item>@string/qstile_justicons</item>
++        <item>@string/qstile_justicons_accent</item>
+     </string-array>
+ 
+     <string-array name="qs_selector_values" translatable="false">
+@@ -2145,6 +2146,7 @@
+         <item>25</item>
+         <item>26</item>
+         <item>27</item>
++        <item>28</item>
+     </string-array>
+ 
+     <!-- QS Header data uasge -->
+diff --git a/res/values/rr_retro_style_strings.xml b/res/values/rr_retro_style_strings.xml
+index d54b2fdc80..04f9fc4736 100644
+--- a/res/values/rr_retro_style_strings.xml
++++ b/res/values/rr_retro_style_strings.xml
+@@ -4,5 +4,7 @@
+          pack under Statusbar icon shape) -->
+     <string name="theme_type_holo_gradient">Android 4.x (Holo gradient)</string>
+     <string name="theme_type_holo_oled">Android 4.x (Holo OLED)</string>
++    <!-- QS tile style: as "Icons without circle", in the accent colour while on -->
++    <string name="qstile_justicons_accent">Icons without circle (accent)</string>
+ 
+ </resources>
+diff --git a/src/com/android/settings/rr/QSMainSettings.java b/src/com/android/settings/rr/QSMainSettings.java
+index b4946c7ff8..e38dc89b08 100644
+--- a/src/com/android/settings/rr/QSMainSettings.java
++++ b/src/com/android/settings/rr/QSMainSettings.java
+@@ -403,7 +403,7 @@ public class QSMainSettings extends SettingsPreferenceFragment implements
+             || qsTileStyle == 9 || qsTileStyle == 10 
+             || qsTileStyle == 12 || qsTileStyle == 13
+             || qsTileStyle == 16 || qsTileStyle == 17
+-            || qsTileStyle == 27)) {
++            || qsTileStyle >= 27)) {
+             mDarkTile.setEnabled(false);
+             mDarkTile.setSummary(R.string.already_enabled_sum); 
+         } else if (rgb == 0) {
+@@ -421,7 +421,7 @@ public class QSMainSettings extends SettingsPreferenceFragment implements
+         int isrgb = Settings.System.getIntForUser(getActivity().getContentResolver(),
+                 Settings.System.QS_TILE_ACCENT_TINT, 0,
+                 UserHandle.USER_CURRENT);
+-       if (qsTileStyle == 27) {
++       if (qsTileStyle >= 27) {
+            mInactiveTile.setEnabled(false);
+            mInactiveTile.setSummary(R.string.switch_tile_warning);
+            return;
+@@ -551,7 +551,7 @@ public class QSMainSettings extends SettingsPreferenceFragment implements
+         boolean tintgradient = Settings.System.getIntForUser(getActivity().getContentResolver(),
+                 Settings.System.QS_TILE_GRADIENT, 0, UserHandle.USER_CURRENT) == 1;
+         if (enabled == 2 || enabled == 3 || enabled == 4 || enabled == 5) { 
+-            if (qsTileStyle == 27) {
++            if (qsTileStyle >= 27) {
+                 mRgbIcon.setEnabled(false);
+                 mRgbIcon.setSummary(R.string.rgb_already_enabled);
+             } else {

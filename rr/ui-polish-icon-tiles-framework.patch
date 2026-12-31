@@ -1,0 +1,92 @@
+# PWD: frameworks/base
+#
+# Quick settings tile style "icons without circle" with the accent colour on active tiles.
+
+diff --git a/core/java/com/android/internal/statusbar/ThemeAccentUtils.java b/core/java/com/android/internal/statusbar/ThemeAccentUtils.java
+index aa92bb80ef3..9a7f40233c2 100644
+--- a/core/java/com/android/internal/statusbar/ThemeAccentUtils.java
++++ b/core/java/com/android/internal/statusbar/ThemeAccentUtils.java
+@@ -125,7 +125,8 @@ public class ThemeAccentUtils {
+         "com.android.systemui.qstile.gear", // 24
+         "com.android.systemui.qstile.badge", // 25
+         "com.android.systemui.qstile.badgetwo", // 26
+-        "com.android.systemui.qstile.deletround" // 27
++        "com.android.systemui.qstile.deletround", // 27
++        "com.android.systemui.qstile.deletround" // 28, the same with accent coloured icons
+     };
+ 
+     // Dark Variants
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSTileImpl.java b/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSTileImpl.java
+index fcccf30aab9..a7e75bde90c 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSTileImpl.java
++++ b/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSTileImpl.java
+@@ -471,6 +471,7 @@ public abstract class QSTileImpl<TState extends State> implements QSTile, Lifecy
+         boolean tintgradient = Settings.System.getIntForUser(context.getContentResolver(),
+                 Settings.System.QS_TILE_GRADIENT, 0, UserHandle.USER_CURRENT) == 1;
+         boolean isgradient = (tintgradient && qsTileStyle == 0);
++        boolean isJustIcons = qsTileStyle == 27 || qsTileStyle == 28;
+         switch (state) {
+             case Tile.STATE_UNAVAILABLE:
+                 return Utils.getDisabled(context,
+@@ -478,10 +479,11 @@ public abstract class QSTileImpl<TState extends State> implements QSTile, Lifecy
+             case Tile.STATE_INACTIVE:
+                 return Utils.getColorAttrDefaultColor(context, android.R.attr.textColorSecondary);
+             case Tile.STATE_ACTIVE:
+-                if (useQSAccentTint == 1) {
++                // Style 28 is style 27 (just icons) with accent coloured icons
++                if (useQSAccentTint == 1 || (useQSAccentTint == 0 && qsTileStyle == 28)) {
+                     return Utils.getColorAttrDefaultColor(context, android.R.attr.colorAccent);
+                 } else if (useQSAccentTint == 2){
+-                      if (rgbTint || qsTileStyle == 27 || isgradient)
++                      if (rgbTint || isJustIcons || isgradient)
+                              return randomColor(context);
+                       else if (qsTileStyle == 7 || qsTileStyle == 9 || qsTileStyle == 10 ||
+                                qsTileStyle == 12 || qsTileStyle == 13 || qsTileStyle == 16 || qsTileStyle == 17)
+@@ -489,40 +491,40 @@ public abstract class QSTileImpl<TState extends State> implements QSTile, Lifecy
+                       else 
+                              return Utils.getColorAttrDefaultColor(context, android.R.attr.colorPrimary);
+                 }  else if (useQSAccentTint == 3) {
+-                            if (rgbTint || qsTileStyle == 27 || isgradient)
++                            if (rgbTint || isJustIcons || isgradient)
+                                 return ColorUtils.genRandomAccentColor(isThemeDark(context));
+                             else if (qsIconPrimary || (qsTileStyle == 7 || qsTileStyle == 9 || qsTileStyle == 10 ||
+-                                qsTileStyle == 12 || qsTileStyle == 13 || qsTileStyle == 16 || qsTileStyle == 17 || qsTileStyle == 27))
++                                qsTileStyle == 12 || qsTileStyle == 13 || qsTileStyle == 16 || qsTileStyle == 17 || isJustIcons))
+                                 return Utils.getColorAttrDefaultColor(context, android.R.attr.textColorPrimary);
+                             else
+                                 return Utils.getColorAttrDefaultColor(context, android.R.attr.colorPrimary);
+                 } else if (useQSAccentTint == 0) {
+                             if (qsIconPrimary || (qsTileStyle == 7 || qsTileStyle == 9 || qsTileStyle == 10 ||
+-                                qsTileStyle == 12 || qsTileStyle == 13 || qsTileStyle == 16 || qsTileStyle == 17 || qsTileStyle == 27))
++                                qsTileStyle == 12 || qsTileStyle == 13 || qsTileStyle == 16 || qsTileStyle == 17 || isJustIcons))
+                                 return Utils.getColorAttrDefaultColor(context, android.R.attr.textColorPrimary);
+                             else
+                                 return Utils.getColorAttrDefaultColor(context, android.R.attr.colorPrimary);
+                 }   else if (useQSAccentTint == 4) {
+-                            if (rgbTint || qsTileStyle == 27 || isgradient) {
++                            if (rgbTint || isJustIcons || isgradient) {
+                                 if (isThemeDark(context))
+                                     return ColorUtils.genRandomAccentColor(isThemeDark(context));
+                                  else 
+                                     return randomColor(context);
+                             }
+                             else if (qsIconPrimary || (qsTileStyle == 7 || qsTileStyle == 9 || qsTileStyle == 10 ||
+-                                qsTileStyle == 12 || qsTileStyle == 13 || qsTileStyle == 16 || qsTileStyle == 17 || qsTileStyle == 27))
++                                qsTileStyle == 12 || qsTileStyle == 13 || qsTileStyle == 16 || qsTileStyle == 17 || isJustIcons))
+                                 return Utils.getColorAttrDefaultColor(context, android.R.attr.textColorPrimary);
+                             else
+                                 return Utils.getColorAttrDefaultColor(context, android.R.attr.colorPrimary);
+                 }   else if (useQSAccentTint == 5) {
+-                            if (rgbTint || qsTileStyle == 27 || isgradient) {
++                            if (rgbTint || isJustIcons || isgradient) {
+                                 if (isThemeDark(context))
+                                     return randomColor(context);
+                                  else
+                                     return ColorUtils.genRandomAccentColor(isThemeDark(context));
+                             }
+                             else if (qsIconPrimary || (qsTileStyle == 7 || qsTileStyle == 9 || qsTileStyle == 10 ||
+-                                qsTileStyle == 12 || qsTileStyle == 13 || qsTileStyle == 16 || qsTileStyle == 17 || qsTileStyle == 27))
++                                qsTileStyle == 12 || qsTileStyle == 13 || qsTileStyle == 16 || qsTileStyle == 17 || isJustIcons))
+                                 return Utils.getColorAttrDefaultColor(context, android.R.attr.textColorPrimary);
+                             else
+                                 return Utils.getColorAttrDefaultColor(context, android.R.attr.colorPrimary);

@@ -1,0 +1,187 @@
+# PWD: frameworks/base
+#
+# Holo system themes: the gradient reaches every system app. Apps without the permission to read
+# other users' settings (emergency alerts, microG) never got it, and the lock screen shortcuts
+# page painted over it. The gradient is dithered with blue noise: the regular pattern used before
+# looked different at every level, which showed as bands again.
+
+diff --git a/core/java/com/android/internal/policy/DecorView.java b/core/java/com/android/internal/policy/DecorView.java
+index f503dea20dd..b91573dffee 100644
+--- a/core/java/com/android/internal/policy/DecorView.java
++++ b/core/java/com/android/internal/policy/DecorView.java
+@@ -962,10 +962,6 @@ public class DecorView extends FrameLayout implements RootViewSurfaceTaker, Wind
+         drawableChanged();
+     }
+ 
+-    /** RR system theme values for the Android 4.x (Holo) gradient background. */
+-    private static final int SYSTEM_THEME_HOLO_GRADIENT = 10;
+-    private static final int SYSTEM_THEME_HOLO_OLED = 11;
+-
+     /**
+      * With the Holo gradient system theme in dark mode, a system app's solid dark window
+      * background becomes Android 4.x's background_holo_dark gradient (black to blue-grey).
+@@ -979,23 +975,12 @@ public class DecorView extends FrameLayout implements RootViewSurfaceTaker, Wind
+             return drawable;
+         }
+         final Context context = getContext();
+-        if ((context.getResources().getConfiguration().uiMode
+-                & Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES) {
+-            return drawable;
+-        }
+         final android.content.pm.ApplicationInfo ai = context.getApplicationInfo();
+         if (ai == null || (ai.flags & (android.content.pm.ApplicationInfo.FLAG_SYSTEM
+                 | android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) == 0) {
+             return drawable;
+         }
+-        try {
+-            final int theme = android.provider.Settings.System.getIntForUser(
+-                    context.getContentResolver(), android.provider.Settings.System.SYSTEM_THEME, 0,
+-                    android.os.UserHandle.USER_CURRENT);
+-            if (theme != SYSTEM_THEME_HOLO_GRADIENT && theme != SYSTEM_THEME_HOLO_OLED) {
+-                return drawable;
+-            }
+-        } catch (RuntimeException e) { // e.g. no settings provider yet
++        if (!com.android.internal.util.rr.HoloTheme.isEnabled(context)) {
+             return drawable;
+         }
+         return new com.android.internal.util.rr.DitheredGradientDrawable(0xff000000, 0xff272d33);
+diff --git a/core/java/com/android/internal/util/rr/DitheredGradientDrawable.java b/core/java/com/android/internal/util/rr/DitheredGradientDrawable.java
+index 6038b5ae6e4..16398e7305e 100644
+--- a/core/java/com/android/internal/util/rr/DitheredGradientDrawable.java
++++ b/core/java/com/android/internal/util/rr/DitheredGradientDrawable.java
+@@ -19,17 +19,52 @@ import android.graphics.drawable.Drawable;
+  */
+ public class DitheredGradientDrawable extends Drawable {
+ 
+-    /** The order in which an 8x8 block's pixels go to the next shade */
+-    private static final int[] BAYER = {
+-            0, 32, 8, 40, 2, 34, 10, 42,
+-            48, 16, 56, 24, 50, 18, 58, 26,
+-            12, 44, 4, 36, 14, 46, 6, 38,
+-            60, 28, 52, 20, 62, 30, 54, 22,
+-            3, 35, 11, 43, 1, 33, 9, 41,
+-            51, 19, 59, 27, 49, 17, 57, 25,
+-            15, 47, 7, 39, 13, 45, 5, 37,
+-            63, 31, 55, 23, 61, 29, 53, 21 };
+-    private static final int N = 8;
++    /**
++     * The order in which a 32x32 block's pixels go to the next shade, two base 32 digits each.
++     * This is blue noise (void and cluster): a regular pattern looks different at every level,
++     * which shows as bands again.
++     */
++    private static final String NOISE =
++            "3fn1ucej3js2mmto66prcs7qpcip5kmpge8vm4eab1t930qj9jk5c0ltq9jqe3op"
++            + "fnjlb96bh29r1eduka9asmmd1bbusp2qq611j83rpvhe64lvu74ist0fgo43s07b"
++            + "qi52t7m1ovviijrb49gs2ffavh8gkof1abv9c5s37vnaacfr1oireeajuu9fm9ch"
++            + "2phm9714cp4s7hbnm2uhb7k04phkpl71nfhr5okrf004vqcip08er6ne6li61gu8"
++            + "nldrl1s9g3kho3ff0hp774r5mtd20bu53ie4t32to4is4nsbkp5sh133dgppk4an"
++            + "sq5upb3padtu2ir095huec349es4gpbpla8fp5a7cqqq94hb27beuollse4ofj7g"
++            + "0ph08ljaq46udbjjtg5jnrurje6ho24kqvj00sh5u46jmbdoqho5f30i8ibvvllo"
++            + "r4cgunet07n6gm48bdlg12b0fo24t59lf5v66vlh3ufp15v27c459ok1h8p92eig"
++            + "5fns3glcbbvv8orqoef87urkkvcnm6ia2ncbq7ass7oljtbrilmktnr765mve89t"
++            + "kjgd83sj5qi81nke37upihp650vk7lph5lnjjo1le69055t22kgcct21b8sk3qtq"
++            + "bt19qbdhojfhqoafdv68cc1u9vh40mdjtmg484uthqn5qffb86pj58ldj2fg8bpm"
++            + "6gv3jg9q2rks51tfhanhqsklegmuqkjda626ls42bo6r0akuarvpng7aue02m8hi"
++            + "nmer4fn2ubcd7sma189346sc6eu28q4aslo6eormjcu1ddrhhj1ke1h7a1rfd838"
++            + "auso7kgh0erseuq0j7vfg2b3j12hg9l6c1hh679doq3amf7m4qk2ql3ho05mjhq2"
++            + "13liiobaosic3nao69dcpd01nbd5pe5v0gvuq81tebgta9tiodcm98u0bqfsv788"
++            + "d1qp35vm5g8sljtrnu3el7su72v1a2rvmhdpagk9ul5aj40ofcsr6kkt0qmj4hhl"
++            + "tj6ifdkddiqcgr0rc7ik8aelhf32iqfk7pjb41n08hr8ntbklm2ai3pqdqsh9sor"
++            + "1mmq9go81jtc6tf6r9uk59ahr2m353oh1isvpncj16ft6pvj8prg4eg87o2bkgf2"
++            + "c2i5uj4db4iun39p2gmggbok0vckua8uc3gg6ahvtelbdl3djpd6ndavveidrj5b"
++            + "lpqm7dgnrud74upujsbm3lsikf6qenq1l8us2cno994mq5hgpa61tlki3bcoo98j"
++            + "3ke005ool929tvh97ivae78mhotd1viv47aae5rnk3bgu31pamfl0d9cpk6cgfuq"
++            + "jut89mes6292o7ek1slrqn5do1a4g6n47nr3h37503evnc85luquj6sadsm510b5"
++            + "4tnihsqavsk8bcs66daiit08crra3mvnblof3cm7vci75rsncu3173h63vtaimqt"
++            + "cf7r20c43si40jmngqp2t0f7l56fjfdt0lietbc88tqe28glkqu6oubinn9i70fi"
++            + "uvkks5msfm7tt45ede2v8k4cumon96sdle6sf94jk7dmnpb2408neq1dvokc2ooc"
++            + "0kei5n9uuioic9pskbvgmei9bs1afq56pta3mrpf0us87fv5jmrem05tgacvs1hc"
++            + "8cp3ii36l022j98d1caqfvrp7en9thi0d023v0gjali15cg1d92mhpqd89ml4bap"
++            + "l2u9bhroe963guttefr15p25e2k6ae2urlji815itklnq31hoga8t6c606ufj3qr"
++            + "1q4vg07jmoqga5lq3tnqjkp1ud4gpo77mcehotca2ded91jvts794ll3piem6mcl"
++            + "t1nkjr2lvbd30tsg78gk9nce87hnfevtb60cssj5n8rd44bfgimidfin9b39obgv"
++            + "60dnrcakht57p8jndkv800rrlk1roa3oknhd4r9hg576vdnv0nrt2jv4g7sflfa0"
++            + "if8r09pgl482fuat2sn7ib54eptp9kdari6ougp41fkmd4i26nf4om805hbj17vr";
++    private static final int N = 32;
++    private static final float[] THRESHOLDS = new float[N * N];
++    static {
++        for (int i = 0; i < THRESHOLDS.length; i++) {
++            THRESHOLDS[i] = (Character.digit(NOISE.charAt(2 * i), N) * N
++                    + Character.digit(NOISE.charAt(2 * i + 1), N) + 0.5f) / (N * N);
++        }
++    }
+ 
+     private final int mTop;
+     private final int mBottom;
+@@ -60,8 +95,10 @@ public class DitheredGradientDrawable extends Drawable {
+                 final float g = mix(Color.green(mTop), Color.green(mBottom), t);
+                 final float b = mix(Color.blue(mTop), Color.blue(mBottom), t);
+                 for (int x = 0; x < N; x++) {
+-                    final float d = (BAYER[(y % N) * N + x] + 0.5f) / (N * N);
+-                    px[y * N + x] = Color.rgb((int) (r + d), (int) (g + d), (int) (b + d));
++                    // Shifted per colour, so they do not all step at the same pixel
++                    px[y * N + x] = Color.rgb((int) (r + threshold(x, y)),
++                            (int) (g + threshold(x + 11, y + 19)),
++                            (int) (b + threshold(x + 21, y + 7)));
+                 }
+             }
+             final Bitmap strip = Bitmap.createBitmap(px, N, h, Bitmap.Config.ARGB_8888);
+@@ -74,6 +111,10 @@ public class DitheredGradientDrawable extends Drawable {
+         mPaint.getShader().setLocalMatrix(mMatrix);
+     }
+ 
++    private static float threshold(int x, int y) {
++        return THRESHOLDS[(y % N) * N + x % N];
++    }
++
+     private static float mix(int from, int to, float t) {
+         return from + (to - from) * t;
+     }
+diff --git a/core/java/com/android/internal/util/rr/HoloTheme.java b/core/java/com/android/internal/util/rr/HoloTheme.java
+new file mode 100644
+index 00000000000..f88298622ab
+--- /dev/null
++++ b/core/java/com/android/internal/util/rr/HoloTheme.java
+@@ -0,0 +1,29 @@
++package com.android.internal.util.rr;
++
++import android.content.Context;
++import android.content.res.Configuration;
++import android.provider.Settings;
++
++/** The Android 4.x (Holo) system themes. */
++public class HoloTheme {
++
++    // Settings.System.SYSTEM_THEME
++    private static final int HOLO_GRADIENT = 10;
++    private static final int HOLO_OLED = 11;
++
++    /** Whether one of them is chosen and dark mode is on, which they need. */
++    public static boolean isEnabled(Context context) {
++        if ((context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
++                != Configuration.UI_MODE_NIGHT_YES) {
++            return false;
++        }
++        try {
++            // The app's own user: asking for USER_CURRENT needs a permission most apps lack
++            final int theme = Settings.System.getInt(context.getContentResolver(),
++                    Settings.System.SYSTEM_THEME, 0);
++            return theme == HOLO_GRADIENT || theme == HOLO_OLED;
++        } catch (RuntimeException e) { // e.g. no settings provider yet
++            return false;
++        }
++    }
++}
+diff --git a/packages/SystemUI/res/layout/tuner_activity.xml b/packages/SystemUI/res/layout/tuner_activity.xml
+index 0b792aecc5c..587d919672c 100644
+--- a/packages/SystemUI/res/layout/tuner_activity.xml
++++ b/packages/SystemUI/res/layout/tuner_activity.xml
+@@ -32,6 +32,5 @@
+     <FrameLayout
+         android:id="@+id/content_frame"
+         android:layout_width="match_parent"
+-        android:layout_height="fill_parent"
+-        android:background="?android:attr/windowBackground" />
++        android:layout_height="fill_parent" />
+ </LinearLayout>
+\ No newline at end of file

@@ -1,0 +1,39 @@
+# PWD: packages/overlays/Resurrection
+#
+# Holo system themes: title bars, switch bars, cards and Settings' search bar are Android 4.x's
+# #222222 (ab_solid_dark_holo) instead of RR's blueish #1a1a1c.
+
+diff --git a/themes/HoloOledSystemOverlay/res/values-night/colors.xml b/themes/HoloOledSystemOverlay/res/values-night/colors.xml
+index d60a1be..0488805 100644
+--- a/themes/HoloOledSystemOverlay/res/values-night/colors.xml
++++ b/themes/HoloOledSystemOverlay/res/values-night/colors.xml
+@@ -5,4 +5,12 @@
+     <color name="background_floating_device_default_dark">#ff000000</color>
+     <color name="background_floating_material_dark">#ff000000</color>
+     <color name="notification_material_background_color">#ff000000</color>
++    <!-- Title bars, switch bars and Settings' search bar: 4.x's ab_solid_dark_holo -->
++    <color name="primary_device_default_dark">#ff222222</color>
++    <color name="primary_device_default_settings">#ff222222</color>
++    <color name="primary_dark_device_default_settings">#ff222222</color>
++    <color name="search_bar_background">#ff222222</color>
++    <color name="material_grey_900">#ff222222</color>
++    <!-- Lists and menus of apps with their own dialog style, Settings for one -->
++    <color name="material_grey_800">#ff222222</color>
+ </resources>
+diff --git a/themes/HoloSystemOverlay/res/values-night/colors.xml b/themes/HoloSystemOverlay/res/values-night/colors.xml
+index 25bd313..f5f2d89 100644
+--- a/themes/HoloSystemOverlay/res/values-night/colors.xml
++++ b/themes/HoloSystemOverlay/res/values-night/colors.xml
+@@ -6,4 +6,12 @@
+     <color name="background_floating_device_default_dark">#ff282828</color>
+     <color name="background_floating_material_dark">#ff282828</color>
+     <color name="notification_material_background_color">#ff181818</color>
++    <!-- Title bars, switch bars and Settings' search bar: 4.x's ab_solid_dark_holo -->
++    <color name="primary_device_default_dark">#ff222222</color>
++    <color name="primary_device_default_settings">#ff222222</color>
++    <color name="primary_dark_device_default_settings">#ff222222</color>
++    <color name="search_bar_background">#ff222222</color>
++    <color name="material_grey_900">#ff222222</color>
++    <!-- Lists and menus of apps with their own dialog style, Settings for one -->
++    <color name="material_grey_800">#ff282828</color>
+ </resources>
