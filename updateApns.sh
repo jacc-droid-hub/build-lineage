@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# Regenerate lineage/vendor-apn-list.patch and rr/vendor-apn-list.patch:
+# Regenerate fixes/lineage/vendor-apn-list.patch and fixes/rr/vendor-apn-list.patch:
 # the APN list newer LineageOS builds from https://github.com/LineageOS/android_vendor_apn
 # (Google's Pixel APN list plus LineageOS's fixes), in place of the 17.1 / RR-Q list.
 #
@@ -83,7 +83,7 @@ EOF
     kept=$(sed -n '/From the previous list/,/From the Sony XZ1C list/p' "$tmp/apns-conf.xml" | grep -c '<apn ' || true)
     sony=$(sed -n '/From the Sony XZ1C list/,$p' "$tmp/apns-conf.xml" | grep -c '<apn ' || true)
 
-    patch="$PATCH_ROOT/$folder/vendor-apn-list.patch"
+    patch="$PATCH_ROOT/fixes/$folder/vendor-apn-list.patch"
     {
         echo "# PWD: $repo"
         echo "#"

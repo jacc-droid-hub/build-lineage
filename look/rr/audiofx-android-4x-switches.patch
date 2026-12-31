@@ -1,0 +1,104 @@
+# PWD: packages/apps/AudioFX
+#
+# Keep the "Android 4.x" switch style (styles-android-4x-framework) readable: AudioFX painted
+# the whole switch in its own colour, which hid ON and OFF, and its white accent made the main
+# switch white on white. With that style the switches keep the system's colours.
+#
+diff --git a/src/org/lineageos/audiofx/activity/ActivityMusic.java b/src/org/lineageos/audiofx/activity/ActivityMusic.java
+index f467c2c..a434229 100644
+--- a/src/org/lineageos/audiofx/activity/ActivityMusic.java
++++ b/src/org/lineageos/audiofx/activity/ActivityMusic.java
+@@ -141,6 +141,7 @@ public class ActivityMusic extends Activity {
+         ab.setDisplayShowCustomEnabled(true);
+ 
+         mCurrentDeviceToggle = (Switch) ab.getCustomView().findViewById(R.id.global_toggle);
++        Android4xSwitch.apply(mCurrentDeviceToggle);
+         mCurrentDeviceToggle.setOnCheckedChangeListener(mGlobalEnableToggleListener);
+ 
+         if (savedInstanceState == null && findViewById(R.id.main_fragment) != null) {
+diff --git a/src/org/lineageos/audiofx/activity/Android4xSwitch.java b/src/org/lineageos/audiofx/activity/Android4xSwitch.java
+new file mode 100644
+index 0000000..4385a71
+--- /dev/null
++++ b/src/org/lineageos/audiofx/activity/Android4xSwitch.java
+@@ -0,0 +1,37 @@
++package org.lineageos.audiofx.activity;
++
++import android.content.Context;
++import android.provider.Settings;
++import android.view.ContextThemeWrapper;
++import android.widget.Switch;
++
++/**
++ * The "Android 4.x" switch style has ON and OFF on its thumb. Our own colours would hide those, so
++ * these switches keep the ones they have in the rest of the system.
++ */
++public class Android4xSwitch {
++
++    // Resurrection themes > Preference switch style
++    private static final String SWITCH_STYLE = "berry_switch_style";
++    private static final int SWITCH_STYLE_ANDROID_4X = 14;
++
++    /**
++     * @return false if another style is chosen, the switch is left alone then
++     */
++    public static boolean apply(Switch view) {
++        final Context context = view.getContext();
++        if (Settings.System.getInt(context.getContentResolver(), SWITCH_STYLE, 0)
++                != SWITCH_STYLE_ANDROID_4X) {
++            return false;
++        }
++        // Our theme's accent is white, get the drawables with the system's
++        final Switch system = new Switch(
++                new ContextThemeWrapper(context, android.R.style.Theme_DeviceDefault));
++        view.setThumbTintList(null);
++        view.setTrackTintList(null);
++        view.setThumbDrawable(system.getThumbDrawable());
++        view.setTrackDrawable(system.getTrackDrawable());
++        view.refreshDrawableState();
++        return true;
++    }
++}
+diff --git a/src/org/lineageos/audiofx/fragment/ControlsFragment.java b/src/org/lineageos/audiofx/fragment/ControlsFragment.java
+index ebffe23..c60cdde 100644
+--- a/src/org/lineageos/audiofx/fragment/ControlsFragment.java
++++ b/src/org/lineageos/audiofx/fragment/ControlsFragment.java
+@@ -29,6 +29,7 @@ import android.widget.CompoundButton;
+ import android.widget.Switch;
+ 
+ import org.lineageos.audiofx.R;
++import org.lineageos.audiofx.activity.Android4xSwitch;
+ import org.lineageos.audiofx.activity.MasterConfigControl;
+ import org.lineageos.audiofx.knobs.KnobCommander;
+ import org.lineageos.audiofx.knobs.KnobContainer;
+@@ -42,6 +43,7 @@ public class ControlsFragment extends AudioFxBaseFragment {
+     KnobContainer mKnobContainer;
+     Switch mMaxxVolumeSwitch;
+     Switch mReverbSwitch;
++    private boolean mAndroid4xSwitches;
+ 
+     private CompoundButton.OnCheckedChangeListener mMaxxVolumeListener
+             = new CompoundButton.OnCheckedChangeListener() {
+@@ -119,6 +121,9 @@ public class ControlsFragment extends AudioFxBaseFragment {
+     }
+ 
+     private void updateSwitchColor(Switch view, int color) {
++        if (mAndroid4xSwitches) {
++            return;
++        }
+         ColorStateList thumbStates = new ColorStateList(
+                 new int[][] {
+                     new int[] { -android.R.attr.state_enabled },
+@@ -167,6 +172,12 @@ public class ControlsFragment extends AudioFxBaseFragment {
+         mMaxxVolumeSwitch = (Switch) view.findViewById(R.id.maxx_volume_switch);
+         mReverbSwitch = (Switch) view.findViewById(R.id.reverb_switch);
+ 
++        if (mMaxxVolumeSwitch != null) {
++            mAndroid4xSwitches = Android4xSwitch.apply(mMaxxVolumeSwitch);
++        }
++        if (mReverbSwitch != null) {
++            mAndroid4xSwitches = Android4xSwitch.apply(mReverbSwitch);
++        }
+         updateFragmentBackgroundColors(getCurrentBackgroundColor());
+ 
+         if (mMaxxVolumeSwitch != null) {

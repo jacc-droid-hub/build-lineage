@@ -2,14 +2,17 @@
 
 # Apply the patches in this directory to a LineageOS 17.1 or RR-Q (Android 10) source tree.
 # Based on Flamefire's applyPatches.sh: https://github.com/Flamefire/android_device_sony_lilac/tree/lineage-17.1/patches
-# Folders, applied in this order, patches inside each in alphabetical order:
+# Patches are sorted by what they are for: fixes/ security/ features/ look/ sony/ build/
+# Each of those has a folder per ROM:
 #   base/       every Android 10 tree
 #   lineage/    LineageOS 17.1 only (used when the tree has vendor/lineage)
 #   rr/         RR-Q only (used when the tree has vendor/rr)
-#   hardware/   platform-specific fixes; safe on every build, since each one only touches its
-#               own platform's code or does nothing elsewhere
-#   rr-asb/     RR-Q only: Android security bulletin fixes RR-Q is missing (LineageOS 17.1
-#               already has them), applied last
+#   rr-asb/     (in security/) RR-Q only: Android security bulletin fixes RR-Q is missing
+#               (LineageOS 17.1 already has them)
+#
+# The order is base, then lineage or rr, then rr-asb. Within each of these the patches of all
+# categories go together by file name, so the category never changes the order: some patches
+# need another one first, and can be moved to a different category without breaking that.
 #
 # Each patch must start with `# PWD: <rel path>`
 # where `<rel path>` is the relative path from the android root dir,
@@ -37,7 +40,7 @@ for arg in "$@"; do
         '--help'|'-h')
             echo "Usage: $script_name [--clean | --dry-run]"
             echo
-            echo "Applies base/, then lineage/ or rr/ (picked from the tree), then hardware/."
+            echo "Applies every category's base/ patches, then lineage/ or rr/ (picked from the tree)."
             echo
             echo "Options:"
             echo "  --clean     Revert the patched repos instead of patching (git reset --hard + clean)"
@@ -150,11 +153,16 @@ function applyPatch {
 }
 
 all_patches=()
-for folder in base "$rom_dir" hardware "$rom_dir-asb"; do
-    for p in "$PATCH_ROOT/$folder/"*.patch; do
-        [ -e "$p" ] && all_patches+=("$p")
-    done
+for folder in base "$rom_dir" "$rom_dir-asb"; do
+    while IFS=$'\t' read -r _ p; do
+        all_patches+=("$p")
+    done < <(for p in "$PATCH_ROOT"/{fixes,security,features,look,sony,build}/"$folder"/*.patch; do
+        [ -e "$p" ] && printf '%s\t%s\n' "$(basename "$p")" "$p"
+    done | LC_ALL=C sort)
 done
+if [ ${#all_patches[@]} -eq 0 ]; then
+    showError "No patches found in $PATCH_ROOT"
+fi
 
 # Patches for the same repo stack on each other, so an early one may no longer reverse-apply once a
 # later one is applied on top. For each repo, find the newest patch that is already applied and
