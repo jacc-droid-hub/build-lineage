@@ -1,13 +1,15 @@
 # PWD: frameworks/opt/telephony
 #
-# Single-SIM phones: don't use RadioConfig's setPreferredDataModem. There's no data modem to
-# choose, and Sony's qcrild on the XA2 (also used by the XZ1 Compact) rejects it (error 1).
-# Qualcomm's QtiPhoneSwitcher only applies network requests after that command succeeds, so
-# after a SIM hot-swap the SIM got IMS but no internet until a reboot. With it reported as
-# unsupported, PhoneSwitcher uses ALLOW_DATA, which it skips on single SIM, as AOSP intends.
-#
+# Single-SIM phones: answer RadioConfig's setPreferredDataModem here instead of sending it.
+# There's no data modem to choose, and Sony's qcrild on the XA2 (also used by the XZ1 Compact)
+# rejects it (error 1). Qualcomm's QtiPhoneSwitcher only applies the network requests it already
+# has once that command succeeds. Without an answer the SIM gets IMS but no internet: on the XA2
+# after a SIM hot-swap, on the Docomo XZ2 Compact whenever Android asked for internet before the
+# SIM was ready. An earlier version of this patch reported the command as unsupported, which made
+# the phone skip it and so never get that answer.
+
 diff --git a/src/java/com/android/internal/telephony/RadioConfig.java b/src/java/com/android/internal/telephony/RadioConfig.java
-index a2d4e5bc8..fa76e3150 100644
+index a2d4e5bc8..f77e45c3f 100644
 --- a/src/java/com/android/internal/telephony/RadioConfig.java
 +++ b/src/java/com/android/internal/telephony/RadioConfig.java
 @@ -39,6 +39,7 @@ import android.os.Registrant;
@@ -18,17 +20,42 @@ index a2d4e5bc8..fa76e3150 100644
  import android.util.SparseArray;
  
  import com.android.internal.telephony.uicc.IccSlotStatus;
-@@ -355,6 +356,13 @@ public class RadioConfig extends Handler {
+@@ -296,6 +297,18 @@ public class RadioConfig extends Handler {
+      * Wrapper function for IRadioConfig.setPreferredDataModem(int modemId).
+      */
+     public void setPreferredDataModem(int modemId, Message result) {
++        // A single-SIM phone has no data modem to choose, and some single-SIM RILs (Sony's qcrild
++        // on the XA2) reject the command. Qualcomm's PhoneSwitcher only applies the network
++        // requests made before the SIM was ready once this command succeeds, though: without an
++        // answer the SIM gets IMS but no internet. So answer it here.
++        if (isSingleSim()) {
++            if (result != null) {
++                AsyncResult.forMessage(result, null, null);
++                result.sendToTarget();
++            }
++            return;
++        }
++
+         if (!isSetPreferredDataCommandSupported()) {
+             if (result != null) {
+                 AsyncResult.forMessage(result, null,
+@@ -348,6 +361,10 @@ public class RadioConfig extends Handler {
+         }
+     }
+ 
++    private static boolean isSingleSim() {
++        return TelephonyManager.getDefault().getPhoneCount() <= 1;
++    }
++
+     /**
+      * @return whether current radio config version supports SET_PREFERRED_DATA_MODEM command.
+      * If yes, we'll use RIL_REQUEST_SET_PREFERRED_DATA_MODEM to indicate which modem is preferred.
+@@ -355,6 +372,8 @@ public class RadioConfig extends Handler {
       * See PhoneSwitcher for more details.
       */
      public boolean isSetPreferredDataCommandSupported() {
-+        // A single-SIM phone has no data modem to choose. Some single-SIM RILs (Sony's qcrild on
-+        // the XA2) reject the command, and Qualcomm's PhoneSwitcher then never applies network
-+        // requests after a SIM hot-swap, so the SIM gets IMS but no internet. ALLOW_DATA is what
-+        // PhoneSwitcher uses for single SIM anyway (it skips the command there).
-+        if (TelephonyManager.getDefault().getPhoneCount() <= 1) {
-+            return false;
-+        }
++        // Answered by setPreferredDataModem() itself on single-SIM phones
++        if (isSingleSim()) return true;
          IRadioConfig radioConfigProxy = getRadioConfigProxy(null);
          return radioConfigProxy != null && mRadioConfigVersion
                  .greaterOrEqual(RADIO_CONFIG_HAL_VERSION_1_1);
