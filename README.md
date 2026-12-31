@@ -37,7 +37,7 @@ either.
 | `security/` | security fixes, hardening and privacy |
 | `features/` | new functions and options |
 | `look/` | styles, icons, colours and fonts |
-| `sony/` | fixes and workarounds for Sony phones |
+| `sony/` | workarounds for Sony's own hardware, files and modem setup |
 | `build/` | compile fixes, and what is left out of the ROM |
 | `security/rr-asb/` | security bulletin fixes (2023-12 to 2025-05) that RR-Q is missing; applied automatically on RR-Q trees, see [PATCHES.md](PATCHES.md#bulletin-fixes-for-rr-q-securityrr-asb) |
 

@@ -15,12 +15,12 @@ Patches that are already applied are skipped, so it's safe to run again.
 
 | Folder | What | Patches |
 |---|---|---|
-| [`fixes/`](#bug-fixes-fixes) | Things that were broken in Android, LineageOS or RR-Q itself | 52 |
+| [`fixes/`](#bug-fixes-fixes) | Things that were broken in Android, LineageOS or RR-Q itself | 57 |
 | [`security/`](#security-and-privacy-security) | Android security fixes these ROMs never got (`security-fixes-*`), extra hardening (`hardening-*`), and privacy options such as a new MAC address for every Wi-Fi connection | 110 |
-| [`features/`](#new-features-features) | New functions, options and changed defaults | 81 |
+| [`features/`](#new-features-features) | New functions, options and changed defaults | 82 |
 | [`look/`](#look-look) | Only changes how things look | 41 |
-| [`sony/`](#sony-phones-sony) | Fixes and workarounds for Sony phones and their Qualcomm platforms | 18 |
-| [`build/`](#building-build) | Compile fixes, build tools, and what is left out of the ROM | 23 |
+| [`sony/`](#sony-phones-sony) | Workarounds for Sony's own hardware, files and modem setup | 10 |
+| [`build/`](#building-build) | Compile fixes, build tools, and what is left out of the ROM | 25 |
 
 Inside each, `base/` is for both ROMs, `lineage/` only for LineageOS 17.1 and `rr/` only for RR-Q. The
 script picks the right ones for the tree. It applies `base/` first, then `lineage/` or `rr/`, then
@@ -45,6 +45,7 @@ bash build-lineage/updateApns.sh android_vendor_apn ~/android/lineage-17 ~/andro
 ## Bug fixes: `fixes/`
 
 Things that were broken in Android, LineageOS or RR-Q itself: crashes, wrong readings, lost settings, missing APNs.
+Some are for one Qualcomm chip (`sm8250-*`) and only touch that chip's code.
 
 | Patch | ROM | Repo |
 |---|---|---|
@@ -76,6 +77,8 @@ Things that were broken in Android, LineageOS or RR-Q itself: crashes, wrong rea
 | [`keep-session-effects-when-output-closes`](fixes/base/keep-session-effects-when-output-closes.patch) | both | `frameworks/av` |
 | [`launcher-transition-scale`](fixes/base/launcher-transition-scale.patch) | both | `packages/apps/Trebuchet` |
 | [`live-wallpaper-stand-in-until-unlock`](fixes/base/live-wallpaper-stand-in-until-unlock.patch) | both | `frameworks/base` |
+| [`livedisplay-sdm-reconnect-until-ready`](fixes/base/livedisplay-sdm-reconnect-until-ready.patch) | both | `hardware/lineage/livedisplay` |
+| [`livedisplay-sdm-saturation-threshold`](fixes/base/livedisplay-sdm-saturation-threshold.patch) | both | `hardware/lineage/livedisplay` |
 | [`lock-screen-fixes-framework`](fixes/rr/lock-screen-fixes-framework.patch) | RR-Q | `frameworks/base` |
 | [`lock-screen-fixes-settings`](fixes/rr/lock-screen-fixes-settings.patch) | RR-Q | `packages/apps/Settings` |
 | [`messaging-fix-null-sim-name-crash`](fixes/base/messaging-fix-null-sim-name-crash.patch) | both | `packages/apps/Messaging` |
@@ -84,11 +87,13 @@ Things that were broken in Android, LineageOS or RR-Q itself: crashes, wrong rea
 | [`network-switch-timeout-30s`](fixes/base/network-switch-timeout-30s.patch) | both | `frameworks/base` |
 | [`nfc-fix-hang-after-tag-removed`](fixes/base/nfc-fix-hang-after-tag-removed.patch) | both | `packages/apps/Nfc` |
 | [`recovery-sdcard-event-buffer`](fixes/base/recovery-sdcard-event-buffer.patch) | both | `bootable/recovery` |
+| [`recovery-touch-protocol-a-lift`](fixes/base/recovery-touch-protocol-a-lift.patch) | both | `bootable/recovery` |
 | [`settings-apn-radio-hitbox`](fixes/base/settings-apn-radio-hitbox.patch) | both | `packages/apps/Settings` |
 | [`settings-keep-animation-scales`](fixes/rr/settings-keep-animation-scales.patch) | RR-Q | `packages/apps/Settings` |
 | [`settings-show-imei-without-meid`](fixes/base/settings-show-imei-without-meid.patch) | both | `packages/apps/Settings` |
 | [`settings-show-injected-tiles-after-setup`](fixes/base/settings-show-injected-tiles-after-setup.patch) | both | `packages/apps/Settings` |
 | [`setupwizard-enable-wifi-only-once`](fixes/base/setupwizard-enable-wifi-only-once.patch) | both | `packages/apps/SetupWizard` |
+| [`sm8250-audio-no-bluetooth-scrambling`](fixes/base/sm8250-audio-no-bluetooth-scrambling.patch) | both | `hardware/qcom-caf/sm8250/audio` |
 | [`systemui-fix-notification-crash-at-start`](fixes/base/systemui-fix-notification-crash-at-start.patch) | both | `frameworks/base` |
 | [`systemui-skip-wallpaper-reveal-unless-display-sized`](fixes/base/systemui-skip-wallpaper-reveal-unless-display-sized.patch) | both | `frameworks/base` |
 | [`systemui-wallpaper-reveal-use-stop-duration`](fixes/rr/systemui-wallpaper-reveal-use-stop-duration.patch) | RR-Q | `frameworks/base` |
@@ -100,6 +105,7 @@ Things that were broken in Android, LineageOS or RR-Q itself: crashes, wrong rea
 | [`vendor-apn-list`](fixes/lineage/vendor-apn-list.patch) | LineageOS | `vendor/lineage` |
 | [`vendor-apn-list`](fixes/rr/vendor-apn-list.patch) | RR-Q | `vendor/rr` |
 | [`vold-skip-exfat-fsck-when-clean`](fixes/base/vold-skip-exfat-fsck-when-clean.patch) | both | `system/vold` |
+| [`workaround_egl_lib_symbols`](fixes/base/workaround_egl_lib_symbols.patch) | both | `frameworks/native` |
 
 ## Security and privacy: `security/`
 
@@ -293,6 +299,7 @@ New functions, options and changed defaults.
 | [`recents-style-framework`](features/rr/recents-style-framework.patch) | RR-Q | `frameworks/base` |
 | [`recents-style-settings`](features/rr/recents-style-settings.patch) | RR-Q | `packages/apps/Settings` |
 | [`recovery-always-adb-and-ask`](features/base/recovery-always-adb-and-ask.patch) | both | `bootable/recovery` |
+| [`recovery-device-usb-ids`](features/base/recovery-device-usb-ids.patch) | both | `bootable/recovery` |
 | [`settings-connectivity-check-switch`](features/base/settings-connectivity-check-switch.patch) | both | `packages/apps/Settings` |
 | [`settings-refresh-rate-ui-1-port-from-18.1`](features/lineage/settings-refresh-rate-ui-1-port-from-18.1.patch) | LineageOS | `packages/apps/Settings` |
 | [`settings-refresh-rate-ui-2-fixes`](features/lineage/settings-refresh-rate-ui-2-fixes.patch) | LineageOS | `packages/apps/Settings` |
@@ -359,28 +366,22 @@ Only changes how things look: styles, icons, colours, fonts and sizes.
 
 ## Sony phones: `sony/`
 
-Fixes and workarounds for Sony's own files and hardware, and for the Qualcomm platforms these phones use. Safe on every build: each one only touches its own platform's code or does nothing elsewhere.
+Workarounds for Sony's own hardware, files and modem setup. Most do
+nothing on other phones, but `sm8250-display-colormetadata-size-for-sony-blobs` changes a data size to
+match Sony's files, so leave it out when building for another brand's SM8250 phone. Fixes for Qualcomm code that any phone with the same chip can use are in the other folders.
 
 | Patch | ROM | Repo |
 |---|---|---|
 | [`edo-resend-screen-brightness-at-boot`](sony/base/edo-resend-screen-brightness-at-boot.patch) | both | `frameworks/base` |
 | [`livedisplay-sdm-factory-calibration`](sony/base/livedisplay-sdm-factory-calibration.patch) | both | `hardware/lineage/livedisplay` |
-| [`livedisplay-sdm-reconnect-until-ready`](sony/base/livedisplay-sdm-reconnect-until-ready.patch) | both | `hardware/lineage/livedisplay` |
-| [`livedisplay-sdm-saturation-threshold`](sony/base/livedisplay-sdm-saturation-threshold.patch) | both | `hardware/lineage/livedisplay` |
 | [`nfc-nxp-config-file-by-property`](sony/base/nfc-nxp-config-file-by-property.patch) | both | `hardware/nxp/nfc` |
 | [`nfc-sleep-cards-for-cxd224x`](sony/base/nfc-sleep-cards-for-cxd224x.patch) | both | `packages/apps/Nfc` |
-| [`recovery-device-usb-ids`](sony/base/recovery-device-usb-ids.patch) | both | `bootable/recovery` |
-| [`recovery-touch-protocol-a-lift`](sony/base/recovery-touch-protocol-a-lift.patch) | both | `bootable/recovery` |
-| [`sdm845-display-fix-newer-clang-compile-error`](sony/base/sdm845-display-fix-newer-clang-compile-error.patch) | both | `hardware/qcom-caf/sdm845/display` |
 | [`sdm845-display-signal-default-mode`](sony/base/sdm845-display-signal-default-mode.patch) | both | `hardware/qcom-caf/sdm845/display` |
-| [`sm8250-audio-no-bluetooth-scrambling`](sony/base/sm8250-audio-no-bluetooth-scrambling.patch) | both | `hardware/qcom-caf/sm8250/audio` |
 | [`sm8250-display-colormetadata-size-for-sony-blobs`](sony/base/sm8250-display-colormetadata-size-for-sony-blobs.patch) | both | `hardware/qcom-caf/sm8250/display` |
-| [`sm8250-display-fix-newer-clang-compile-error`](sony/base/sm8250-display-fix-newer-clang-compile-error.patch) | both | `hardware/qcom-caf/sm8250/display` |
 | [`sony-modemconfig-fall-back-to-generic-ims`](sony/base/sony-modemconfig-fall-back-to-generic-ims.patch) | both | `hardware/sony/SonyOpenTelephony` |
 | [`sony-modemconfig-no-notification`](sony/base/sony-modemconfig-no-notification.patch) | both | `hardware/sony/SonyOpenTelephony` |
 | [`telephony-sony-sim-detect`](sony/base/telephony-sony-sim-detect.patch) | both | `frameworks/opt/telephony` |
 | [`telephony-sony-somchook-apn-profile`](sony/base/telephony-sony-somchook-apn-profile.patch) | both | `frameworks/opt/telephony` |
-| [`workaround_egl_lib_symbols`](sony/base/workaround_egl_lib_symbols.patch) | both | `frameworks/native` |
 
 ## Building: `build/`
 
@@ -407,7 +408,9 @@ Compile fixes, build tools, and what is left out of the ROM.
 | [`remove-updater`](build/lineage/remove-updater.patch) | LineageOS | `vendor/lineage` |
 | [`remove-updater`](build/rr/remove-updater.patch) | RR-Q | `vendor/rr` |
 | [`remove_log_check`](build/base/remove_log_check.patch) | both | `system/core` |
+| [`sdm845-display-fix-newer-clang-compile-error`](build/base/sdm845-display-fix-newer-clang-compile-error.patch) | both | `hardware/qcom-caf/sdm845/display` |
 | [`services-drop-provider-only-services`](build/base/services-drop-provider-only-services.patch) | both | `frameworks/base` |
+| [`sm8250-display-fix-newer-clang-compile-error`](build/base/sm8250-display-fix-newer-clang-compile-error.patch) | both | `hardware/qcom-caf/sm8250/display` |
 | [`sound-picker-remove-google`](build/rr/sound-picker-remove-google.patch) | RR-Q | `vendor/rr` |
 | [`update-cpp-define-generator`](build/base/update-cpp-define-generator.patch) | both | `art` |
 | [`use-uxtw-instead-of-lsl-for-asm`](build/base/use-uxtw-instead-of-lsl-for-asm.patch) | both | `art` |
