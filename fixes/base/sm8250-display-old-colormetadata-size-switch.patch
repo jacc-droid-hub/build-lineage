@@ -1,0 +1,48 @@
+# PWD: hardware/qcom-caf/sm8250/display
+#
+# Qualcomm added maxPicAverageLightLevel to ColorMetaData, which made it 2804 bytes instead of
+# 2800. Vendor files built before that (Sony edo's Android 10 camera, display and video files)
+# need the old size: SurfaceFlinger aborted when the camera preview started. A device with such
+# files sets TARGET_USES_OLD_COLOR_METADATA_SIZE := true. Every other phone keeps Qualcomm's size.
+# Needs old-colormetadata-size-switch-build.
+
+diff --git a/display-commonsys-intf/Android.bp b/display-commonsys-intf/Android.bp
+index 8b6997e74..0876aaf71 100644
+--- a/display-commonsys-intf/Android.bp
++++ b/display-commonsys-intf/Android.bp
+@@ -7,4 +7,11 @@ cc_library_headers {
+         "libdisplayconfig",
+         "libqdmetadata",
+     ],
++    product_variables: {
++        lineage: {
++            uses_old_color_metadata_size: {
++                export_include_dirs: ["old_color_metadata_size"],
++            },
++        },
++    },
+ }
+diff --git a/display-commonsys-intf/include/color_metadata.h b/display-commonsys-intf/include/color_metadata.h
+index c8a5890bf..9243968b1 100644
+--- a/display-commonsys-intf/include/color_metadata.h
++++ b/display-commonsys-intf/include/color_metadata.h
+@@ -113,7 +113,11 @@ typedef struct ContentLightLevel {
+   bool     lightLevelSEIEnabled;
+   uint32_t maxContentLightLevel;  // unit: cd/m^2.
+   uint32_t minPicAverageLightLevel;  // unit: cd/m^2, will be DEPRECATED, use below
++  // Vendor files built before this field was added need ColorMetaData without it (2800 bytes
++  // instead of 2804). TARGET_USES_OLD_COLOR_METADATA_SIZE adds the folder with this header.
++#if !__has_include(<color_metadata_old_size.h>)
+   uint32_t maxPicAverageLightLevel;  // unit: cd/m^2, its same as maxFrameAvgLightLevel(CTA-861-G)
++#endif
+ } ContentLightLevel;
+ 
+ typedef struct ColorRemappingInfo {
+diff --git a/display-commonsys-intf/old_color_metadata_size/color_metadata_old_size.h b/display-commonsys-intf/old_color_metadata_size/color_metadata_old_size.h
+new file mode 100644
+index 000000000..0b65e216d
+--- /dev/null
++++ b/display-commonsys-intf/old_color_metadata_size/color_metadata_old_size.h
+@@ -0,0 +1,2 @@
++// Only on the include path when the device sets TARGET_USES_OLD_COLOR_METADATA_SIZE := true.
++// color_metadata.h looks for this file to leave out maxPicAverageLightLevel.

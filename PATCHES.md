@@ -15,11 +15,11 @@ Patches that are already applied are skipped, so it's safe to run again.
 
 | Folder | What | Patches |
 |---|---|---|
-| [`fixes/`](#bug-fixes-fixes) | Things that were broken in Android, LineageOS or RR-Q itself | 57 |
+| [`fixes/`](#bug-fixes-fixes) | Things that were broken in Android, LineageOS or RR-Q itself | 60 |
 | [`security/`](#security-and-privacy-security) | Android security fixes these ROMs never got (`security-fixes-*`), extra hardening (`hardening-*`), and privacy options such as a new MAC address for every Wi-Fi connection | 110 |
 | [`features/`](#new-features-features) | New functions, options and changed defaults | 82 |
 | [`look/`](#look-look) | Only changes how things look | 41 |
-| [`sony/`](#sony-phones-sony) | Workarounds for Sony's own hardware, files and modem setup | 10 |
+| [`sony/`](#sony-phones-sony) | Workarounds for Sony's own hardware, files and modem setup | 9 |
 | [`build/`](#building-build) | Compile fixes, build tools, and what is left out of the ROM | 25 |
 
 Inside each, `base/` is for both ROMs, `lineage/` only for LineageOS 17.1 and `rr/` only for RR-Q. The
@@ -86,6 +86,8 @@ Some are for one Qualcomm chip (`sm8250-*`) and only touch that chip's code.
 | [`netd-fall-back-to-iptables-without-bpf`](fixes/base/netd-fall-back-to-iptables-without-bpf.patch) | both | `system/netd` |
 | [`network-switch-timeout-30s`](fixes/base/network-switch-timeout-30s.patch) | both | `frameworks/base` |
 | [`nfc-fix-hang-after-tag-removed`](fixes/base/nfc-fix-hang-after-tag-removed.patch) | both | `packages/apps/Nfc` |
+| [`old-colormetadata-size-switch-build`](fixes/lineage/old-colormetadata-size-switch-build.patch) | LineageOS | `vendor/lineage` |
+| [`old-colormetadata-size-switch-build`](fixes/rr/old-colormetadata-size-switch-build.patch) | RR-Q | `vendor/rr` |
 | [`recovery-sdcard-event-buffer`](fixes/base/recovery-sdcard-event-buffer.patch) | both | `bootable/recovery` |
 | [`recovery-touch-protocol-a-lift`](fixes/base/recovery-touch-protocol-a-lift.patch) | both | `bootable/recovery` |
 | [`settings-apn-radio-hitbox`](fixes/base/settings-apn-radio-hitbox.patch) | both | `packages/apps/Settings` |
@@ -94,6 +96,7 @@ Some are for one Qualcomm chip (`sm8250-*`) and only touch that chip's code.
 | [`settings-show-injected-tiles-after-setup`](fixes/base/settings-show-injected-tiles-after-setup.patch) | both | `packages/apps/Settings` |
 | [`setupwizard-enable-wifi-only-once`](fixes/base/setupwizard-enable-wifi-only-once.patch) | both | `packages/apps/SetupWizard` |
 | [`sm8250-audio-no-bluetooth-scrambling`](fixes/base/sm8250-audio-no-bluetooth-scrambling.patch) | both | `hardware/qcom-caf/sm8250/audio` |
+| [`sm8250-display-old-colormetadata-size-switch`](fixes/base/sm8250-display-old-colormetadata-size-switch.patch) | both | `hardware/qcom-caf/sm8250/display` |
 | [`systemui-fix-notification-crash-at-start`](fixes/base/systemui-fix-notification-crash-at-start.patch) | both | `frameworks/base` |
 | [`systemui-skip-wallpaper-reveal-unless-display-sized`](fixes/base/systemui-skip-wallpaper-reveal-unless-display-sized.patch) | both | `frameworks/base` |
 | [`systemui-wallpaper-reveal-use-stop-duration`](fixes/rr/systemui-wallpaper-reveal-use-stop-duration.patch) | RR-Q | `frameworks/base` |
@@ -366,9 +369,8 @@ Only changes how things look: styles, icons, colours, fonts and sizes.
 
 ## Sony phones: `sony/`
 
-Workarounds for Sony's own hardware, files and modem setup. Most do
-nothing on other phones, but `sm8250-display-colormetadata-size-for-sony-blobs` changes a data size to
-match Sony's files, so leave it out when building for another brand's SM8250 phone. Fixes for Qualcomm code that any phone with the same chip can use are in the other folders.
+Workarounds for Sony's own hardware, files and modem setup. They are safe to have in builds for other phones.
+Fixes for Qualcomm code that any phone with the same chip can use are in the other folders.
 
 | Patch | ROM | Repo |
 |---|---|---|
@@ -377,7 +379,6 @@ match Sony's files, so leave it out when building for another brand's SM8250 pho
 | [`nfc-nxp-config-file-by-property`](sony/base/nfc-nxp-config-file-by-property.patch) | both | `hardware/nxp/nfc` |
 | [`nfc-sleep-cards-for-cxd224x`](sony/base/nfc-sleep-cards-for-cxd224x.patch) | both | `packages/apps/Nfc` |
 | [`sdm845-display-signal-default-mode`](sony/base/sdm845-display-signal-default-mode.patch) | both | `hardware/qcom-caf/sdm845/display` |
-| [`sm8250-display-colormetadata-size-for-sony-blobs`](sony/base/sm8250-display-colormetadata-size-for-sony-blobs.patch) | both | `hardware/qcom-caf/sm8250/display` |
 | [`sony-modemconfig-fall-back-to-generic-ims`](sony/base/sony-modemconfig-fall-back-to-generic-ims.patch) | both | `hardware/sony/SonyOpenTelephony` |
 | [`sony-modemconfig-no-notification`](sony/base/sony-modemconfig-no-notification.patch) | both | `hardware/sony/SonyOpenTelephony` |
 | [`telephony-sony-sim-detect`](sony/base/telephony-sony-sim-detect.patch) | both | `frameworks/opt/telephony` |
